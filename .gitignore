@@ -1,0 +1,16 @@
+/tools/
+/build/
+/dist/
+node_modules/
+__pycache__/
+*.log
+*.pdb
+*.dll
+*.exe
+*.obj
+*.tmp
+*.zip
+.env
+.env.*
+settings.json
+desktop-window.json
