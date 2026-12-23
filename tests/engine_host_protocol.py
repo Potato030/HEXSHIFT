@@ -1,0 +1,161 @@
+"""Engine JSON transport tests. Explicit fixture flag prohibits game process access."""
+import json
+import queue
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BUNDLE = ROOT / 'build' / 'desktop'
+
+
+def run():
+    count = 0
+    with tempfile.TemporaryDirectory(prefix='hexshift-engine-protocol-') as temp:
+        proc = subprocess.Popen(
+            [str(BUNDLE / 'HEXSHIFT.Engine.exe'), '--root', str(BUNDLE),
+             '--data', temp, '--no-process-access'],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding='utf-8', creationflags=subprocess.CREATE_NO_WINDOW)
+        replies = queue.Queue()
+
+        def read():
+            for line in proc.stdout:
+                try:
+                    replies.put(json.loads(line))
+                except Exception as error:
+                    replies.put(error)
+
+        threading.Thread(target=read, daemon=True).start()
+        sequence = 0
+
+        def request(method, params=None, ok=True):
+            nonlocal sequence, count
+            sequence += 1
+            proc.stdin.write(json.dumps({'id': sequence, 'method': method,
+                                         'params': params or {}}, ensure_ascii=False) + '\n')
+            proc.stdin.flush()
+            while True:
+                result = replies.get(timeout=12)
+                if isinstance(result, Exception):
+                    raise result
+                if result.get('id') != sequence:
+                    continue
+                assert result['ok'] is ok, result
+                count += 1
+                return result.get('result') if ok else result
+
+        try:
+            state = request('snapshot')
+            source = json.loads((BUNDLE / 'resources' / 'features.json').read_text(encoding='utf-8-sig'))
+            assert len(state['features']) == len(source)
+            for expected, actual in zip(source, state['features']):
+                held = False  # Test channel intentionally exposes implemented experimental actions
+                for name in ('id', 'label', 'group', 'game', 'kind', 'mode', 'status', 'step', 'min', 'max', 'value', 'unitScale'):
+                    want = 'experimental-validation-hold' if name == 'status' and held else expected[name]
+                    assert want == actual[name], (name, expected['id'])
+                if held:
+                    assert not actual['ready'] and '재검증 대기' in actual['hint']
+            assert not state['connected'] and not state['processRunning']
+            assert not any(f['ready'] for f in state['features'])
+            a1 = next(f for f in state['features'] if f['game'] == 'eu5' and f['id'] == 'A1')
+            assert a1['hotkey']['vk'] == 104
+            state = request('setValue', {'id': 'A1', 'value': -20000})
+            assert next(f for f in state['features'] if f['game'] == 'eu5' and f['id'] == 'A1')['value'] == -20000
+            request('setValue', {'id': 'A1', 'value': 1000001}, False)
+            request('setValue', {'id': 'missing', 'value': 1}, False)
+            state = request('setValue', {'id': 'A9', 'value': 0.1})
+            assert next(f for f in state['features'] if f['game'] == 'eu5' and f['id'] == 'A9')['value'] == 0.1
+            state = request('setPinned', {'id': 'A1', 'pinned': True})
+            assert 'eu5:A1' in state['settings']['pins']
+            request('setPinned', {'id': 'A1', 'pinned': True})
+            assert json.loads((Path(temp) / 'settings.json').read_text(encoding='utf-8'))['Pins'] == ['eu5:A1']
+            state = request('setPreferences', {'sound': False, 'toasts': False, 'hotkeys': False})
+            assert state['settings']['sound'] is False and state['settings']['hotkeys'] is False
+            request('setHotkey', {'id': 'A2', 'vk': 104, 'mod': 0}, False)
+            request('setHotkey', {'id': 'A1', 'vk': 0, 'mod': 0})
+            state = request('setHotkey', {'id': 'A2', 'vk': 104, 'mod': 0})
+            assert next(f for f in state['features'] if f['game'] == 'eu5' and f['id'] == 'A2')['hotkey']['label'] == 'Num 8'
+            request('setHotkey', {'id': 'A1', 'vk': 65, 'mod': 0}, False)
+            request('setHotkey', {'id': 'A1', 'vk': 65, 'mod': 2})
+            request('connect', {'offline': True}, False)
+            request('apply', {'id': 'A1'}, False)
+            request('setEnabled', {'id': 'A12', 'enabled': True}, False)
+            request('setEnabled', {'id': 'A1', 'enabled': True}, False)
+            request('setEnabled', {'id': 'A11', 'enabled': False})
+            request('diagnostics', ok=False)
+            state = request('selectGame', {'game':'eu4'})
+            assert not state['connected'] and not state['offline']
+            assert len([f for f in state['features'] if f['game']=='eu4']) == 15
+            eu4 = [f for f in state['features'] if f['game']=='eu4']
+            assert [f['label'] for f in eu4] == '두캇 인력 선원 행정력 외교력 군사력 위신 안정도 정통성 부패도 인플레이션'.split() + ['전쟁 피로도', '세력 투사', '장군 무료 모집', '제독 무료 모집']
+            for f,key in zip(eu4[-2:],['F7','F8']):
+                assert f['kind']=='action' and f['hotkey']['label']==key and not f['ready']
+                request('apply',{'id':f['id']},False)
+            assert eu4[2]['id']=='EU4_sailors' and eu4[2]['mode']=='external'
+            request('setValue', {'id':'EU4_sailors','value':1000})
+            request('setHotkey', {'id':'EU4_sailors','vk':102,'mod':5})
+            request('setHotkey', {'id':'EU4_sailors','vk':0,'mod':0})
+            request('setValue', {'id':'EU4_cash','value':4321})
+            request('setValue', {'id':'EU4_cash','value':1.5}, False)
+            request('setHotkey', {'id':'EU4_cash','vk':104,'mod':0})
+            request('setHotkey', {'id':'EU4_adm','vk':104,'mod':0}, False)
+            for game, first, second in [('eu5','A3','A4'),('eu4','EU4_adm','EU4_dip')]:
+                request('selectGame', {'game':game})
+                for mod in range(8):
+                    state = request('setHotkey', {'id':first,'vk':97,'mod':mod})
+                    assigned = next(f['hotkey'] for f in state['features'] if f['game']==game and f['id']==first)
+                    assert assigned['mod']==mod and assigned['vk']==97
+                    request('setHotkey', {'id':second,'vk':97,'mod':mod}, False)
+                request('setHotkey', {'id':first,'vk':97,'mod':4})
+                state = request('setHotkey', {'id':second,'vk':102,'mod':5})
+                assert next(f['hotkey'] for f in state['features'] if f['game']==game and f['id']==second)['label']=='Shift + Alt + Num 6'
+                request('setHotkey', {'id':second,'vk':102,'mod':8}, False)
+            request('apply', {'id':'EU4_cash'}, False)
+            request('apply', {'id':'A1'}, False)
+            request('connect', {'offline':True}, False)
+            state = request('selectGame', {'game': 'elden'})
+            assert state['game'] == 'elden' and not state['connected']
+            request('apply', {'id': 'god'}, False)
+            request('setEnabled', {'id': 'god', 'enabled': True}, False)
+            request('setHotkey', {'id': 'god', 'vk': 105, 'mod': 0}, False)
+            request('connect', {'offline': True}, False)
+            request('selectGame', {'game': 'unknown'}, False)
+            request('setGamePath', {'game': 'eu5', 'path': str(BUNDLE / 'HEXSHIFT.Engine.exe')}, False)
+            request('unknown', ok=False)
+            # A malformed/null request must fail without killing the hidden host.
+            proc.stdin.write('null\n{not-json}\n')
+            proc.stdin.flush()
+            request('snapshot')
+            request('disconnect')
+            request('shutdown')
+            proc.wait(timeout=10)
+            assert proc.returncode == 0, proc.stderr.read()
+            saved = json.loads((Path(temp) / 'settings.json').read_text(encoding='utf-8'))
+            assert saved['Values']['eu5:A1'] == -20000
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=5)
+        # Restart must retain user settings, including deliberately removed default hotkey.
+        restarted = subprocess.Popen(
+            [str(BUNDLE / 'HEXSHIFT.Engine.exe'), '--root', str(BUNDLE),
+             '--data', temp, '--no-process-access'],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding='utf-8', creationflags=subprocess.CREATE_NO_WINDOW)
+        output, errors = restarted.communicate(
+            json.dumps({'id': 99, 'method': 'snapshot', 'params': {}}) + '\n', timeout=12)
+        assert restarted.returncode == 0, errors
+        persisted = next(json.loads(line)['result'] for line in output.splitlines()
+                         if json.loads(line).get('id') == 99)
+        a1 = next(f for f in persisted['features'] if f['game'] == 'eu5' and f['id'] == 'A1')
+        assert a1['value'] == -20000 and a1['hotkey']['vk'] == 65
+        assert persisted['settings']['sound'] is False
+        assert 'eu5:A1' in persisted['settings']['pins']
+        count += 1
+        print(f'Engine host protocol: {count} requests passed; no game process access.')
+
+
+if __name__ == '__main__':
+    run()
