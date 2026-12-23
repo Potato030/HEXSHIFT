@@ -1,0 +1,47 @@
+name: Dependency report
+on:
+  push:
+    paths:
+      - desktop/package*.json
+      - .github/workflows/dependencies.yml
+  pull_request:
+    paths:
+      - desktop/package*.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Review dependency advisories
+        working-directory: desktop
+        run: |
+          npm audit --json > "$RUNNER_TEMP/report.json" || test -s "$RUNNER_TEMP/report.json"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const {metadata,vulnerabilities} = require(process.env.RUNNER_TEMP + '/report.json');
+          if (!metadata || !vulnerabilities) throw Error('No audit result');
+          const rows = ['## npm audit', '', 'Package | Severity | Installed | Suggested fix',
+            '---|---|---|---'];
+          const packages = require('./package-lock.json').packages;
+          for (const issue of Object.values(vulnerabilities)) {
+            const versions = issue.nodes.map(k => packages[k]?.version).join(', ');
+            const fix = issue.fixAvailable;
+            const target = fix?.version ? fix.name + '@' + fix.version : fix ? 'npm update' : 'Review required';
+            rows.push([issue.name,issue.severity,versions,target].join(' | '));
+            console.log(issue.name, issue.severity, versions, target, issue.via.map(r=>r.url || r));
+          }
+          console.log(metadata.vulnerabilities);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, rows.join('\n')+'\n');
+          if (metadata.vulnerabilities.critical) console.log('::warning::Review critical advisories before publication');
+          NODE
