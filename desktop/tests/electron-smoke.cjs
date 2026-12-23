@@ -41,17 +41,17 @@ app.whenReady().then(async()=>{
   console.log('Frame geometry',JSON.stringify({dragLayout,points}));
   if(process.env.GITHUB_ACTIONS==='true'){window.showInactive();await pause(250);}
   const native=await promisify(execFile)(path.join(__dirname,'NativeFrameProbe.exe'),[window.getNativeWindowHandle().readBigUInt64LE().toString(),String(process.pid),...points.flatMap(([x,y])=>[String(Math.round(x*dragLayout.ratio)),String(Math.round(y*dragLayout.ratio))])],{windowsHide:true});
-  if(window.isVisible())window.hide();
   const nativeFrame=JSON.parse(native.stdout);fs.writeFileSync(path.join(output,'native-frame.json'),JSON.stringify({dragLayout,points,nativeFrame},null,2));
   if(dragLayout.titlebar!=='drag'||dragLayout.search!=='no-drag'||dragLayout.button!=='no-drag')throw new Error('Invalid Chromium drag CSS');
   if((nativeFrame.style&0x40000)===0||(nativeFrame.style&0x10000)===0)throw new Error('Native resize/maximize style missing');
   if(nativeFrame.hits[0]!==2 || nativeFrame.hits[2]===2 || nativeFrame.hits[3]===2)throw new Error('Titlebar is not native HTCAPTION: '+native.stdout);
   const results=[];
   for(const [width,height] of [[1440,900],[1920,1080],[1000,650],[1600,900],[1920,1080]]){
-    window.setSize(width,height);await pause(150);
+    window.setSize(width,height);await pause(200);
+    if(window.isVisible())await window.webContents.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
     const state=await window.webContents.executeJavaScript(`({width:innerWidth,height:innerHeight,text:document.body.innerText,scrollWidth:document.documentElement.scrollWidth,bodyWidth:document.body.clientWidth,buttons:document.querySelectorAll('button').length,rows:document.querySelectorAll('.feature-row').length,bridge:typeof window.hexshift.request,node:typeof window.require})`);
     if(!state.text.includes('두카트'))throw new Error('Feature list missing: '+state.text.slice(0,200));
-    if(state.scrollWidth>state.width)throw new Error('Horizontal overflow: '+JSON.stringify(state));
+    if(state.scrollWidth>state.width)throw new Error('Horizontal overflow: '+JSON.stringify({...state,text:undefined}));
     if(state.bridge!=='function'||state.node!=='undefined')throw new Error('Bridge isolation failure');
     delete state.text;results.push(state);
   }
