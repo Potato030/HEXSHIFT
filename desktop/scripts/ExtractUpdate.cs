@@ -1,0 +1,185 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
+
+// Stage a verified Windows release. Never launch it or edit the installation marker.
+internal static class ExtractUpdate
+{
+    const long MaxZip = 512L * 1024 * 1024;
+    const long MaxExpanded = 1024L * 1024 * 1024;
+    const string Package = "resources/app/package.json";
+    const string Engine = "resources/engine/HEXSHIFT.Engine.exe";
+    static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
+    static readonly Regex Reserved = new Regex(
+        @"^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|COM[0-9\u00b9\u00b2\u00b3]|LPT[0-9\u00b9\u00b2\u00b3]) *(\.|\z)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    static void Require(bool allowed, string reason)
+    {
+        if (!allowed) throw new InvalidDataException(reason);
+    }
+
+    static void CheckPart(string part)
+    {
+        Require(part.Length > 0 && part.Length <= 255 &&
+                part.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 &&
+                !part.EndsWith(".", StringComparison.Ordinal) &&
+                !part.EndsWith(" ", StringComparison.Ordinal) &&
+                !Reserved.IsMatch(part), "Invalid Windows path component.");
+    }
+
+    static string LocalPath(string path)
+    {
+        Require(Regex.IsMatch(path, @"^[A-Za-z]:[\\/]"), "Expected an absolute local path.");
+        foreach (string part in path.Substring(3).Split('\\', '/')) CheckPart(part);
+        return Path.GetFullPath(path);
+    }
+
+    static void CheckParents(string directory)
+    {
+        for (var d = new DirectoryInfo(directory); d != null; d = d.Parent)
+            Require(d.Exists && (d.Attributes & FileAttributes.ReparsePoint) == 0,
+                    "Missing directory or linked path.");
+    }
+
+    static bool IsFolder(ZipArchiveEntry entry)
+    {
+        bool folder = entry.FullName.EndsWith("/", StringComparison.Ordinal);
+        int attributes = entry.ExternalAttributes;
+        int kind = (attributes >> 16) & 0xf000;
+        Require((attributes & (int)FileAttributes.ReparsePoint) == 0 &&
+                (kind == 0 || kind == (folder ? 0x4000 : 0x8000)) &&
+                (folder || (attributes & (int)FileAttributes.Directory) == 0) &&
+                (!folder || entry.Length == 0), "Link, special file or inconsistent directory entry.");
+        return folder;
+    }
+
+    // Never trust just the directory's advertised length when reading compressed data.
+    static void CopyEntry(ZipArchiveEntry entry, Stream output, byte[] buffer)
+    {
+        long remaining = entry.Length;
+        using (var input = entry.Open())
+        {
+            int count;
+            while ((count = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                remaining -= count;
+                Require(remaining >= 0, "Oversized ZIP entry.");
+                output.Write(buffer, 0, count);
+            }
+        }
+        Require(remaining == 0, "Truncated ZIP entry.");
+    }
+
+    static void Unpack(ZipArchive archive, string stage, string version)
+    {
+        string folder = "electron-" + version;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var buffer = new byte[81920];
+        long remaining = MaxExpanded;
+        bool launcher = false, marker = false, app = false, engine = false, package = false;
+        Require(archive.Entries.Count <= 4096, "Too many ZIP entries.");
+        foreach (var entry in archive.Entries)
+        {
+            bool directory = IsFolder(entry);
+            string name = entry.FullName;
+            if (directory) name = name.Substring(0, name.Length - 1);
+            Require(name.Length <= 512 && name.IndexOf('\\') < 0 && name.IndexOf('~') < 0 &&
+                    seen.Add(name), "Invalid or duplicate ZIP path.");
+            foreach (string part in name.Split('/')) CheckPart(part);
+            Require(entry.Length >= 0 && entry.Length <= remaining, "Expanded size limit exceeded.");
+            remaining -= entry.Length;
+
+            // These belong to the outer distribution and must never overwrite local files.
+            if (!directory && name == "current.version")
+            {
+                Require(entry.Length <= 128, "Invalid version marker.");
+                using (var bytes = new MemoryStream())
+                {
+                    CopyEntry(entry, bytes, buffer);
+                    marker = Utf8.GetString(bytes.ToArray()).TrimStart('\uFEFF').TrimEnd('\r','\n') == folder;
+                }
+                continue;
+            }
+            if (!directory && (name == "HEXSHIFT.exe" || name == "README.txt"))
+            {
+                if (name == "HEXSHIFT.exe") launcher = entry.Length > 0;
+                CopyEntry(entry, Stream.Null, buffer);
+                continue;
+            }
+            if (directory && name == folder) continue;
+            Require(name.StartsWith(folder + "/", StringComparison.Ordinal), "Unexpected package root.");
+            string relative = name.Substring(folder.Length + 1);
+            string target = Path.GetFullPath(Path.Combine(stage, relative.Replace('/', '\\')));
+            Require(target.StartsWith(stage + "\\", StringComparison.OrdinalIgnoreCase), "Path escapes staging.");
+            string parent = directory ? target : Path.GetDirectoryName(target);
+            Directory.CreateDirectory(parent);
+            CheckParents(parent);
+            if (directory) continue;
+            if (relative == Package) Require(entry.Length <= 65536, "Oversized application manifest.");
+            using (var file = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                CopyEntry(entry, file, buffer);
+            if (relative == "HEXSHIFT.exe") app = entry.Length > 0;
+            if (relative == Engine) engine = entry.Length > 0;
+            if (relative == Package)
+            {
+                var json = new JavaScriptSerializer { MaxJsonLength = 65536, RecursionLimit = 16 };
+                var fields = json.DeserializeObject(Utf8.GetString(File.ReadAllBytes(target)).TrimStart('\uFEFF'))
+                    as Dictionary<string, object>;
+                object actual;
+                package = fields != null && fields.TryGetValue("version", out actual) && actual as string == version;
+            }
+        }
+        Require(launcher && marker && app && engine && package, "Incomplete release or mismatched version.");
+    }
+
+    static void Stage(string[] args)
+    {
+        Require(args.Length == 4, "Expected ZIP, SHA-256, destination and version.");
+        string zip = LocalPath(args[0]), destination = LocalPath(args[2]), version = args[3];
+        Require(Regex.IsMatch(args[1], @"\A[0-9a-fA-F]{64}\z") &&
+                Regex.IsMatch(version, @"\A(0|[1-9][0-9]{0,9})(\.(0|[1-9][0-9]{0,9})){2}\z"),
+                "Invalid digest or version.");
+        string parent = Path.GetDirectoryName(destination);
+        CheckParents(parent);
+        CheckParents(Path.GetDirectoryName(zip));
+        Require(!Directory.Exists(destination) && !File.Exists(destination), "Destination already exists.");
+        Require((File.GetAttributes(zip) & FileAttributes.ReparsePoint) == 0, "Linked ZIP file.");
+        using (var source = new FileStream(zip, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Require(source.Length > 0 && source.Length <= MaxZip, "Invalid ZIP size.");
+            using (var sha = SHA256.Create())
+            {
+                string digest = BitConverter.ToString(sha.ComputeHash(source)).Replace("-", "");
+                Require(string.Equals(digest, args[1], StringComparison.OrdinalIgnoreCase), "Digest mismatch.");
+            }
+            source.Position = 0;
+            string stage = Path.Combine(parent, ".hexshift-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(stage);
+            try
+            {
+                using (var archive = new ZipArchive(source, ZipArchiveMode.Read, true, Utf8))
+                    Unpack(archive, stage, version);
+                CheckParents(parent);
+                Directory.Move(stage, destination);
+            }
+            catch
+            {
+                // The directory is private to this run. Never delete the requested destination.
+                if (Directory.Exists(stage)) Directory.Delete(stage, true);
+                throw;
+            }
+        }
+    }
+
+    static int Main(string[] args)
+    {
+        try { Stage(args); return 0; }
+        catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+    }
+}
