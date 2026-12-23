@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice">
+<radialGradient id="sea"><stop stop-color="#325368"/><stop offset="1" stop-color="#091923"/></radialGradient>
+<path fill="url(#sea)" d="M0 0H400V400H0Z"/>
+<g stroke="#c6a56b" fill="none" opacity=".55"><circle cx="200" cy="200" r="151"/><circle cx="200" cy="200" r="142" stroke-dasharray="2 8" stroke-width="7"/><circle cx="200" cy="200" r="127"/><path d="M200 15L216 101L200 85L184 101Z M200 385L216 299L200 315L184 299Z M10 200H80M320 200H390"/></g>
+<text x="200" y="251" fill="#ffe5a9" font-family="Georgia,serif" font-size="148" text-anchor="middle">IV</text></svg>
