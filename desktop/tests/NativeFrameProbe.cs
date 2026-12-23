@@ -10,8 +10,9 @@ class NativeFrameProbe {
  static int Main(string[] args){
   SetProcessDpiAwarenessContext(new IntPtr(-4));
   var hwnd=new IntPtr(long.Parse(args[0]));uint pid;GetWindowThreadProcessId(hwnd,out pid);
-  if(pid!=uint.Parse(args[1])||IsWindowVisible(hwnd))throw new Exception("Refusing anything except the specified hidden fixture window");
-  long style=GetWindowLongPtr(hwnd,-16).ToInt64();Console.Write("{\"style\":"+style+",\"visible\":false,\"hits\":[");
+  bool visible=IsWindowVisible(hwnd);
+  if(pid!=uint.Parse(args[1])||(visible && Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"))throw new Exception("Unexpected fixture window");
+  long style=GetWindowLongPtr(hwnd,-16).ToInt64();Console.Write("{\"style\":"+style+",\"visible\":"+(visible?"true":"false")+",\"hits\":[");
   for(int i=2;i<args.Length;i+=2){var point=new Point{X=int.Parse(args[i]),Y=int.Parse(args[i+1])};ClientToScreen(hwnd,ref point);long lp=((point.Y&65535)<<16)|(point.X&65535);IntPtr hit;
    if(SendMessageTimeout(hwnd,0x84,IntPtr.Zero,new IntPtr(lp),2,2000,out hit)==IntPtr.Zero)throw new Exception("NCHITTEST timed out");
    if(i>2)Console.Write(",");Console.Write(hit.ToInt64());

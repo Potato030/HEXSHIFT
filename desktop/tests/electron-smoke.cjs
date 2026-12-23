@@ -27,12 +27,25 @@ app.whenReady().then(async()=>{
   const food=await engine.request('snapshot').then(state=>state.features.find(f=>f.game==='eu5'&&f.id==='A11'));
   if(!food||food.status==='experimental-validation-hold'||!food.hint.includes('반복 실행과 꺼짐 후 중단 확인')||!food.hint.includes('부족한 식량의 실제 충전량은 미검증'))throw new Error('Food availability/validation scope is incorrect');
   const dragLayout=await window.webContents.executeJavaScript(`({ratio:devicePixelRatio,titlebar:getComputedStyle(document.querySelector('.titlebar')).getPropertyValue('-webkit-app-region'),search:getComputedStyle(document.querySelector('.global-search')).getPropertyValue('-webkit-app-region'),button:getComputedStyle(document.querySelector('.back-button')).getPropertyValue('-webkit-app-region'),width:innerWidth,height:innerHeight})`);
-  const points=[[400,20],[400,100],[dragLayout.width/2,20],[184,20],[2,dragLayout.height/2]];
+  // The GitHub runner can constrain a 1440px window to a smaller screen.
+  // Sample the actual gap between controls, not a fixed x coordinate inside search.
+  const points=await window.webContents.executeJavaScript(`(()=>{
+    const back=document.querySelector('.back-button').getBoundingClientRect();
+    const search=document.querySelector('.global-search').getBoundingClientRect();
+    const bar=document.querySelector('.titlebar').getBoundingClientRect();
+    const gap=(back.right+search.left)/2;
+    if(search.left-back.right<8) throw Error('No draggable titlebar gap');
+    return [[gap,bar.height/2],[gap,100],[search.left+search.width/2,bar.height/2],
+      [back.left+back.width/2,bar.height/2],[2,innerHeight/2]];
+  })()`);
+  console.log('Frame geometry',JSON.stringify({dragLayout,points}));
+  if(process.env.GITHUB_ACTIONS==='true'){window.showInactive();await pause(250);}
   const native=await promisify(execFile)(path.join(__dirname,'NativeFrameProbe.exe'),[window.getNativeWindowHandle().readBigUInt64LE().toString(),String(process.pid),...points.flatMap(([x,y])=>[String(Math.round(x*dragLayout.ratio)),String(Math.round(y*dragLayout.ratio))])],{windowsHide:true});
+  if(window.isVisible())window.hide();
   const nativeFrame=JSON.parse(native.stdout);fs.writeFileSync(path.join(output,'native-frame.json'),JSON.stringify({dragLayout,points,nativeFrame},null,2));
   if(dragLayout.titlebar!=='drag'||dragLayout.search!=='no-drag'||dragLayout.button!=='no-drag')throw new Error('Invalid Chromium drag CSS');
   if((nativeFrame.style&0x40000)===0||(nativeFrame.style&0x10000)===0)throw new Error('Native resize/maximize style missing');
-  if(nativeFrame.hits[0]!==2)throw new Error('Titlebar is not native HTCAPTION: '+native.stdout);
+  if(nativeFrame.hits[0]!==2 || nativeFrame.hits[2]===2 || nativeFrame.hits[3]===2)throw new Error('Titlebar is not native HTCAPTION: '+native.stdout);
   const results=[];
   for(const [width,height] of [[1440,900],[1920,1080],[1000,650],[1600,900],[1920,1080]]){
     window.setSize(width,height);await pause(150);
@@ -69,5 +82,5 @@ app.whenReady().then(async()=>{
   if(!await window.webContents.executeJavaScript(`document.body.innerText.includes('Fixture engine disconnect')`))throw new Error('Engine disconnect message missing');
   if(errors.length)throw new Error(errors.join('\n'));
   await engine.shutdown();fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,results,errors,gameProcessAccess:false,scrollPasses:6,menuDismissal:true,libraryRoundTrip:true},null,2));
-  console.log('PASS hidden Electron renderer/bridge/resize smoke '+output);window.destroy();app.exit(0);
+  console.log('PASS Electron renderer/bridge/resize smoke '+output);window.destroy();app.exit(0);
 }).catch(async error=>{console.error(error);fs.writeFileSync(path.join(output,'error.txt'),String(error.stack||error));try{await engine?.shutdown();}catch{}if(window&&!window.isDestroyed())window.destroy();app.exit(1);});
