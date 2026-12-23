@@ -1,0 +1,10 @@
+# Trainer-owned definitions. Loaded directly by the native adapter; not a game mod.
+yh_native_v1_a12 = { game_data = { category = country } global_monthly_food_modifier = 1 }
+yh_native_v1_a13 = { game_data = { category = country } global_population_growth = 1 }
+yh_native_v1_a14 = { game_data = { category = country } country_cabinet_efficiency = 1 }
+yh_native_v1_a15 = { game_data = { category = country } global_construction_speed = 1 }
+yh_native_v1_a16 = { game_data = { category = country } monthly_gold_income = 1 }
+yh_native_v1_a17 = { game_data = { category = country } tax_income_efficiency = 1 }
+yh_native_v1_a18 = { game_data = { category = country } trade_income = 1 }
+yh_native_v1_a19 = { game_data = { category = country } discipline = 1 }
+yh_native_v1_a20 = { game_data = { category = country } naval_damage_done = 1 }

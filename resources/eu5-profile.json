@@ -1,0 +1,118 @@
+{
+  "sha256": "db67accac67ad607add20861e416c174f07192645831182f6dd96b2f46fbcb33",
+  "countryVtableRva": 209722184,
+  "countryTagOffset": 19616,
+  "scale": 100000,
+  "fields": [
+    {
+      "id": "A1",
+      "offset": 48,
+      "unitScale": 1,
+      "min": 0,
+      "max": 1000000000,
+      "target": "country"
+    },
+    {
+      "id": "A2",
+      "offset": 56,
+      "unitScale": 1,
+      "min": -100,
+      "max": 100,
+      "target": "country"
+    },
+    {
+      "id": "A3",
+      "offset": 32,
+      "unitScale": 1000,
+      "min": 0,
+      "max": 1000000,
+      "target": "country"
+    },
+    {
+      "id": "A4",
+      "offset": 40,
+      "unitScale": 1000,
+      "min": 0,
+      "max": 1000000,
+      "target": "country"
+    },
+    {
+      "id": "A6",
+      "offset": 104,
+      "unitScale": 1,
+      "min": 0,
+      "max": 100,
+      "target": "country"
+    },
+    {
+      "id": "A7",
+      "offset": 80,
+      "unitScale": 1,
+      "min": -100,
+      "max": 100,
+      "target": "country"
+    },
+    {
+      "id": "A8",
+      "offset": 192,
+      "unitScale": 1,
+      "min": 0,
+      "max": 100,
+      "target": "country"
+    },
+    {
+      "id": "A9",
+      "offset": 72,
+      "unitScale": 100,
+      "min": 0,
+      "max": 100,
+      "target": "country"
+    },
+    {
+      "id": "new_army_tradition",
+      "offset": 88,
+      "unitScale": 1,
+      "min": 0,
+      "max": 100,
+      "target": "country"
+    },
+    {
+      "id": "new_navy_tradition",
+      "offset": 96,
+      "unitScale": 1,
+      "min": 0,
+      "max": 100,
+      "target": "country"
+    },
+    {
+      "id": "culture_tradition",
+      "offset": 200,
+      "unitScale": 1,
+      "min": 0,
+      "max": 1000000000,
+      "target": "culture"
+    },
+    {
+      "id": "culture_influence",
+      "offset": 208,
+      "unitScale": 1,
+      "min": 0,
+      "max": 1000000000,
+      "target": "culture"
+    },
+    {
+      "id": "A5",
+      "offset": 64,
+      "unitScale": 1,
+      "min": 0,
+      "max": 100,
+      "target": "country"
+    }
+  ],
+  "cultureVtableRva": 209782360,
+  "countryCultureOffset": 17328,
+  "playerManagerRva": 263106168,
+  "countryDatabaseRva": 263023656,
+  "cultureDatabaseRva": 263023672,
+  "playerVtableRva": 213592712
+}
