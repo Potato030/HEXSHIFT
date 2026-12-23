@@ -17,10 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Review dependency advisories
@@ -43,5 +43,34 @@ jobs:
           }
           console.log(metadata.vulnerabilities);
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, rows.join('\n')+'\n');
-          if (metadata.vulnerabilities.critical) console.log('::warning::Review critical advisories before publication');
+          if (metadata.vulnerabilities.critical) {
+            console.log('::warning::Review critical advisories before publication');
+            fs.appendFileSync(process.env.GITHUB_ENV, 'REVIEW_CRITICAL=1\n');
+          }
           NODE
+      - name: Prepare a proposed fix without changing the repository
+        if: env.REVIEW_CRITICAL == '1' && github.event_name == 'push'
+        working-directory: desktop
+        run: |
+          node <<'NODE'
+          const p = require('./package.json');
+          const report = require(process.env.RUNNER_TEMP + '/report.json');
+          for(const {name,fixAvailable:fix,severity} of Object.values(report.vulnerabilities)){
+            if(severity !== 'critical' || !p.devDependencies[name] || !fix?.version || name !== fix.name) continue;
+            if(!/^\d+\.\d+\.\d+$/.test(fix.version) || p.devDependencies[name].split('.')[0] !== fix.version.split('.')[0]) continue;
+            p.devDependencies[name] = fix.version;
+          }
+          require('node:fs').writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
+          NODE
+          npm install --package-lock-only --ignore-scripts --no-audit
+          npm audit fix --package-lock-only --ignore-scripts --audit-level=critical
+          git diff --stat -- package.json package-lock.json
+          git diff -- package.json package-lock.json > "$RUNNER_TEMP/dependency-fix.patch"
+      - uses: actions/upload-artifact@v7
+        if: env.REVIEW_CRITICAL == '1' && github.event_name == 'push'
+        with:
+          name: dependency-fix
+          path: |
+            desktop/package.json
+            desktop/package-lock.json
+          retention-days: 2
