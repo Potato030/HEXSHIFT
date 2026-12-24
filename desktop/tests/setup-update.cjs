@@ -1,0 +1,75 @@
+'use strict';
+
+// Called only by build-installer.ps1. A real Inno Setup process runs on approval.
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const {Readable} = require('node:stream');
+const {version: latest} = require('../package.json');
+
+async function main() {
+  assert.ok(process.platform === 'win32' && process.env.GITHUB_ACTIONS === 'true' &&
+    process.env.RUNNER_ENVIRONMENT === 'github-hosted', 'Only run on disposable GitHub-hosted Windows runners');
+  assert.equal(process.argv.length, 4, 'Expected install root and HEXSHIFT-Setup.exe');
+  const root = fs.realpathSync(process.argv[2]);
+  const setup = fs.realpathSync(process.argv[3]);
+  assert.equal(path.relative(fs.realpathSync(process.env.RUNNER_TEMP), path.dirname(root)), '');
+  assert.match(path.basename(root), /^HEXSHIFT test [0-9a-f-]{36}$/i);
+  assert.equal(setup, fs.realpathSync(path.join(__dirname, '../release/HEXSHIFT-Setup.exe')));
+
+  const marker = path.join(root, 'current.version');
+  const before = fs.readFileSync(marker, 'utf8');
+  assert.equal(before.trim(), 'electron-2.0.13');
+  const directory = path.join(root, before.trim());
+  const app = path.join(directory, 'resources', 'app');
+  const {version: installed, updateRepository: repo} = require(path.join(app, 'package.json'));
+  assert.equal(installed, '2.0.13');
+  const {createUpdater, updatePrompt} = require(path.join(app, 'electron', 'updates.cjs'));
+
+  const sha = crypto.createHash('sha256');
+  let size = 0;
+  for await (const chunk of fs.createReadStream(setup)) {
+    size += chunk.length;
+    sha.update(chunk);
+  }
+  const asset = {id: 123, name: 'HEXSHIFT-Setup.exe', state: 'uploaded',
+    size, digest: 'sha256:' + sha.digest('hex')};
+  const api = 'https://api.github.com/repos/' + repo + '/releases/';
+  const requests = [], dialogs = [], errors = [];
+  const updater = createUpdater({
+    directory, repo, installed, enabled: true,
+    log: message => errors.push(message),
+    async ask(options) {
+      dialogs.push(options);
+      requests.push('consent');
+      return true;
+    },
+    async get(url) {
+      requests.push(url);
+      if (url === api + 'latest') {
+        return Response.json({tag_name: 'v' + latest, draft: false, prerelease: false, assets: [asset]});
+      }
+      assert.equal(url, api + 'assets/' + asset.id);
+      return new Response(Readable.toWeb(fs.createReadStream(setup)));
+    }
+  });
+
+  const state = await updater.check();
+  assert.equal(state.status, 'ready', errors.join('\n') || state.description);
+  assert.equal(state.current, installed);
+  assert.equal(state.latest, latest);
+  assert.deepEqual(dialogs, [updatePrompt(installed, latest)]);
+  assert.equal(dialogs[0].defaultId, 1);
+  assert.equal(dialogs[0].cancelId, 1);
+  assert.deepEqual(requests, [api + 'latest', 'consent', api + 'assets/' + asset.id]);
+  assert.equal(fs.readFileSync(marker, 'utf8'), before);
+  assert.ok(!fs.existsSync(path.join(root, 'electron-' + latest)));
+  assert.equal(await updater.close(), true);
+  // Exit naturally to release /WAITPID. PowerShell verifies the completed installation.
+}
+
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

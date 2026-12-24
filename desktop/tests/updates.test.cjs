@@ -6,11 +6,11 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {newer,validRepo,selectRelease,createUpdater,updatePrompt} = require('../electron/updates.cjs');
 const repo='example/example-app';
-const expected=Buffer.from('sample-zip');
+const expected=Buffer.alloc(4096,65);
 const digest='sha256:'+crypto.createHash('sha256').update(expected).digest('hex');
 function metadata() {
   return {tag_name:'v2.0.14',draft:false,prerelease:false,
-    assets:[{name:'HEXSHIFT-2.0.14-win-x64.zip',state:'uploaded',size:expected.length,digest,id:123}]};
+    assets:[{name:'HEXSHIFT-Setup.exe',state:'uploaded',size:expected.length,digest,id:123}]};
 }
 function fixture(t,opts={}){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'update-test-'));
@@ -26,22 +26,22 @@ function fixture(t,opts={}){
     if(url.endsWith('/assets/123'))return new Response(null,{status:302,headers:{location:opts.location || 'https://release-assets.githubusercontent.com/sample'}});
     return new Response(opts.bytes||expected);
   }
-  async function unpack(exe,zip,asset,target,version){
-    assert.deepEqual(fs.readFileSync(zip),expected);
-    for(const file of ['HEXSHIFT.exe','resources/app/electron/main.cjs','resources/app/dist/index.html',
-      'resources/engine/HEXSHIFT.Engine.exe','resources/engine/runtime/HEXSHIFT.Trainer.dll',
-      'resources/engine/runtime/HEXSHIFT.Native.dll','resources/ExtractUpdate.exe']){
-      const name=path.join(target,file);
-      fs.mkdirSync(path.dirname(name),{recursive:true}); fs.writeFileSync(name,'fixture');
-    }
-    fs.writeFileSync(path.join(target,'resources/app/package.json'),JSON.stringify({
-      version,name:'hexshift-desktop',main:'electron/main.cjs',updateRepository:opts.identity || repo}));
+  const launches=[],checks=[];
+  async function verify(exe,file,asset,version){
+    checks.push(file);
+    assert.equal(exe,path.join(directory,'resources','ExtractUpdate.exe'));
+    assert.equal(path.basename(file),'HEXSHIFT-Setup.exe');
+    assert.equal(version,'2.0.14');
+    assert.equal(asset.hash,digest.slice(7));
+    assert.deepEqual(fs.readFileSync(file),expected);
+    if(opts.wrongProduct) throw Error('Unexpected setup identity');
   }
-  const updater=createUpdater({directory,installed:'2.0.13',repo,enabled:true,get,unpack,
+  async function launch(file,args){launches.push({file,args});}
+  const updater=createUpdater({directory,installed:'2.0.13',repo,enabled:true,get,verify,launch,
     ask:async dialog=>{dialogs.push(dialog);return opts.consent===true;},
     notify:s=>events.push(s.status),...opts.overrides});
   const read=(name='current.version')=>fs.readFileSync(path.join(root,name),'utf8').trim();
-  return {updater,requests,events,dialogs,root,read,directory};
+  return {updater,launches,checks,requests,events,dialogs,root,read,directory};
 }
 test('stable numeric versions, trusted repository and asset format',()=>{
   assert.ok(newer('2.0.10','2.0.9'));
@@ -50,7 +50,7 @@ test('stable numeric versions, trusted repository and asset format',()=>{
   for(const invalid of ['2.0','2.0.10-beta','2.0.000','999999.0.0','2.0.0/'])assert.throws(()=>newer(invalid,'1.0.0'));
   for(const invalid of ['../repo','https://github.com/a/b','a/b?x=1','a/b/c','user/repo.git'])assert.ok(!validRepo(invalid));
   for(const flag of ['draft','prerelease']) assert.equal(selectRelease({...metadata(),[flag]:true},'1.0.0'),null);
-  for(const change of [{name:'other.zip'},{digest:null},{size:0},{size:1e10},{id:-1},{state:'open'}]){
+  for(const change of [{name:'HEXSHIFT-2.0.14-win-x64.zip'},{name:'other.exe'},{digest:null},{size:0},{size:1e10},{id:-1},{state:'open'}]){
     const m=metadata();Object.assign(m.assets[0],change);assert.throws(()=>selectRelease(m,'1.0.0'));
   }
   const dup=metadata();dup.assets.push(dup.assets[0]);assert.throws(()=>selectRelease(dup,'1.0.0'));
@@ -64,21 +64,23 @@ test('no automatic downloads, warning and cancel default',async t=>{
   assert.deepEqual(requests,['https://api.github.com/repos/'+repo+'/releases/latest']);
   assert.equal(await updater.close(),false);assert.equal(read(),'electron-2.0.13');
 });
-test('approved download staged once, switch on shutdown, old version retained',async t=>{
-  const {updater,requests,dialogs,read,events,directory,root}=fixture(t,{consent:true});
+test('approved installer is downloaded once, verified twice and launched only on shutdown',async t=>{
+  const {updater,requests,dialogs,read,events,directory,root,launches,checks}=fixture(t,{consent:true});
   const [a,b]=await Promise.all([updater.check(),updater.check()]);
   assert.equal(a.status,'ready');assert.equal(b.status,'ready');
   assert.equal(read(),'electron-2.0.13');assert.equal(dialogs.length,1);
   assert.equal(requests.length,3);
   assert.deepEqual(events,['checking','available','downloading','ready']);
   await updater.check(); assert.equal(dialogs.length,1);
+  assert.equal(launches.length,0);assert.equal(checks.length,1);
   assert.equal(await updater.close(),true);
-  assert.equal(read(),'electron-2.0.14');assert.equal(read('current.version.previous'),'electron-2.0.13');
-  assert.ok(fs.existsSync(directory));assert.ok(fs.existsSync(path.join(root,read(),'HEXSHIFT.exe')));
+  assert.equal(read(),'electron-2.0.13');assert.ok(fs.existsSync(directory));
+  assert.deepEqual(checks,[checks[0],checks[0]]);
+  assert.deepEqual(launches,[{file:checks[0],args:['/SILENT','/SP-','/NORESTART','/DIR='+root,'/WAITPID='+process.pid]}]);
   assert.equal(await updater.close(),false);
 });
 test('network, identity, hash, length and redirect errors leave the install unchanged',async t=>{
-  for(const bad of [{identity:'someone/else'},{bytes:Buffer.from('damagedzip')},{bytes:Buffer.alloc(3)},{bytes:Buffer.alloc(20)},
+  for(const bad of [{wrongProduct:true},{bytes:Buffer.alloc(4096)},{bytes:Buffer.alloc(3)},{bytes:Buffer.alloc(4097)},
     {location:'http://release-assets.githubusercontent.com/x'},{location:'https://evil.example.org/x'},
     {meta:()=>new Response(null,{status:403})},{meta:()=>{throw Error('offline');}}]){
     const {updater,read,root}=fixture(t,{...bad,consent:true});
@@ -101,13 +103,14 @@ test('development build, unset repo and invalid launch marker skip the network',
     await updater.check();assert.equal(requests.length,0);
   }
 });
-test('a changed marker or occupied directory blocks activation',async t=>{
+test('changed marker or tampered installer blocks activation',async t=>{
   for(const moved of [true,false]){
-    const {updater,root,read}=fixture(t,{consent:true});
+    const {updater,root,read,checks,launches}=fixture(t,{consent:true});
     assert.equal((await updater.check()).status,'ready');
     if(moved) fs.writeFileSync(path.join(root,'current.version'),'new-install');
-    else fs.mkdirSync(path.join(root,'electron-2.0.14'));
+    else fs.writeFileSync(checks[0],'changed');
     await assert.rejects(updater.close());
+    assert.equal(launches.length,0);assert.ok(!fs.existsSync(checks[0]));
     assert.equal(read(),moved?'new-install':'electron-2.0.13');
   }
 });
@@ -118,4 +121,20 @@ test('closing during confirmation cannot trigger download',async t=>{
   await new Promise(resolve=>setImmediate(resolve));
   await updater.close();resume(true);await result;
   assert.equal(requests.length,1);assert.equal(read(),'electron-2.0.13');
+});
+test('failed launch keeps current version usable and removes staged installer',async t=>{
+  const {updater,checks,read}=fixture(t,{consent:true,overrides:{launch:async()=>{throw Error('launch failed');}}});
+  assert.equal((await updater.check()).status,'ready');
+  await assert.rejects(updater.close(),/launch failed/);
+  assert.equal(read(),'electron-2.0.13');assert.ok(!fs.existsSync(checks[0]));
+});
+test('clean up only the completed installer, retaining other files and pending updates',async t=>{
+  const {updater,root}=fixture(t);
+  const folder=fs.mkdtempSync(path.join(root,'.hexshift-update-2.0.13-'));
+  const other=fs.mkdtempSync(path.join(root,'.hexshift-update-2.0.14-'));
+  for(const dir of [folder,other]) fs.writeFileSync(path.join(dir,'HEXSHIFT-Setup.exe'),expected);
+  fs.writeFileSync(path.join(folder,'notes.txt'),'keep');
+  await updater.check();
+  assert.deepEqual(fs.readdirSync(folder),['notes.txt']);
+  assert.deepEqual(fs.readdirSync(other),['HEXSHIFT-Setup.exe']);
 });

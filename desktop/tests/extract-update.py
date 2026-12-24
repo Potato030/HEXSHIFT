@@ -1,6 +1,7 @@
 """Run from the repo root: python desktop/tests/extract-update.py build/ExtractUpdate.exe"""
 import hashlib
 import json
+import os
 from pathlib import Path
 import stat
 import struct
@@ -29,6 +30,78 @@ def bad_size(blob, length):
     # Alter only the first central-directory length, keeping this test small.
     index = blob.index(b"PK\x01\x02")
     return blob[:index + 24] + struct.pack("<I", length) + blob[index + 28:]
+
+
+def check_setup(binary, root):
+    compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    setup = root / "HEXSHIFT Setup.exe"
+    count = 0
+
+    def fixture(product="HEXSHIFT", revision=0):
+        source = root / "fixture.cs"
+        source.write_text(
+            'using System.Reflection;\n'
+            f'[assembly: AssemblyProduct("{product}")]\n'
+            f'[assembly: AssemblyFileVersion("{VERSION}.{revision}")]\n'
+            'class Fixture { static void Main() { System.IO.File.WriteAllText("launched", ""); } }\n'
+        )
+        subprocess.run([compiler, "/nologo", "/target:exe", "/platform:x64", "/out:" + setup.name,
+                        source.name], cwd=root, check=True, timeout=30)
+        return setup.read_bytes().ljust(8192, b"\0")
+
+    def verify(label, *, success=False, path=setup, digest=None, version=VERSION):
+        nonlocal count
+        digest = digest or hashlib.sha256(setup.read_bytes()).hexdigest()
+        result = subprocess.run([binary, "--verify-setup", path, digest, version],
+                                cwd=root, capture_output=True, timeout=15)
+        assert result.returncode == (0 if success else 1), (label, result.stderr)
+        assert not (root / "launched").exists(), label
+        count += 1
+
+    setup.write_bytes(fixture(product="Different"))
+    verify("other product")
+    setup.write_bytes(fixture(revision=1))
+    verify("wrong revision")
+    setup.write_bytes(fixture(product="HEXSHIFT      "))
+    verify("padded setup version resource", success=True)
+    valid = fixture()
+    setup.write_bytes(valid)
+    digest = hashlib.sha256(valid).hexdigest()
+    verify("valid installer", success=True)
+    assert setup.read_bytes() == valid
+    verify("relative setup path", path=setup.name)
+    verify("bad setup hash", digest="0" * 64)
+    verify("noncanonical setup hash", digest=digest.upper())
+    verify("noncanonical setup version", version="02.0.14")
+    verify("wrong setup version", version="2.0.15")
+    alternate = root / "setup.bin"
+    alternate.write_bytes(valid)
+    verify("wrong extension", path=alternate)
+    for kind, create in (("hard link", os.link), ("symbolic link", os.symlink)):
+        link = root / "link.exe"
+        try:
+            create(setup, link)
+        except OSError as error:
+            if error.winerror not in (5, 1314):
+                raise
+            print(f"Skipped {kind} fixture: Windows denied link creation ({error.winerror}).")
+        else:
+            verify(kind, path=link)
+            link.unlink()
+
+    header = struct.unpack_from("<I", valid, 0x3C)[0]
+    for label, offset in (("wrong MZ", 0), ("bad PE offset", 0x3F), ("wrong PE", header),
+                          ("DLL renamed to EXE", header + 23)):
+        corrupted = bytearray(valid)
+        corrupted[offset] ^= 0x20
+        setup.write_bytes(corrupted)
+        verify(label)
+    setup.write_bytes(valid[:64])
+    verify("truncated setup")
+    with setup.open("wb") as f:
+        f.truncate(512 * 1024 * 1024 + 1)
+    verify("oversized setup", digest=digest)
+    return count
 
 
 def main(binary):
@@ -114,6 +187,8 @@ def main(binary):
             entry = zipfile.ZipInfo(ROOT + "/link")
             entry.external_attr = flags
             check(label, extra=[(entry, b"../escape")])
+        count += check_setup(binary, root)
+        assert sentinel.read_text() == "unchanged"
     print(f"ExtractUpdate passed {count} synthetic cases.")
 
 

@@ -1,0 +1,141 @@
+$ErrorActionPreference = 'Stop'
+$desktop = Split-Path $PSScriptRoot -Parent
+$version = (Get-Content -Raw -LiteralPath "$desktop\package.json" | ConvertFrom-Json).version
+if ($version -notmatch '^\d+\.\d+\.\d+$' -or [version]$version -le [version]'2.0.13') {
+    throw 'Expected a stable version newer than the 2.0.13 update fixture.'
+}
+$source = Join-Path $desktop "release\HEXSHIFT-$version"
+$setup = Join-Path $desktop 'release\HEXSHIFT-Setup.exe'
+if ((Get-Content -Raw -LiteralPath "$source\current.version").Trim() -ne "electron-$version") {
+    throw 'Release folder does not match package version.'
+}
+$iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+if (!$iscc) { $iscc = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe' }
+if (!(Test-Path -LiteralPath $iscc -PathType Leaf)) { throw 'Inno Setup 6 ISCC.exe is required.' }
+& $iscc "/DAppVersion=$version" "$PSScriptRoot\installer.iss"
+if ($LASTEXITCODE) { throw 'Installer compilation failed.' }
+$file = (Get-Item -LiteralPath $setup).VersionInfo
+# Inno pads the string fields of the PE version resource with spaces.
+Write-Output "Product '$($file.ProductName)' description '$($file.FileDescription)' file '$($file.FileVersion)' product version '$($file.ProductVersion)'"
+if (([string]$file.ProductName).TrimEnd(' ') -cne 'HEXSHIFT' -or ([string]$file.FileDescription).TrimEnd(' ') -cne 'HEXSHIFT Setup' -or
+    "$($file.FileMajorPart).$($file.FileMinorPart).$($file.FileBuildPart)" -ne $version -or
+    "$($file.ProductMajorPart).$($file.ProductMinorPart).$($file.ProductBuildPart)" -ne $version) {
+    throw 'Unexpected installer product or file version.'
+}
+Write-Output "Built $setup ($version)"
+
+# Real installation changes the current user's uninstaller registration. Only run on disposable hosted runners.
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { return }
+$runner = (Resolve-Path -LiteralPath $env:RUNNER_TEMP).ProviderPath
+$target = Join-Path $runner ("HEXSHIFT test " + [guid]::NewGuid())
+$current = "electron-$version"
+$previous = 'electron-2.0.13'
+$marker = Join-Path $target 'current.version'
+$settings = Join-Path $env:LOCALAPPDATA 'HEXSHIFT\data\settings.json'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'HEXSHIFT.lnk'
+$registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HEXSHIFT_is1'
+foreach ($path in $target, $registration, $shortcut, $settings) {
+    if (Test-Path -LiteralPath $path) { throw "Refusing to modify an existing test location: $path" }
+}
+
+function Invoke-SetupTest([string]$Executable, [string]$Arguments, [int]$Expected = 0) {
+    $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -WindowStyle Hidden -PassThru -Wait
+    if ($process.ExitCode -ne $Expected) { throw "Expected exit $Expected, got $($process.ExitCode) for $Executable." }
+}
+
+function Get-BundleHashes([string]$Folder) {
+    $hashes = @{}
+    foreach ($item in Get-ChildItem -LiteralPath $Folder -File -Recurse) {
+        $hashes[[IO.Path]::GetRelativePath($Folder, $item.FullName)] = (Get-FileHash -LiteralPath $item.FullName).Hash
+    }
+    return $hashes
+}
+
+function Assert-BundleHashes([string]$Folder, [hashtable]$Hashes) {
+    foreach ($name in $Hashes.Keys) {
+        if ((Get-FileHash -LiteralPath (Join-Path $Folder $name)).Hash -ne $Hashes[$name]) {
+            throw "Installed file mismatch: $name"
+        }
+    }
+}
+
+function Assert-Settings {
+    if ((Get-FileHash -LiteralPath $settings).Hash -ne $sentinel) { throw 'User settings changed.' }
+}
+
+$hashes = Get-BundleHashes $source
+New-Item -ItemType Directory -Path (Split-Path $settings -Parent) -Force | Out-Null
+New-Item -ItemType File -Path $settings -Value '{"fixture":"preserve","Hotkeys":false}' | Out-Null
+$sentinel = (Get-FileHash -LiteralPath $settings).Hash
+$flags = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+$install = $flags + ' /SP- /DIR="' + $target + '"'
+Invoke-SetupTest $setup $install
+try {
+    Assert-BundleHashes $target $hashes
+    Assert-Settings
+    if (!(Test-Path -LiteralPath $shortcut) -or
+        (Get-ItemPropertyValue -LiteralPath $registration -Name DisplayVersion) -ne $version) {
+        throw 'Missing user shortcut or incorrect HKCU registration.'
+    }
+
+    Write-Output 'Fresh install, shortcut and registration verified.'
+    # Simulate the previous installation without downloading or launching an old binary.
+    $installed = Get-Item -LiteralPath "$target\$current"
+    if ($installed.Parent.FullName -ne $target -or $installed.LinkType) { throw 'Unsafe installed runtime path.' }
+    Rename-Item -LiteralPath $installed.FullName -NewName $previous
+    foreach ($fileName in 'resources\app\package.json', 'BUILD-MANIFEST.json') {
+        $path = Join-Path "$target\$previous" $fileName
+        $meta = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+        $meta.version = '2.0.13'
+        $meta | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath $path -Encoding utf8NoBOM
+    }
+    Set-Content -LiteralPath $marker -Value $previous -Encoding ascii
+    $oldHashes = Get-BundleHashes "$target\$previous"
+    & node "$desktop\tests\setup-update.cjs" "$target" "$setup"
+    if ($LASTEXITCODE) { throw 'Updater integration failed.' }
+
+    # The application exits first. The detached installer can now finish /WAITPID.
+    $deadline = [DateTime]::UtcNow.AddSeconds(150)
+    do {
+        Start-Sleep -Milliseconds 500
+        $active = Get-Process -Name 'HEXSHIFT-Setup' -ErrorAction SilentlyContinue
+        $selected = Get-Content -Raw -LiteralPath $marker -ErrorAction SilentlyContinue
+        if ([DateTime]::UtcNow -gt $deadline) { throw 'Timed out waiting for the installed update.' }
+    } until (!$active -and "$selected".Trim() -ceq $current)
+    if ((Get-Content -Raw -LiteralPath "$marker.previous").Trim() -cne $previous) {
+        throw 'The previous version marker was not retained.'
+    }
+    Assert-BundleHashes $target $hashes
+    Assert-BundleHashes "$target\$previous" $oldHashes
+    Assert-Settings
+
+    Write-Output 'Upgrade, settings and previous files verified.'
+    # Exit code 7 means that PrepareToInstall refused to proceed.
+    $v = [version]$version
+    $future = @('electron-65535.65535.65535')
+    if ($v.Build -lt 65535) {
+        $future += "electron-$($v.Major).$($v.Minor).$($v.Build+1)"
+    }
+    foreach ($newer in $future) {
+        Set-Content -LiteralPath $marker -Value $newer -Encoding ascii
+        $installLog = Join-Path $runner "downgrade-$newer.log"
+        try {
+            Invoke-SetupTest $setup ($install + ' /LOG="' + $installLog + '"') 7
+        } finally {
+            Get-Content -LiteralPath $installLog -ErrorAction SilentlyContinue |
+                Select-String -Pattern 'HEXSHIFT version check|exit code|newer HEXSHIFT'
+        }
+        if ((Get-Content -LiteralPath $marker -Raw).Trim() -cne $newer) {
+            throw 'The installer changed the current marker during a rejected downgrade.'
+        }
+    }
+    Copy-Item -LiteralPath "$source\current.version" -Destination $marker -Force
+    Assert-BundleHashes $target $hashes
+} finally {
+    Invoke-SetupTest "$target\unins000.exe" $flags
+}
+Assert-Settings
+foreach ($path in "$target\HEXSHIFT.exe", "$target\$current\HEXSHIFT.exe", $marker, $shortcut, $registration) {
+    if (Test-Path -LiteralPath $path) { throw "Uninstall left $path behind." }
+}
+Write-Output "HEXSHIFT $version passed install, update, downgrade prevention, settings and uninstall checks."
