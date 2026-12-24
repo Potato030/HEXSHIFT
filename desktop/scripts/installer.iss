@@ -1,4 +1,4 @@
-#ifndef AppVersion
+﻿#ifndef AppVersion
   #error AppVersion is required
 #endif
 #define Bundle "..\release\HEXSHIFT-" + AppVersion
@@ -23,6 +23,7 @@ SetupIconFile=..\..\resources\icons\hexshift.ico
 UninstallDisplayIcon={app}\HEXSHIFT.exe
 WizardStyle=modern
 DisableProgramGroupPage=yes
+UsePreviousTasks=yes
 ShowLanguageDialog=no
 CloseApplications=no
 RestartApplications=no
@@ -34,6 +35,13 @@ SolidCompression=yes
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 
+[CustomMessages]
+english.DesktopShortcut=Create a &desktop shortcut
+korean.DesktopShortcut=바탕화면에 바로가기 만들기(&D)
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:DesktopShortcut}"; GroupDescription: "{cm:AdditionalIcons}"
+
 [Files]
 Source: "{#Bundle}\electron-{#AppVersion}\*"; DestDir: "{app}\electron-{#AppVersion}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Bundle}\HEXSHIFT.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -44,6 +52,7 @@ Source: "{app}\current.version"; DestDir: "{app}"; DestName: "current.version.pr
 Source: "{#Bundle}\current.version"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
+Name: "{userdesktop}\HEXSHIFT"; Filename: "{app}\HEXSHIFT.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{userprograms}\HEXSHIFT"; Filename: "{app}\HEXSHIFT.exe"; WorkingDir: "{app}"
 
 [Code]
