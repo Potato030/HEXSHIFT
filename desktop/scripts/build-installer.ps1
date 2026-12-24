@@ -15,7 +15,9 @@ if (!(Test-Path -LiteralPath $iscc -PathType Leaf)) { throw 'Inno Setup 6 ISCC.e
 & $iscc "/DAppVersion=$version" "$PSScriptRoot\installer.iss"
 if ($LASTEXITCODE) { throw 'Installer compilation failed.' }
 $file = (Get-Item -LiteralPath $setup).VersionInfo
-if ($file.ProductName -cne 'HEXSHIFT' -or $file.FileDescription -cne 'HEXSHIFT Setup' -or
+# Inno pads the string fields of the PE version resource with spaces.
+Write-Output "Product '$($file.ProductName)' description '$($file.FileDescription)' file '$($file.FileVersion)' product version '$($file.ProductVersion)'"
+if (([string]$file.ProductName).TrimEnd(' ') -cne 'HEXSHIFT' -or ([string]$file.FileDescription).TrimEnd(' ') -cne 'HEXSHIFT Setup' -or
     "$($file.FileMajorPart).$($file.FileMinorPart).$($file.FileBuildPart)" -ne $version -or
     "$($file.ProductMajorPart).$($file.ProductMinorPart).$($file.ProductBuildPart)" -ne $version) {
     throw 'Unexpected installer product or file version.'
@@ -76,6 +78,7 @@ try {
         throw 'Missing user shortcut or incorrect HKCU registration.'
     }
 
+    Write-Output 'Fresh install, shortcut and registration verified.'
     # Simulate the previous installation without downloading or launching an old binary.
     $installed = Get-Item -LiteralPath "$target\$current"
     if ($installed.Parent.FullName -ne $target -or $installed.LinkType) { throw 'Unsafe installed runtime path.' }
@@ -106,6 +109,7 @@ try {
     Assert-BundleHashes "$target\$previous" $oldHashes
     Assert-Settings
 
+    Write-Output 'Upgrade, settings and previous files verified.'
     # Exit code 7 means that PrepareToInstall refused to proceed.
     Set-Content -LiteralPath $marker -Value 'electron-65535.65535.65535' -Encoding ascii
     Invoke-SetupTest $setup $install 7

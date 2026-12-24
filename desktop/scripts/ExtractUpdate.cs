@@ -102,7 +102,8 @@ internal static class ExtractUpdate
             // IMAGE_FILE_EXECUTABLE_IMAGE must be set and IMAGE_FILE_DLL must be clear.
             Require((reader.ReadUInt16() & 0x2002) == 2, "Not a PE executable.");
             var meta = FileVersionInfo.GetVersionInfo(path);
-            Require(meta.ProductName == "HEXSHIFT", "Unexpected installer product.");
+            // Inno Setup may pad PE version strings to a fixed width.
+            Require((meta.ProductName ?? "").TrimEnd(' ') == "HEXSHIFT", "Unexpected installer product.");
             Require(new Version(meta.FileMajorPart, meta.FileMinorPart, meta.FileBuildPart,
                                 meta.FilePrivatePart) == new Version(args[3] + ".0"),
                     "Unexpected installer version.");
