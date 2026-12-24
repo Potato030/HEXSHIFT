@@ -7,7 +7,7 @@ Windows x64에서 사용하는 오프라인 싱글플레이용 트레이너입�
 ## 설치와 실행
 
 1. Windows x64 PC에서 [HEXSHIFT-Setup.exe](https://github.com/Potato030/HEXSHIFT/releases/latest/download/HEXSHIFT-Setup.exe) **한 개**를 받아 실행하세요. 이전 개발판을 사용 중이면 종료한 뒤 처음 한 번 이 설치 파일을 실행하세요.
-2. 현재 Windows 계정에 설치됩니다. 기본 경로는 `%LOCALAPPDATA%\Programs\HEXSHIFT`입니다. 설치 후 시작 메뉴에서 **HEXSHIFT**를 실행하세요. 제거할 때는 Windows 설정의 **설치된 앱**에서 HEXSHIFT를 선택하세요.
+2. 현재 Windows 계정에 설치됩니다. 기본 경로는 `%LOCALAPPDATA%\Programs\HEXSHIFT`입니다. 설치 중 **바탕화면에 바로가기 만들기**를 선택할 수 있습니다. 새 설치 시 기본으로 선택되며 이후 업데이트에서는 이전 선택을 기억합니다. 시작 메뉴에서도 **HEXSHIFT**를 실행할 수 있습니다. 제거할 때는 Windows 설정의 **설치된 앱**에서 HEXSHIFT를 선택하세요.
 3. 게임에서 세이브를 불러온 후 앱에서 게임을 선택하고 연결합니다. 비철인 오프라인 싱글플레이 여부를 확인합니다.
 4. 단축키는 게임 창이 활성화되어 있을 때 사용합니다. Shift, Ctrl, Alt와 숫자 패드를 조합할 수 있습니다.
 
@@ -34,7 +34,7 @@ Windows x64에서 사용하는 오프라인 싱글플레이용 트레이너입�
 
 - `develop`에서 개발하고 검증한 작업을 PR로 `main`에 병합합니다. `main`은 정식 배포 기준입니다.
 - 버전은 `desktop/package.json`과 `desktop/package-lock.json`에서 함께 올립니다. `desktop` 폴더에서 `npm version patch --no-git-tag-version`으로 패치 번호를 올릴 수 있습니다.
-- 두 브랜치의 푸시와 PR에서 Windows 빌드, 화면 검사, 새 설치, 모의 구버전에서 실제 EXE로 업그레이드, 설정 보존, 다운그레이드 차단과 제거를 검증합니다.
+- 두 브랜치의 푸시와 PR에서 Windows 빌드, 화면 검사, 새 설치, 바탕화면 바로가기 선택과 해제, 모의 구버전에서 실제 EXE로 업그레이드, 설정 보존, 다운그레이드 차단과 제거를 검증합니다.
 - Actions의 **Windows build and release**를 `main`에서 수동 실행할 때 `publish_tag`를 비우면 검증 후 초안만 만듭니다. 정식 배포하려면 새 버전과 일치하는 `vX.Y.Z`를 입력하세요. 이 경우 설치 파일의 해시를 확인한 다음 정식으로 게시하고 공개 업데이트 경로로 다시 받아 대조합니다. 이미 작성한 초안은 Releases에서 확인하고 직접 게시하세요.
 - Actions 빌드는 현재 GitHub 저장소를 업데이트 대상으로 사용합니다. 개인 토큰, 설정, 게임 파일, 빌드 결과물을 Git에 올리지 마세요.
 
