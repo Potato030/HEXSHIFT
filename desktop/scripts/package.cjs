@@ -72,7 +72,7 @@ async function bundle(output) {
   fs.writeFileSync(path.join(output, 'current.version'), marker + '\r\n');
   fs.writeFileSync(path.join(output, 'README.txt'), [
     product + ' ' + version + ' | Windows x64',
-    'ZIP 전체를 쓰기 가능한 폴더에 풀고 current.version 옆에 있는 ' + product + '.exe를 실행하세요.',
+    '시작 메뉴에서 HEXSHIFT 또는 설치 폴더의 ' + product + '.exe를 실행하세요.',
     '오프라인 싱글플레이에서만 사용하세요. 게임을 일시정지하고 저장 파일을 먼저 백업하세요.',
     'EU4는 비철인 모드에서만 사용하세요. 엘든 링은 게임 목록만 지원합니다.',
     repository ? '업데이트 확인 주소  https://github.com/' + repository + '/releases' : '이 빌드는 자동 업데이트가 꺼져 있습니다.',
