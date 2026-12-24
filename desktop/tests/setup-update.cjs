@@ -20,11 +20,11 @@ async function main() {
 
   const marker = path.join(root, 'current.version');
   const before = fs.readFileSync(marker, 'utf8');
-  assert.equal(before.trim(), 'electron-2.0.13');
+  assert.equal(before.trim(), 'electron-2.0.14');
   const directory = path.join(root, before.trim());
   const app = path.join(directory, 'resources', 'app');
   const {version: installed, updateRepository: repo} = require(path.join(app, 'package.json'));
-  assert.equal(installed, '2.0.13');
+  assert.equal(installed, '2.0.14');
   const {createUpdater, updatePrompt} = require(path.join(app, 'electron', 'updates.cjs'));
 
   const sha = crypto.createHash('sha256');
