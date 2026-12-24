@@ -1,8 +1,9 @@
 $ErrorActionPreference = 'Stop'
 $desktop = Split-Path $PSScriptRoot -Parent
 $version = (Get-Content -Raw -LiteralPath "$desktop\package.json" | ConvertFrom-Json).version
-if ($version -notmatch '^\d+\.\d+\.\d+$' -or [version]$version -le [version]'2.0.13') {
-    throw 'Expected a stable version newer than the 2.0.13 update fixture.'
+$fixture = '2.0.14'
+if ($version -notmatch '^\d+\.\d+\.\d+$' -or [version]$version -le [version]$fixture) {
+    throw "Expected a stable version newer than the $fixture update fixture."
 }
 $source = Join-Path $desktop "release\HEXSHIFT-$version"
 $setup = Join-Path $desktop 'release\HEXSHIFT-Setup.exe'
@@ -29,12 +30,13 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 $runner = (Resolve-Path -LiteralPath $env:RUNNER_TEMP).ProviderPath
 $target = Join-Path $runner ("HEXSHIFT test " + [guid]::NewGuid())
 $current = "electron-$version"
-$previous = 'electron-2.0.13'
+$previous = "electron-$fixture"
 $marker = Join-Path $target 'current.version'
 $settings = Join-Path $env:LOCALAPPDATA 'HEXSHIFT\data\settings.json'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'HEXSHIFT.lnk'
+$desktopLink = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'HEXSHIFT.lnk'
 $registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HEXSHIFT_is1'
-foreach ($path in $target, $registration, $shortcut, $settings) {
+foreach ($path in $target, $registration, $shortcut, $desktopLink, $settings) {
     if (Test-Path -LiteralPath $path) { throw "Refusing to modify an existing test location: $path" }
 }
 
@@ -63,6 +65,27 @@ function Assert-Settings {
     if ((Get-FileHash -LiteralPath $settings).Hash -ne $sentinel) { throw 'User settings changed.' }
 }
 
+function Assert-Shortcuts([bool]$ExpectDesktop) {
+    if ((Test-Path -LiteralPath $desktopLink) -ne $ExpectDesktop) { throw 'Unexpected desktop shortcut state.' }
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($path in $shortcut, $desktopLink) {
+        if ($path -eq $desktopLink -and !$ExpectDesktop) { continue }
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing shortcut: $path" }
+        $link = $shell.CreateShortcut($path)
+        if ($link.TargetPath -ne "$target\HEXSHIFT.exe" -or $link.WorkingDirectory -ne $target -or $link.Arguments) {
+            throw "Incorrect shortcut target, working directory or arguments: $path"
+        }
+    }
+}
+
+function Invoke-TestUninstall {
+    Invoke-SetupTest "$target\unins000.exe" $flags
+    Assert-Settings
+    foreach ($path in "$target\HEXSHIFT.exe", "$target\$current\HEXSHIFT.exe", "$target\current.version", $shortcut, $desktopLink, $registration) {
+        if (Test-Path -LiteralPath $path) { throw "Uninstall left $path behind." }
+    }
+}
+
 $hashes = Get-BundleHashes $source
 New-Item -ItemType Directory -Path (Split-Path $settings -Parent) -Force | Out-Null
 New-Item -ItemType File -Path $settings -Value '{"fixture":"preserve","Hotkeys":false}' | Out-Null
@@ -73,9 +96,9 @@ Invoke-SetupTest $setup $install
 try {
     Assert-BundleHashes $target $hashes
     Assert-Settings
-    if (!(Test-Path -LiteralPath $shortcut) -or
-        (Get-ItemPropertyValue -LiteralPath $registration -Name DisplayVersion) -ne $version) {
-        throw 'Missing user shortcut or incorrect HKCU registration.'
+    Assert-Shortcuts $true
+    if ((Get-ItemPropertyValue -LiteralPath $registration -Name DisplayVersion) -ne $version) {
+        throw 'Incorrect HKCU registration.'
     }
 
     Write-Output 'Fresh install, shortcut and registration verified.'
@@ -86,7 +109,7 @@ try {
     foreach ($fileName in 'resources\app\package.json', 'BUILD-MANIFEST.json') {
         $path = Join-Path "$target\$previous" $fileName
         $meta = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
-        $meta.version = '2.0.13'
+        $meta.version = $fixture
         $meta | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath $path -Encoding utf8NoBOM
     }
     Set-Content -LiteralPath $marker -Value $previous -Encoding ascii
@@ -108,6 +131,7 @@ try {
     Assert-BundleHashes $target $hashes
     Assert-BundleHashes "$target\$previous" $oldHashes
     Assert-Settings
+    Assert-Shortcuts $true
 
     Write-Output 'Upgrade, settings and previous files verified.'
     # Exit code 7 means that PrepareToInstall refused to proceed.
@@ -132,10 +156,20 @@ try {
     Copy-Item -LiteralPath "$source\current.version" -Destination $marker -Force
     Assert-BundleHashes $target $hashes
 } finally {
-    Invoke-SetupTest "$target\unins000.exe" $flags
+    Invoke-TestUninstall
 }
-Assert-Settings
-foreach ($path in "$target\HEXSHIFT.exe", "$target\$current\HEXSHIFT.exe", $marker, $shortcut, $registration) {
-    if (Test-Path -LiteralPath $path) { throw "Uninstall left $path behind." }
+
+# A new installation can opt out. An unattended repair must reuse that choice.
+$target = Join-Path $runner ("HEXSHIFT opt-out " + [guid]::NewGuid())
+if (Test-Path -LiteralPath $target) { throw "Test location exists: $target" }
+$install = $flags + ' /SP- /DIR="' + $target + '"'
+Invoke-SetupTest $setup ($install + ' /MERGETASKS="!desktopicon"')
+try {
+    Assert-Shortcuts $false
+    Invoke-SetupTest $setup $install
+    Assert-Shortcuts $false
+    Assert-Settings
+} finally {
+    Invoke-TestUninstall
 }
-Write-Output "HEXSHIFT $version passed install, update, downgrade prevention, settings and uninstall checks."
+Write-Output "HEXSHIFT $version passed install, update, shortcut preferences, downgrade prevention, settings and uninstall checks."
