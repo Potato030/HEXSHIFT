@@ -62,9 +62,22 @@ function WaitForSingleObject(Handle: THandle; Timeout: Integer): Integer;
 function CloseHandle(Handle: THandle): Integer;
   external 'CloseHandle@kernel32.dll stdcall';
 
+{ The high bit of a packed Int64 is part of the unsigned major version. }
+function CompareVersionsByPart(Left, Right: Int64): Integer;
+var
+  MajorA, MinorA, PatchA, BuildA, MajorB, MinorB, PatchB, BuildB: Word;
+begin
+  UnpackVersionComponents(Left, MajorA, MinorA, PatchA, BuildA);
+  UnpackVersionComponents(Right, MajorB, MinorB, PatchB, BuildB);
+  Result := Integer(MajorA) - Integer(MajorB);
+  if Result = 0 then Result := Integer(MinorA) - Integer(MinorB);
+  if Result = 0 then Result := Integer(PatchA) - Integer(PatchB);
+  if Result = 0 then Result := Integer(BuildA) - Integer(BuildB);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Pid: Integer;
+  Pid, Comparison: Integer;
   ProcessHandle: THandle;
   Marker, OldVersion: String;
   Contents: AnsiString;
@@ -105,10 +118,12 @@ begin
   if not StrToVersion(Copy(OldVersion, 10, Length(OldVersion)), Installed) then Exit;
   if 'electron-' + VersionToStr(Installed) <> OldVersion + '.0' then Exit;
   if not StrToVersion('{#AppVersion}', Incoming) then Exit;
-  if ComparePackedVersion(Installed, Incoming) > 0 then begin
+  Comparison := CompareVersionsByPart(Installed, Incoming);
+  Log('HEXSHIFT version check: ' + OldVersion + ' vs {#AppVersion} = ' + IntToStr(Comparison));
+  if Comparison > 0 then begin
     Result := 'A newer HEXSHIFT version is already installed.';
     Exit;
   end;
-  Upgrade := ComparePackedVersion(Installed, Incoming) < 0;
+  Upgrade := Comparison < 0;
   Result := '';
 end;

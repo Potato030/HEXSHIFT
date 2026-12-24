@@ -111,10 +111,23 @@ try {
 
     Write-Output 'Upgrade, settings and previous files verified.'
     # Exit code 7 means that PrepareToInstall refused to proceed.
-    Set-Content -LiteralPath $marker -Value 'electron-65535.65535.65535' -Encoding ascii
-    Invoke-SetupTest $setup $install 7
-    if ((Get-Content -LiteralPath $marker -Raw).Trim() -ne 'electron-65535.65535.65535') {
-        throw 'The installer changed the current marker during a rejected downgrade.'
+    $v = [version]$version
+    $future = @('electron-65535.65535.65535')
+    if ($v.Build -lt 65535) {
+        $future += "electron-$($v.Major).$($v.Minor).$($v.Build+1)"
+    }
+    foreach ($newer in $future) {
+        Set-Content -LiteralPath $marker -Value $newer -Encoding ascii
+        $installLog = Join-Path $runner "downgrade-$newer.log"
+        try {
+            Invoke-SetupTest $setup ($install + ' /LOG="' + $installLog + '"') 7
+        } finally {
+            Get-Content -LiteralPath $installLog -ErrorAction SilentlyContinue |
+                Select-String -Pattern 'HEXSHIFT version check|exit code|newer HEXSHIFT'
+        }
+        if ((Get-Content -LiteralPath $marker -Raw).Trim() -cne $newer) {
+            throw 'The installer changed the current marker during a rejected downgrade.'
+        }
     }
     Copy-Item -LiteralPath "$source\current.version" -Destination $marker -Force
     Assert-BundleHashes $target $hashes
