@@ -62,6 +62,8 @@ def check_setup(binary, root):
     verify("other product")
     setup.write_bytes(fixture(revision=1))
     verify("wrong revision")
+    setup.write_bytes(fixture(product="HEXSHIFT      "))
+    verify("padded setup version resource", success=True)
     valid = fixture()
     setup.write_bytes(valid)
     digest = hashlib.sha256(valid).hexdigest()
