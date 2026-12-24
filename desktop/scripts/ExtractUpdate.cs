@@ -1,16 +1,19 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
+using Microsoft.Win32.SafeHandles;
 
-// Stage a verified Windows release. Never launch it or edit the installation marker.
+// Verify a Windows installer or stage a ZIP. Never launch it or edit the installation marker.
 internal static class ExtractUpdate
 {
-    const long MaxZip = 512L * 1024 * 1024;
+    const long MaxDownload = 512L * 1024 * 1024;
     const long MaxExpanded = 1024L * 1024 * 1024;
     const string Package = "resources/app/package.json";
     const string Engine = "resources/engine/HEXSHIFT.Engine.exe";
@@ -45,6 +48,66 @@ internal static class ExtractUpdate
         for (var d = new DirectoryInfo(directory); d != null; d = d.Parent)
             Require(d.Exists && (d.Attributes & FileAttributes.ReparsePoint) == 0,
                     "Missing directory or linked path.");
+    }
+
+    static void VerifyDigest(FileStream source, string expected)
+    {
+        using (var sha = SHA256.Create())
+        {
+            string digest = BitConverter.ToString(sha.ComputeHash(source)).Replace("-", "");
+            Require(string.Equals(digest, expected, StringComparison.OrdinalIgnoreCase), "Digest mismatch.");
+        }
+        source.Position = 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct FileInformation
+    {
+        public FileAttributes Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Written;
+        public uint VolumeSerial, SizeHigh, SizeLow, NumberOfLinks, FileIndexHigh, FileIndexLow;
+    }
+
+    [DllImport("kernel32.dll")]
+    static extern bool GetFileInformationByHandle(SafeFileHandle file, out FileInformation info);
+
+    static void VerifySetup(string[] args)
+    {
+        Require(args.Length == 4, "Expected --verify-setup, executable, SHA-256 and version.");
+        string path = LocalPath(args[1]);
+        Require(Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase) &&
+                Regex.IsMatch(args[2], @"\A[0-9a-f]{64}\z") &&
+                Regex.IsMatch(args[3], @"\A(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}\z"),
+                "Invalid setup name, digest or version.");
+        CheckParents(Path.GetDirectoryName(path));
+        const FileAttributes invalid = FileAttributes.ReparsePoint | FileAttributes.Directory | FileAttributes.Device;
+        Require((File.GetAttributes(path) & invalid) == 0, "Invalid installer path.");
+
+        // Deny writes and replacement until both the digest and version resource have been checked.
+        using (var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var reader = new BinaryReader(source))
+        {
+            FileInformation info;
+            Require(GetFileInformationByHandle(source.SafeFileHandle, out info) &&
+                    info.NumberOfLinks == 1 && (info.Attributes & invalid) == 0, "Linked or invalid installer.");
+            Require(source.Length >= 4096 && source.Length <= MaxDownload, "Invalid installer size.");
+            VerifyDigest(source, args[2]);
+            Require(reader.ReadUInt16() == 0x5a4d, "Invalid MZ signature.");
+            source.Position = 0x3c;
+            int header = reader.ReadInt32();
+            Require(header >= 64 && header <= source.Length - 24, "Invalid PE header position.");
+            source.Position = header;
+            Require(reader.ReadUInt32() == 0x4550, "Invalid PE signature.");
+            source.Position = header + 22;
+            // IMAGE_FILE_EXECUTABLE_IMAGE must be set and IMAGE_FILE_DLL must be clear.
+            Require((reader.ReadUInt16() & 0x2002) == 2, "Not a PE executable.");
+            var meta = FileVersionInfo.GetVersionInfo(path);
+            // Inno Setup may pad PE version strings to a fixed width.
+            Require((meta.ProductName ?? "").TrimEnd(' ') == "HEXSHIFT", "Unexpected installer product.");
+            Require(new Version(meta.FileMajorPart, meta.FileMinorPart, meta.FileBuildPart,
+                                meta.FilePrivatePart) == new Version(args[3] + ".0"),
+                    "Unexpected installer version.");
+        }
     }
 
     static bool IsFolder(ZipArchiveEntry entry)
@@ -152,13 +215,8 @@ internal static class ExtractUpdate
         Require((File.GetAttributes(zip) & FileAttributes.ReparsePoint) == 0, "Linked ZIP file.");
         using (var source = new FileStream(zip, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            Require(source.Length > 0 && source.Length <= MaxZip, "Invalid ZIP size.");
-            using (var sha = SHA256.Create())
-            {
-                string digest = BitConverter.ToString(sha.ComputeHash(source)).Replace("-", "");
-                Require(string.Equals(digest, args[1], StringComparison.OrdinalIgnoreCase), "Digest mismatch.");
-            }
-            source.Position = 0;
+            Require(source.Length > 0 && source.Length <= MaxDownload, "Invalid ZIP size.");
+            VerifyDigest(source, args[1]);
             string stage = Path.Combine(parent, ".hexshift-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(stage);
             try
@@ -179,7 +237,12 @@ internal static class ExtractUpdate
 
     static int Main(string[] args)
     {
-        try { Stage(args); return 0; }
+        try
+        {
+            if (args.Length > 0 && args[0] == "--verify-setup") VerifySetup(args);
+            else Stage(args);
+            return 0;
+        }
         catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
     }
 }

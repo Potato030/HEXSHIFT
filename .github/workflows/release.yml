@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
+    inputs:
+      publish_tag:
+        description: "Enter the exact tag (vX.Y.Z) to publish after verification. Leave empty for a draft."
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -44,31 +49,103 @@ jobs:
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /out:tests\NativeFrameProbe.exe tests\NativeFrameProbe.cs
           if ($LASTEXITCODE) { exit 1 }
           node node_modules/electron/cli.js tests/electron-smoke.cjs
+      - name: Install Inno Setup 6.7.4
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $exe
+          $signature = Get-AuthenticodeSignature -FilePath $exe
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Pyrsys B\.V\.') {
+            throw 'Unexpected Inno Setup signature.'
+          }
+          $process = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /ALLUSERS' -PassThru -Wait -WindowStyle Hidden
+          if ($process.ExitCode) { throw 'Inno Setup installation failed.' }
+      - name: Verify EXE install, upgrade, settings, downgrade protection and uninstall
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted runner required.' }
+          ./desktop/scripts/build-installer.ps1
       - uses: actions/upload-artifact@v7
         with:
           name: windows-x64
-          path: desktop/release/*-win-x64.zip
+          path: desktop/release/HEXSHIFT-Setup.exe
+          compression-level: 0
           if-no-files-found: error
           retention-days: 7
 
-  draft:
+  release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: stable-release
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: windows-x64
-      - name: Create draft for manual verification
+      - name: Create and verify draft, then publish only when requested
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
         run: |
           set -euo pipefail
-          files=(HEXSHIFT-*-win-x64.zip)
-          [[ ${#files[@]} == 1 && "${files[0]}" =~ ^HEXSHIFT-([0-9]+\.[0-9]+\.[0-9]+)-win-x64\.zip$ ]]
-          version="${BASH_REMATCH[1]}"
-          gh release create "v$version" "${files[0]}" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "HEXSHIFT $version" --draft --generate-notes
+          version=$(jq -er '.version' desktop/package.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          [[ -z "$PUBLISH_TAG" || "$PUBLISH_TAG" == "$tag" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')" == "$GITHUB_SHA" ]]
+          file=HEXSHIFT-Setup.exe
+          hash=$(sha256sum "$file" | cut -d ' ' -f 1)
+          cat > notes.md <<'NOTES'
+          ## Windows x64 설치 및 업데이트
+
+          1. 아래 **HEXSHIFT-Setup.exe** 한 개를 받아 실행하세요. 설치 후 시작 메뉴에서 HEXSHIFT를 실행할 수 있습니다.
+          2. 새 정식 버전이 있으면 앱에서 안내합니다. **업데이트**를 누르고 다운로드가 끝나면 앱을 종료하세요. 설치가 끝난 뒤 다시 실행하면 됩니다.
+
+          이 설치 파일은 Windows 코드 서명이 없어 보안 경고가 표시될 수 있습니다. 기존 개발판은 먼저 종료하고 이 설치 파일로 한 번 설치하세요.
+
+          비철인 오프라인 싱글플레이 전용입니다. 세이브를 백업하세요. EU4와 EU5의 일부 기능은 실게임 검증이 진행 중이며, 엘든 링은 목록만 지원합니다.
+          NOTES
+          printf '\nSHA-256 `%s`\n' "$hash" >> notes.md
+          gh release create "$tag" "$file" --target "$GITHUB_SHA" --title "HEXSHIFT $version" --draft --notes-file notes.md
+          id=$(gh release view "$tag" --json databaseId --jq '.databaseId')
+          gh api "repos/$GITHUB_REPOSITORY/releases/$id" | jq -e --arg digest "sha256:$hash" --arg tag "$tag" '
+            .draft and (.prerelease == false) and .tag_name == $tag and
+            (.assets | length == 1) and .assets[0].name == "HEXSHIFT-Setup.exe" and
+            .assets[0].state == "uploaded" and .assets[0].digest == $digest'
+          if [[ -n "$PUBLISH_TAG" ]]; then
+            gh release edit "$tag" --draft=false --latest
+          fi
+      - name: Confirm public update feed and installer download
+        if: inputs.publish_tag != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            if node <<'NODE'
+          const {getRelease,download}=require('./desktop/electron/updates.cjs');
+          const {version}=require('./desktop/package.json');
+          const repo=process.env.GITHUB_REPOSITORY;
+          const signal=AbortSignal.timeout(90000);
+          (async()=>{
+            const r=await getRelease(repo,'2.0.13',fetch,signal);
+            if(!r?.asset || r.version!==version) throw Error('Waiting for latest stable release');
+            await download(repo,r.asset,'public-installer.exe',fetch,signal);
+          })().catch(error=>{console.error(error.message);process.exitCode=1;});
+          NODE
+            then
+              cmp HEXSHIFT-Setup.exe public-installer.exe
+              sha256sum public-installer.exe
+              exit 0
+            fi
+            rm -f public-installer.exe
+            sleep 12
+          done
+          exit 1
