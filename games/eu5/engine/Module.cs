@@ -181,7 +181,7 @@ namespace HEXSHIFT.Engine
         public override async Task Apply(Feature f, bool? enabled)
         {
             if (!Ready(f))
-                throw new InvalidOperationException("EU5 싱글플레이 저장 게임에 먼저 연결하세요.");
+                throw new InvalidOperationException("EU5에 먼저 연결하세요.");
             if (f.id == "A10")
             {
                 bool on = enabled ?? !Enabled(f);
@@ -455,7 +455,7 @@ namespace HEXSHIFT.Engine
                 case "플레이할 국가를 불러오세요.":
                 case "플레이 국가가 아직 정해지지 않았습니다.":
                 case "게임 데이터베이스가 준비되지 않았습니다.":
-                case "플레이어가 한 명인 싱글플레이 게임에서만 연결합니다.":
+                case MemorySession.PlayerCountError:
                 case "현재 로컬 플레이어를 확실하게 식별하지 못했습니다.":
                 case "게임 값을 읽을 수 없습니다. 연결을 다시 확인하세요.":
                     return true;

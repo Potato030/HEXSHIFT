@@ -43,7 +43,7 @@ function createPlaySession({ state, launch, request, progress, notice, now = Dat
       finish(
         job,
         job.pid
-          ? '게임 로딩 대기 시간이 지났습니다. 싱글플레이를 불러온 뒤 연결을 누르세요.'
+          ? '로딩 대기 시간이 지났습니다. 게임을 불러온 뒤 다시 연결하세요.'
           : '게임 실행 대기 시간이 지났습니다. Steam과 게임 런처를 확인하세요.'
       );
       return;

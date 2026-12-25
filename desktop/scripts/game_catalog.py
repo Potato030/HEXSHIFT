@@ -71,7 +71,7 @@ def validate_meta(game, info):
         require(key in STORE_HOSTS and text(url) and urlsplit(url).scheme == "https"
                 and urlsplit(url).netloc == STORE_HOSTS[key], "Invalid store URL")
     require(isinstance(info.get("help", []), list) and all(map(text, info.get("help", []))), "Invalid help")
-    for key in ("notice", "pendingHint", "profile"):
+    for key in ("pendingHint", "profile"):
         require(key not in info or text(info[key]), f"Invalid {key}")
 
 

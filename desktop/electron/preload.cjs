@@ -17,8 +17,15 @@ contextBridge.exposeInMainWorld('hexshift', {
   openStore: (game, store) => ipcRenderer.invoke('game:store', game, store),
   setOptions: (delta) => ipcRenderer.invoke('preferences:patch', delta),
   previewNotice: () => ipcRenderer.invoke('preferences:preview'),
-  writeVideo: (chunk) => ipcRenderer.invoke('video:write', chunk),
-  finishVideo: () => ipcRenderer.invoke('video:finish'),
+  ...(process.argv.filter((arg) => arg.startsWith('--hexshift-recording=')).at(-1) ===
+  '--hexshift-recording=on'
+    ? {
+        video: {
+          write: (chunk) => ipcRenderer.invoke('video:write', chunk),
+          finish: () => ipcRenderer.invoke('video:finish'),
+        },
+      }
+    : {}),
   dropGamePath: (game, file) => ipcRenderer.invoke('game:drop-path', game, webUtils.getPathForFile(file)),
   getAssets: () => ipcRenderer.invoke('assets:root'),
   pickGamePath: (game) => ipcRenderer.invoke('game:pick-path', game),

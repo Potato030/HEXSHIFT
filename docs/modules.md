@@ -20,6 +20,8 @@
 | 창과 엔진 사이의 데이터 형식 | `desktop/shared/types.ts` |
 | 목록 검증·생성, 이미지 준비, 배포 묶음 확인 | `desktop/scripts/game_catalog.py`, `prepare-release.py`, `desktop/tests/release-smoke.py` |
 
+녹화는 기본적으로 비활성화되어 있습니다. 메인 프로세스가 화면 캡처를 거절하며 영상 파일 쓰기 요청을 등록하지 않습니다.
+
 ## 게임별 폴더
 
 게임 ID는 폴더 이름입니다. 영문 소문자로 시작하고 소문자, 숫자, 밑줄과 하이픈만 사용합니다. `steam_`은 자동 검색 항목용 접두사입니다. Steam 앱 번호는 전체에서 유일해야 합니다.

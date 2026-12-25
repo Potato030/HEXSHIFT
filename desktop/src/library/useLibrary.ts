@@ -62,7 +62,7 @@ export function useLibrary(
           message:
             item.id === 'bsg_eft'
               ? 'Battlestate Games 런처에서 게임을 시작하세요.'
-              : item.source + '에 실행을 요청했습니다. 치트는 미구현입니다.',
+              : item.source + '에 실행을 요청했습니다.',
           error: false,
         });
       }

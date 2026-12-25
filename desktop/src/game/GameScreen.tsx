@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { Workspace } from '../app/useWorkspace';
-import { definition, isTrainer } from '../catalog';
+import { isTrainer } from '../catalog';
 import { visibleFeatures } from '../model';
 import { playHint } from '../play/labels';
 import { PlayControl } from '../play/PlayControl';
@@ -25,8 +25,6 @@ type Props = Pick<
   | 'navigate'
   | 'working'
   | 'run'
-  | 'options'
-  | 'change'
   | 'startupError'
   | 'retry'
   | 'scrollRef'
@@ -51,8 +49,6 @@ export function GameScreen({
   navigate,
   working,
   run,
-  options,
-  change,
   startupError,
   retry,
   scrollRef,
@@ -78,22 +74,6 @@ export function GameScreen({
   );
   return (
     <>
-      {currentGame.incompatible ? (
-        <div className="modifier-session-notice" role="note">
-          현재 설치된 게임 버전은 치트 연결을 지원하지 않습니다. 플레이를 누르면 게임만 실행합니다.
-        </div>
-      ) : availableCount ? (
-        <div className="modifier-session-notice build-support" role="note">
-          {definition(game).initials} 빌드 {profile?.steamBuild} · 직접 연결 {availableCount}개 지원 ·{' '}
-          {gameCount - availableCount}개 재검증 대기 · 오프라인 싱글플레이 전용
-        </div>
-      ) : (
-        definition(game).notice && (
-          <div className="modifier-session-notice" role="note">
-            {definition(game).notice}
-          </div>
-        )
-      )}
       <header className="game-header">
         <img className="game-cover" src={currentGame.cover} alt="" />
         <div className="game-heading">
@@ -111,9 +91,7 @@ export function GameScreen({
         <div className="play-progress" role="status">
           <span className="spinner small" />
           <span>{playHint(progress)}</span>
-          {progress.phase === 'confirm' && (
-            <button onClick={() => setPlayConfirm(true)}>싱글플레이 확인</button>
-          )}
+          {progress.phase === 'confirm' && <button onClick={() => setPlayConfirm(true)}>확인</button>}
           <button disabled={progress.phase === 'canceling'} onClick={cancelPlay}>
             대기 취소
           </button>
@@ -151,33 +129,6 @@ export function GameScreen({
           <span>단축키</span>
         </label>
       </div>
-      {definition(game).confirmSolo && snapshot && (
-        <label className="inline-banner">
-          <input
-            type="checkbox"
-            checked={snapshot.offline || !!options?.rememberSolo.includes(game)}
-            disabled={working}
-            onChange={(event) => {
-              if (!event.target.checked && options?.rememberSolo.includes(game))
-                change({ rememberSolo: options.rememberSolo.filter((id) => id !== game) });
-              void run('setPreferences', { offline: event.target.checked });
-            }}
-          />
-          비철인 오프라인 싱글플레이에서만 연결합니다.
-        </label>
-      )}
-      {!isTrainer(game) && gameCount > 0 && (
-        <div className="inline-banner">
-          <Icon name="info" size={16} />
-          <span>치트 미구현 · 기능 목록을 미리 볼 수 있습니다. 플레이는 모드 없이 실행됩니다.</span>
-        </div>
-      )}
-      {view === 'experimental' && (
-        <div className="inline-banner testing">
-          <Icon name="flask" size={16} />
-          <span>실제 게임에서 검증 중인 기능입니다. 각 기능의 ⓘ에서 확인 사항을 볼 수 있어요.</span>
-        </div>
-      )}
       {startupError && (
         <div className="inline-banner error">
           <Icon name="info" size={16} />
@@ -189,7 +140,7 @@ export function GameScreen({
         {!snapshot && !startupError ? (
           <div className="empty-state">
             <span className="spinner" />
-            <h2>트레이너를 준비하고 있어요</h2>
+            <h2>준비 중</h2>
           </div>
         ) : !isTrainer(game) && gameCount === 0 ? (
           <div className="unimplemented" data-testid="unimplemented">
@@ -235,12 +186,7 @@ export function GameScreen({
         ) : (
           <div className="empty-state">
             <Icon name={view === 'pinned' ? 'pin' : 'search'} size={30} />
-            <h2>{view === 'pinned' ? '자주 쓰는 기능을 고정해 보세요' : '검색 결과가 없어요'}</h2>
-            <p>
-              {view === 'pinned'
-                ? '기능 오른쪽의 핀을 누르면 여기에 모입니다.'
-                : '다른 기능 이름으로 검색해 주세요.'}
-            </p>
+            <h2>{view === 'pinned' && !search ? '고정한 기능이 없습니다' : '검색 결과가 없습니다'}</h2>
             <button className="secondary-button" onClick={() => navigate('custom')}>
               전체 기능 보기
             </button>
