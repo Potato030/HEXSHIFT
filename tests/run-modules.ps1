@@ -2,6 +2,8 @@ param([string]$Target = (Join-Path $PSScriptRoot '..\build\desktop'), [string]$G
 $ErrorActionPreference = 'Stop'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $root = Split-Path $PSScriptRoot -Parent
+& python "$root\desktop\scripts\game_catalog.py"
+if ($LASTEXITCODE) { throw 'Game catalog compilation failed' }
 if (!$Game) {
     foreach ($name in 'PadTests','HeldHotkeyTests') {
         $unit = @{PadTests='PadChords'; HeldHotkeyTests='HeldHotkey'}[$name]
@@ -18,7 +20,8 @@ foreach ($folder in $folders) {
     if (!(Test-Path -LiteralPath $tests)) { continue }
     $scripts = @(Get-ChildItem -LiteralPath $tests -Filter '*.test.cjs' -File | Sort-Object Name)
     if ($scripts.Count -gt 0) {
-        $paths = $scripts.FullName
+        # Splat an array even when the game has just one test file.
+        $paths = @($scripts.FullName)
         & node --test @paths
         if ($LASTEXITCODE) { throw "$($folder.Name) desktop tests failed" }
     }
