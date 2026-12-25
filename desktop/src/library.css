@@ -43,11 +43,12 @@
 .game-heading h1{font-size:clamp(20px,1.58vw,26px);margin-bottom:11px}
 .play-control{position:relative;display:flex;align-items:center;width:max-content}
 .play-control .connect-pill{height:46px;padding:3px;background:#363b42bf}
-.play-control .connect-button{height:40px;min-width:112px;gap:6px;font-size:17px;background:#edf0f2;color:#262c31}
+.play-control .connect-button{height:40px;min-width:118px;padding:0 13px;gap:7px;font-size:18px;background:#fff;color:#262c31}
 .play-control .connect-dropdown{width:33px;height:33px}
 .play-control .connect-button .spinner.small{width:14px;height:14px;border:2px solid #273b453b;border-top-color:#273b45}
-.cancel-word,.connect-button:hover .play-stage{display:none}
-.connect-button:hover .cancel-word{display:block}
+.play-control .play-stage{cursor:default;font-variant-numeric:tabular-nums}
+.play-control .play-disconnect{margin-left:2px}
+.play-control .play-disconnect:hover{background:#ffffff20}
 .play-control .pop-connect{left:0;right:auto;top:calc(100% + 6px);width:350px;background:#202225;border-radius:16px;color:#efeff1;padding:8px 9px 12px;overflow:auto;max-height:calc(100vh - 226px);scrollbar-width:thin}
 .play-control .fly-divider{margin:7px 0}
 .play-control .menu-action{font-weight:600;min-height:43px;font-size:14px;padding:10px 13px}
@@ -65,10 +66,6 @@
 .game-file.drop-path span{display:flex;align-items:center;gap:10px;font-size:14px}
 .game-file.drop-path small{font-size:12px;color:#b5b5b8}
 .play-control .fly-note{margin:10px 10px 6px;font-size:13px;line-height:1.6;color:#adb1b7;display:block;white-space:normal;overflow:visible}
-.play-progress{display:flex;align-items:center;gap:11px;padding:10px 26px;background:#1a3033cc;color:#c7e8e3;min-height:42px;flex:none;font-size:12px}
-.play-progress span:nth-child(2){flex:1}
-.play-progress button{font-size:12px;border-radius:6px;padding:4px 8px;background:#ffffff13;font-weight:600}
-.play-progress button:hover{background:#ffffff21}
 .remember-solo{display:flex;align-items:center;gap:8px;color:#d4dade;font-size:13px;line-height:1.6;margin:8px 0 19px;cursor:pointer}
 @media(max-height:730px){
   .play-control .pop-connect{top:calc(100% + 4px);max-height:calc(100vh - 208px)}

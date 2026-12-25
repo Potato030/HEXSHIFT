@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { filterLibrary, type LibraryGame } from '../libraryModel';
-import type { DesktopOptions } from '../../shared/types';
+import type { DesktopOptions, LibraryPlayStatus } from '../../shared/types';
 
 export function GameArt({ item, kind }: { item: LibraryGame; kind: 'icon' | 'header' | 'cover' }) {
   const [failed, set] = useState('');
@@ -262,6 +262,7 @@ export function PlainGame({
   launch,
   settings,
   busy,
+  status,
   hidden,
 }: {
   item: LibraryGame;
@@ -269,6 +270,7 @@ export function PlainGame({
   launch: () => void;
   settings: () => void;
   busy: boolean;
+  status: LibraryPlayStatus;
   hidden: boolean;
 }) {
   const [show, set] = useState(false);
@@ -296,6 +298,8 @@ export function PlainGame({
   };
   const launcher = item.id === 'bsg_eft';
   const action = launcher ? '런처 열기' : item.installed ? '모드 없이 실행' : 'Steam 상점 열기';
+  const loading = busy || status === 'opening';
+  const running = status === 'running';
   return (
     <>
       {!hidden && !item.hero && !item.header && (
@@ -311,9 +315,11 @@ export function PlainGame({
           <h1 title={item.title}>{item.title}</h1>
           <div className="play-control toolbar" ref={ref}>
             <div className="connect-pill">
-              <button className="connect-button" title={action} disabled={busy} onClick={play}>
-                <Icon name={item.installed ? 'play' : 'external'} size={17} />
-                {busy ? '실행 중' : launcher ? action : item.installed ? '플레이' : '상점 열기'}
+              <button className="connect-button" title={running ? '실행 중' : action} disabled={loading || running} onClick={play}>
+                {loading ? <span className="spinner small" aria-hidden="true" /> : !running && (
+                  <Icon name={item.installed ? 'play' : 'external'} size={17} />
+                )}
+                {running ? '실행 중' : loading ? '실행 대기' : launcher ? action : item.installed ? '플레이' : '상점 열기'}
               </button>
               <button
                 className="connect-dropdown"
@@ -326,7 +332,7 @@ export function PlainGame({
             </div>
             {show && (
               <div className="menu-surface game-pop pop-connect">
-                <button className="menu-action" onClick={play} disabled={!item.installed || busy}>
+                <button className="menu-action" onClick={play} disabled={!item.installed || loading || running}>
                   <Icon name="play" />
                   {action}
                 </button>

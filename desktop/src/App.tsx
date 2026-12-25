@@ -25,6 +25,7 @@ export default function App() {
     progress,
     opening,
     plainBusy,
+    plainStatus,
     star,
     launchPlain,
     setSection,
@@ -78,6 +79,7 @@ export default function App() {
             launch={() => void launchPlain(plain)}
             settings={() => setSection('game')}
             busy={plainBusy}
+            status={plainStatus}
             hidden={!!options?.hiddenArt.includes(plain.id)}
           />
         ) : (

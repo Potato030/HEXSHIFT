@@ -39,13 +39,20 @@ async function checkArtwork(game) {
 app.whenReady().then(async()=>{
   engine=new EngineClient(path.join(engineRoot,'HEXSHIFT.Engine.exe'),['--root',engineRoot,'--data',path.join(output,'data'),'--no-process-access'],{cwd:engineRoot});
   let projected=null;
-  const restored=[];
+  const restored=[],detached=[];
   const preferences=createPreferences(path.join(output,'data'));
   let selectionGate, pinGate;
   ipcMain.handle('engine:request',async(_e,method,params)=>{
     validateRequest(method,params);
     if(method==='selectGame'&&selectionGate)await selectionGate;
     if(method==='setPinned'&&pinGate)await pinGate;
+    if(method==='disconnect' && projected?.connected){
+      detached.push(projected.processId);
+      projected={...projected,connected:false,country:'',features:projected.features.map(f=>({...f,ready:false,enabled:false}))};
+      observed=projected;
+      window.webContents.send('engine:event',{event:'state',data:projected});
+      return projected;
+    }
     if(method==='restoreSavedMode'){
       if(!projected || params.processId!==projected.processId || params.country!==projected.country ||
          !['A10','A11','A12'].includes(params.id)) throw Error('Unexpected restore request');
@@ -81,12 +88,14 @@ app.whenReady().then(async()=>{
   let time=1,observed=null;
   const play=require('../electron/play-session.cjs').createPlaySession({
     state:()=>observed,now:()=>time,
-    launch:async(id,source)=>{launched.push([id,source]);},
+    checkProcess:async()=>({...observed}),
+    prepareLaunch:async(id,source)=>async()=>{launched.push([id,source]);},
     request:async(method,params)=>{
       if(method!=='connectWhenReady')throw Error('Unexpected automatic action');
       attempts.push(params);
       if(attempts.length===1)return {waiting:true};
-      observed={...observed,connected:true,processRunning:true,country:'KOR'};
+      observed=projected={...observed,connected:true,processRunning:true,
+        country:['eu4','eu5'].includes(params.game)?'KOR':'',status:'치트 준비 중'};
       window.webContents.send('engine:event',{event:'state',data:observed});
       return observed;
     },
@@ -94,12 +103,14 @@ app.whenReady().then(async()=>{
     progress:data=>window.webContents.send('engine:event',{event:'play',data})
   });
   ipcMain.handle('game:play',async(_e,id,source,auto)=>{
-    observed=await engine.request('snapshot');
+    observed=projected||await engine.request('snapshot');
     return play.start(id,source,auto);
   });
   ipcMain.handle('game:cancel-play',()=>play.cancel());
   ipcMain.handle('game:play-status',()=>play.status());
-  ipcMain.handle('game:play-extra',(_e,id)=>{bareGames.push(id);});
+  const runningExtras=new Set();
+  ipcMain.handle('game:play-extra',(_e,id)=>{bareGames.push(id);runningExtras.add(id);return 'running';});
+  ipcMain.handle('game:extra-status',(_e,id)=>runningExtras.has(id)?'running':'idle');
   ipcMain.handle('game:store',(_e,id,store)=>{stores.push([id,store]);});
   const status={current:require('../package.json').version,latest:null,status:'idle',description:'확인 대기'};
   ipcMain.handle('update:status',()=>status);
@@ -289,18 +300,28 @@ app.whenReady().then(async()=>{
   time+=3000;
   await play.tick();
   await pause(100);
-  await verify("document.querySelector('.play-progress').innerText.includes('자동 연결')","Progress banner missing");
+  await verify("!document.querySelector('.play-progress') && !!document.querySelector('.play-control .spinner') && document.querySelector('.play-stage').innerText==='로딩 중'","Loading belongs inside Play");
   await saveScreen('waiting');
   time+=9000;
   await play.tick();
   await pause(100);
   if(attempts.length!==2||attempts.some(p=>p.processId!==38||p.game!=='eu5')||play.status())throw Error('Timed auto-connect failed');
-  await verify("document.querySelector('.play-control .connect-button').innerText==='연결됨'","Successful connection missing");
+  await verify("document.querySelector('.play-stage').innerText==='로딩 중'","Connected without ready features must keep loading");
+  projected=structuredClone(projected);
+  projected.features.find(f=>f.game==='eu5'&&f.mode==='external'&&f.status!=='experimental-validation-hold').ready=true;
+  await emit(projected);
+  await verify("document.querySelector('.play-stage').innerText==='플레이 중' && !document.querySelector('.play-control .spinner,[data-trigger=connect]') && document.querySelector('.play-disconnect').ariaLabel==='치트 연결 해제'","Playing state or X missing");
+  await click('.play-stage');
+  if(detached.length)throw Error('Clicking a status must not disconnect');
+  await saveScreen('playing');
+  await click('.play-disconnect');
+  if(detached.join()!=='38'||!projected.processRunning||projected.processId!==38||projected.connected||launched.length!==1)throw Error('X must only disconnect');
+  await verify("document.querySelector('.play-control .connect-button').innerText==='플레이' && !!document.querySelector('[data-trigger=connect]')","Play missing after disconnect");
   await emit(original);
   projected=null;
   await click('.mini-connect');
   if(launched.length!==2 || !play.status()?.auto)throw Error('Sidebar play did not arm auto-connect');
-  await click('.play-progress button:last-child');
+  await click('.play-disconnect');
   if(play.status())throw Error('Could not cancel connection');
   await click('.play-control .connect-dropdown');
   await click('.plain-launch');
@@ -360,14 +381,16 @@ app.whenReady().then(async()=>{
   await click('.plain-header .favorite-btn');
   await click('.plain-header .connect-button');
   if(bareGames.join(',')!=='steam_294100'||attempts.length!==2)throw Error('Plain game started an engine session');
-  await click('.notice button');
+  await verify("document.querySelector('.plain-header .connect-button').innerText==='실행 중' && document.querySelector('.mini-connect').disabled && !document.querySelector('.play-disconnect')","Launch-only game was marked as a trainer");
+  await click('.plain-header .connect-button');
+  if(bareGames.length!==1)throw Error('Duplicate launch-only request');
   await click('.sidebar-favorites [data-game=steam_294100]');
   await click('.plain-header .favorite-btn');
   await click('.sidebar-others [data-game=bsg_eft]');
   await verify("document.querySelector('.plain-header .connect-button').innerText.includes('런처 열기') && !!document.querySelector('.initials-backdrop')&& !document.querySelector('[data-feature]')","Non-Steam entry must remain launch-only");
   await click('.plain-header .connect-button');
   if(bareGames.at(-1)!=='bsg_eft'||attempts.length!==2)throw Error('Vendor launcher accessed the engine');
-  await click('.notice button');
+  await verify("document.querySelector('.plain-header .connect-button').disabled","Vendor title launch repeated");
   await click('.sidebar-others [data-game=ms_jigsaw]');
   await verify("document.querySelector('.game-facts').innerText.includes('Microsoft Store') && !!document.querySelector('.unimplemented')","Microsoft Store entry missing");
   await click('.sidebar-others [data-game=eu5]');
@@ -491,6 +514,46 @@ app.whenReady().then(async()=>{
     if(!rows.length)await verify("!!document.querySelector('[data-testid=unimplemented]')","Missing preview status "+id);
     if(!cache?.games[id]?.art?.cover&&!cache?.games[id]?.art?.hero)await checkArtwork(id);
     else await saveScreen(id);
+  }
+  // Every trainer, including newly added modules, gets the same live-game
+  // check, readiness indicator and disconnect/reconnect controls.
+  const playControls=[];
+  for(const [id,spec] of Object.entries(games)){
+    if(spec.kind!=='trainer')continue;
+    const base=await engine.request('selectGame',{game:id});
+    await pause(120);
+    const pid=80+playControls.length;
+    const launches=launched.length, connections=attempts.length, stops=detached.length;
+    projected={...base,processRunning:true,processId:pid,offline:true,connected:false,status:'실행 중',message:''};
+    await emit(projected);
+    await verify("document.querySelector('.play-control button.connect-button').innerText==='플레이'","Missing Play for "+id);
+    await click('.play-control button.connect-button');
+    if(attempts.length!==connections+1||attempts.at(-1).game!==id||attempts.at(-1).processId!==pid||launched.length!==launches)
+      throw Error('Running game should connect without launching '+id);
+    await verify("document.querySelector('.play-stage').innerText==='로딩 중' && !!document.querySelector('.play-stage .spinner')","Loading state "+id);
+    await verify("document.querySelector('.titlebar-status').innerText.includes('연결 중') && !document.querySelector('.titlebar-status .connected,.game-link .connected')","Premature connected status "+id);
+    await saveScreen(id+'-loading');
+    projected=structuredClone(projected);
+    const ready=projected.features.find(f=>f.game===id&&f.mode==='external'&&f.status!=='experimental-validation-hold');
+    if(!ready)throw Error('Trainer needs one eligible feature '+id);
+    ready.ready=true;
+    projected.status='연결됨';
+    await emit(projected);
+    await verify("document.querySelector('.play-stage').innerText==='플레이 중' && document.querySelector('.play-disconnect:enabled').ariaLabel==='치트 연결 해제' && !document.querySelector('.play-stage .spinner')","Ready state "+id);
+    await saveScreen(id+'-playing');
+    await verify("document.querySelector('.titlebar-status').innerText.includes('연결됨') && !!document.querySelector('.titlebar-status .connected')","Ready status "+id);
+    await click('.play-disconnect');
+    if(detached.length!==stops+1||detached.at(-1)!==pid||!projected.processRunning||projected.processId!==pid||projected.connected)
+      throw Error('Disconnect must leave game running '+id);
+    await click('.mini-connect');
+    if(attempts.length!==connections+2||attempts.at(-1).processId!==pid||launched.length!==launches||!projected.connected)
+      throw Error('Sidebar should reuse existing process '+id);
+    await click('.mini-connect');
+    if(detached.length!==stops+2||detached.at(-1)!==pid||!projected.processRunning||projected.connected)
+      throw Error('Sidebar should only disconnect '+id);
+    playControls.push(id);
+    projected=null;
+    await emit(base);
   }
   await engine.request('selectGame',{game:'elden'});await pause(140);
   const elden=await window.webContents.executeJavaScript(`document.body.innerText`);if(!elden.includes('ELDEN RING'))throw new Error('Elden list unavailable');
@@ -622,6 +685,6 @@ app.whenReady().then(async()=>{
   window.webContents.send('engine:event',{event:'engineError',data:{message:'Fixture engine disconnect'}});await pause(50);
   if(!await window.webContents.executeJavaScript(`document.body.innerText.includes('Fixture engine disconnect')`))throw new Error('Engine disconnect message missing');
   if(errors.length)throw new Error(errors.join('\n'));
-  await engine.shutdown();fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,results,errors,gameProcessAccess:false,titlebarSearch:true,scrollPasses:6,unifiedFeatureList:true,pinnedRoundTrip:true,sidebarStable:true,menuDismissal:true,libraryRoundTrip:true,gameMenus:true,gameFacts:true,settingsScreens:6,localModes:true,favorites:true,libraryItems:extra.length+Object.keys(games).length,autoConnect:true,eu5Build:build.steamBuild,resourceFields:profiles.fields.length,heldFeatures:14,bareGames,restored,mutedVolume:37,recordingDisabled:true,staticBanners:false,tools},null,2));
+  await engine.shutdown();fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,results,errors,gameProcessAccess:false,titlebarSearch:true,scrollPasses:6,unifiedFeatureList:true,pinnedRoundTrip:true,sidebarStable:true,menuDismissal:true,libraryRoundTrip:true,gameMenus:true,gameFacts:true,settingsScreens:6,localModes:true,favorites:true,libraryItems:extra.length+Object.keys(games).length,autoConnect:true,playControls,eu5Build:build.steamBuild,resourceFields:profiles.fields.length,heldFeatures:14,bareGames,restored,mutedVolume:37,recordingDisabled:true,staticBanners:false,tools},null,2));
   console.log('PASS Electron renderer/bridge/resize smoke '+output);window.destroy();app.exit(0);
 }).catch(async error=>{console.error(error);fs.writeFileSync(path.join(output,'error.txt'),String(error.stack||error));try{await engine?.shutdown();}catch{}if(window&&!window.isDestroyed())window.destroy();app.exit(1);});

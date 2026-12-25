@@ -73,6 +73,9 @@ def run():
             for key, spec in catalog['games'].items():
                 snapshot = request('selectGame', {'game': key})
                 assert snapshot['game'] == key and not snapshot['connected']
+                checked = request('checkGameProcess', {'game': key})
+                assert checked['game'] == key and not checked['processRunning'] and not checked['connected']
+                request('checkGameProcess', {'game': 'not-selected'}, False)
                 assert not any(f['ready'] for f in snapshot['features'])
                 for paired in (f for f in snapshot['features'] if f['game'] == key and f['stepKeys']):
                     down = {'id': paired['id'], 'decrease': True}

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {connectionId,nextSessions,pushEvent,savedEffects,setMembership} from './controlModel';
 import type {Snapshot} from './model';
+import {connectionStatus,playLabel,playReady} from './play/labels';
 
 function fixture():Snapshot{
   const base = {game:'eu5' as const,mode:'external',status:'active',min:0,max:100,ready:true,enabled:false,value:50,
@@ -18,6 +19,25 @@ function fixture():Snapshot{
     ]
   };
 }
+test('Play becomes active only when a supported control in the selected game is ready',()=>{
+  const s=fixture();
+  assert.equal(playLabel({...s,connected:false},null),'플레이');
+  assert.equal(playLabel({...s,connected:false,processRunning:false,processId:0},null),'플레이');
+  for(const phase of ['checking','loading','connecting'] as const)
+    assert.equal(playLabel(s,{game:s.game,auto:true,source:'steam',phase}),'로딩 중');
+  assert.equal(playLabel({...s,scanning:true},null),'로딩 중');
+  const pending={...s,features:s.features.filter(f=>['E','F','G'].includes(f.id))};
+  assert.equal(playLabel(pending,null),'로딩 중');
+  assert.deepEqual(connectionStatus(pending,null),{ready:false,label:'연결 중'});
+  assert.equal(playReady({...s,offline:false}),false);
+  assert.equal(playReady({...s,processId:0}),false);
+  assert.equal(playReady({...s,processRunning:false}),false);
+  assert.equal(playReady({...s,features:s.features.map(f=>({...f,game:'eu4'}))}),false);
+  assert.deepEqual(connectionStatus(s,null),{ready:true,label:'연결됨'});
+  assert.equal(playReady({...s,features:s.features.map(f=>({...f,ready:false}))}),false);
+  assert.equal(playLabel(s,null),'플레이 중');
+  assert.equal(playReady(s),true);
+});
 test('saved list shows the applied value independently of the current draft',()=>{
   const state=fixture();
   assert.deepEqual(savedEffects(state).map(v=>[v.feature.id,v.value,v.available]),[['A',38,true],['B',0,true],['H',3,false]]);

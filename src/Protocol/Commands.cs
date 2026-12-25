@@ -69,6 +69,16 @@ namespace HEXSHIFT.Engine
                     case "snapshot":
                         result = Snapshot();
                         break;
+                    case "checkGameProcess":
+                    {
+                        RequireIdle();
+                        if (Str(p, "game") != game)
+                            throw new InvalidOperationException("선택한 게임을 확인하세요.");
+                        var problem = RefreshProcess();
+                        if (problem != null)
+                            throw new InvalidOperationException(problem);
+                        break;
+                    }
                     case "selectGame":
                         SelectGame(Str(p, "game"));
                         break;

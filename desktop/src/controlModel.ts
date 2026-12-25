@@ -43,9 +43,9 @@ export type Context = {
   open: (page: Section) => void;
   connect: () => void;
   source: GameSource;
-  play: (auto?: boolean) => void;
+  play: (auto?: boolean, onMissingSource?: () => void) => void;
   progress: PlayProgress | null;
-  cancelPlay: () => void;
+  endPlay: () => void;
   incompatible: boolean;
   selectSource: (source: GameSource) => void;
   plain?: LibraryGame;

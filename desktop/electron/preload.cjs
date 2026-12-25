@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('hexshift', {
   getOptions: () => ipcRenderer.invoke('preferences:get'),
   libraryInfo: () => ipcRenderer.invoke('game:library'),
   playExtra: (id) => ipcRenderer.invoke('game:play-extra', id),
+  extraStatus: (id) => ipcRenderer.invoke('game:extra-status', id),
   play: (game, source, auto) => ipcRenderer.invoke('game:play', game, source, auto),
   cancelPlay: () => ipcRenderer.invoke('game:cancel-play'),
   playStatus: () => ipcRenderer.invoke('game:play-status'),

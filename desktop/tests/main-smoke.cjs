@@ -29,11 +29,33 @@ if (process.env.HEXSHIFT_PREVIEW_LOCAL_ART !== '1') {
 }
 const engine = require('../electron/engine-client.cjs');
 let isolated = false;
+const checks = [], sessions = [];
+let running = null;
 engine.EngineClient = class IsolatedEngine extends engine.EngineClient {
   constructor(exe, args, options) {
     assert.equal(args.at(-1), tmp.dataRoot);
     super(exe, [...args, '--no-process-access'], options);
     isolated = true;
+  }
+  emit(type, event, ...rest) {
+    if (running && type === 'event' && event?.event === 'state') event = { ...event, data: running };
+    return super.emit(type, event, ...rest);
+  }
+  async request(method, params, timeout) {
+    if (method === 'checkGameProcess') {
+      checks.push(params.game);
+      if (running) return running;
+    }
+    if (running && (method === 'connectWhenReady' || method === 'disconnect')) {
+      sessions.push({ method, ...params });
+      running.connected = method === 'connectWhenReady';
+      for (const row of running.features)
+        row.ready = running.connected && row.game === running.game && row.mode === 'external' &&
+          row.status !== 'experimental-validation-hold';
+      this.emit('event', { event: 'state', data: running });
+      return running;
+    }
+    return super.request(method, params, timeout);
   }
 };
 assert.equal(app.isPackaged, false);
@@ -95,13 +117,32 @@ app.on('browser-window-created', (_, win) => {
       assert.equal(await run("document.querySelectorAll('[data-feature]').length"), 27);
       assert.equal(require('electron').shell.openExternal, intercept);
       assert.equal(isolated, true);
+      await assert.rejects(run("window.hexshift.request('checkGameProcess',{game:'eu5'})"), /허용되지 않은 요청/);
+      assert.deepEqual(checks, []);
       await run("document.querySelector('.play-control .connect-button').click()");
       for (let i = 0; i < 100 && !opens.length; i++) await wait(50);
       assert.deepEqual(opens, ['steam://rungameid/3450310']);
+      assert.deepEqual(checks, ['eu5', 'eu5']);
       const status = await run('window.hexshift.playStatus()');
       assert.equal(status.auto, true);
       await run('window.hexshift.cancelPlay()');
       assert.equal(await run('window.hexshift.playStatus()'), null);
+      running = { ...await run("window.hexshift.request('snapshot')"),
+        processRunning: true, processId: 47, offline: true };
+      await until("!!document.querySelector('.play-control button.connect-button:enabled')");
+      await run("document.querySelector('.play-control button.connect-button').click()");
+      await until("document.querySelector('.play-stage')?.innerText==='플레이 중'");
+      await run("document.querySelector('.play-disconnect').click()");
+      await until("!!document.querySelector('.play-control button.connect-button:enabled')");
+      assert.deepEqual(checks, ['eu5', 'eu5', 'eu5']);
+      assert.deepEqual(sessions, [
+        { method: 'connectWhenReady', game: 'eu5', processId: 47 },
+        { method: 'disconnect' },
+      ]);
+      assert.equal(running.processRunning, true);
+      assert.equal(running.connected, false);
+      assert.deepEqual(opens, ['steam://rungameid/3450310']);
+      running = null;
       await run("window.hexshift.request('selectGame',{game:'elden'})");
       await until("document.querySelector('.game-heading h1').textContent==='ELDEN RING'");
       assert.equal(await run("document.querySelectorAll('.feature-row .pending-tag').length"), 32);
@@ -114,6 +155,7 @@ app.on('browser-window-created', (_, win) => {
         pinAndUnpin: true,
         interceptedSteamUri: opens[0],
         autoConnectStatus: status.auto,
+        checks, sessions,
         cancelled: true,
         gameProcessAccess: false,
         gameLaunched: false,

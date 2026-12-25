@@ -36,7 +36,7 @@ export function useWorkspace() {
   const video = useRecording(showNotice, report);
   const { options, change, reload } = usePreferences(report, setView);
   const { update, check } = useUpdates(report);
-  const library = useLibrary(game, options, change, showNotice, report);
+  const library = useLibrary(game, options, change, report);
   const { currentGame, plain, info, setPlainId, star, pickPath } = library;
   const tools = useGameTool(game, !!plain, report);
   const { leadersOpen, setLeadersOpen } = tools;
@@ -46,7 +46,7 @@ export function useWorkspace() {
     progress,
     source,
     play,
-    cancelPlay,
+    endPlay,
     connect,
     opening,
     playConfirm,
@@ -158,7 +158,7 @@ export function useWorkspace() {
         source,
         progress,
         play,
-        cancelPlay,
+        endPlay,
         plain,
         incompatible,
         selectSource: (next) =>

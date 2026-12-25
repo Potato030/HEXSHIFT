@@ -74,11 +74,12 @@ test('tools are scoped to the selected game and accept no filesystem input', asy
 
 test('preview modules can launch but never request a connection', async () => {
   for (const id of Object.keys(games).filter((key) => !isTrainer(key))) {
-    const s = { game: id, offline: true, processRunning: false },
+    const s = { game: id, offline: true, processRunning: false, processId: 0 },
       requests = [];
     const play = createPlaySession({
       state: () => s,
-      launch: async (game, source) => requests.push([game, source]),
+      checkProcess: async () => ({ ...s }),
+      prepareLaunch: async (game, source) => async () => requests.push([game, source]),
       request: async () => {
         throw Error('unexpected engine command');
       },
@@ -120,7 +121,7 @@ test('engine IPC cancels pending launches before switching games, rejects privat
     },
   });
   const request = routes['engine:request'];
-  for (const method of ['setGamePath', 'shutdown', 'connectWhenReady', 'connect'])
+  for (const method of ['setGamePath', 'shutdown', 'checkGameProcess', 'connectWhenReady', 'connect'])
     await assert.rejects(request(method, {}));
   assert.deepEqual(calls, []);
   await request('selectGame', { game: 'eu4' });
