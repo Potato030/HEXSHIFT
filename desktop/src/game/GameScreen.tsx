@@ -61,16 +61,24 @@ export function GameScreen({
     [displayState?.features, game, search]
   );
   const hasRows = displayState?.features.some((feature) => feature.game === game);
-  const focusPin = useRef<string | null>(null);
+  const focusPin = useRef<{ game: typeof game; id: string; pinned: boolean } | null>(null);
 
-  // Moving a row to another section remounts its button. Keep keyboard focus on it.
+  // A refresh may arrive before the row moves. Restore focus only after
+  // the move, and only if the user hasn't focused another control.
   useLayoutEffect(() => {
-    if (!focusPin.current) return;
-    scrollRef.current
-      ?.querySelector<HTMLButtonElement>('[data-feature="' + CSS.escape(focusPin.current) + '"] .pin-button')
-      ?.focus();
+    const pending = focusPin.current;
+    if (!pending) return;
+    const button = scrollRef.current?.querySelector<HTMLButtonElement>(
+      `[data-feature="${CSS.escape(pending.id)}"] .pin-button`
+    );
+    if (!button || pending.game !== game) {
+      focusPin.current = null;
+      return;
+    }
+    if (button.ariaPressed !== String(pending.pinned)) return;
     focusPin.current = null;
-  }, [groups, scrollRef]);
+    if (document.activeElement === document.body) button.focus();
+  }, [game, groups, scrollRef]);
 
   function togglePin(feature: Feature, keyboard: boolean) {
     const target = game + ':' + (feature.pinned ? 'group:' + feature.group : 'pinned');
@@ -81,9 +89,11 @@ export function GameScreen({
         return next;
       });
     }
-    if (keyboard) focusPin.current = feature.id;
-    void run('setPinned', { id: feature.id, pinned: !feature.pinned }).then((result) => {
-      if (!result) focusPin.current = null;
+    const next = { id: feature.id, pinned: !feature.pinned };
+    const pending = keyboard ? { game, ...next } : null;
+    focusPin.current = pending;
+    void run('setPinned', next).then((result) => {
+      if (!result && focusPin.current === pending) focusPin.current = null;
     });
   }
   return (
