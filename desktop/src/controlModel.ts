@@ -5,7 +5,7 @@ import type { LibraryGame } from './libraryModel';
 
 export const sections = [
   ['general', '일반', 'settings'],
-  ['custom', '커스터마이제이션', 'sliders'],
+  ['custom', '커스터마이징', 'sliders'],
   ['game', '게임 설정', 'grid'],
   ['sessions', '세션 기록', 'clock'],
   ['access', '접근성', 'access'],

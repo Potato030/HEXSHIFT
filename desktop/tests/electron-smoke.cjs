@@ -340,7 +340,29 @@ app.whenReady().then(async()=>{
   await verify("document.querySelectorAll('.settings-screen .update-info').length===1 && !document.querySelector('.settings-foot')", "Duplicate update information");
   await saveScreen('settings');
   await click('.settings-rail nav button:nth-child(2)');
+  await verify("document.querySelector('.settings-heading h1').textContent==='커스터마이징' && document.querySelector('.settings-rail [aria-current]').textContent==='커스터마이징'", "Customization heading and menu must agree");
+  const soundSwitch='[role=switch][aria-label="효과음"]';
+  const soundOn=async()=>evaluate("document.querySelector('[aria-label=효과음]').getAttribute('aria-checked')==='true'");
+  if(await soundOn())await click(soundSwitch);
+  await verify("!document.querySelector('.volume-control input').disabled","Muted effects must still allow volume adjustment");
+  async function setVolume(level,type){
+    await evaluate("(()=>{const el=document.querySelector('.volume-control input');el.focus();"+
+      "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,"+level+");"+
+      "el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('"+type+"',{bubbles:true}));})()");
+    await pause(130);
+    await verify("document.querySelector('.volume-control output').textContent==='"+level+"%'",'Wrong displayed volume');
+    if(await soundOn() || (await engine.request('snapshot')).settings.sound)throw Error('Volume adjustment enabled sound');
+    if(createPreferences(path.join(output,'data')).get().volume!==level)throw Error('Muted volume not saved');
+  }
+  await setVolume(0,'keyup');
+  await setVolume(37,'pointerup');
+  await evaluate("document.querySelector('.volume-control input').blur()");
   await saveScreen('custom');
+  await click('.settings-rail nav button:nth-child(1)');
+  await click('.settings-rail nav button:nth-child(2)');
+  if(await soundOn())throw Error('Reopening preferences unmuted sound');
+  await click(soundSwitch);
+  if(!await soundOn() || !await evaluate("document.querySelector('.volume-control input').valueAsNumber===37"))throw Error('Saved volume was lost after unmuting');
   await click('.theme-choices button:nth-child(2)');
   await verify("document.querySelector('.app-shell').classList.contains('tone-violet')","Theme preference ignored");
   if(createPreferences(path.join(output,'data')).get().theme!=='violet')throw Error('Theme persistence');
@@ -355,6 +377,9 @@ app.whenReady().then(async()=>{
   await engine.request('selectGame',{game:'eu4'});await pause(150);
   await checkArtwork('eu4');
   await checkTools('eu4');
+  await click('.mini-options');
+  await verify("document.querySelector('.pref-game').innerText==='Europa Universalis IV'", "Settings must follow the selected game");
+  await click('.settings-close button');
   await verify("!document.body.innerText.includes('장군과 제독은 일시정지')","Unexpected recruitment tip");
   if(tools.some(([,name])=>name==='leaders'))throw Error('Tool dialog installed without confirmation');
   await click('.play-control .connect-dropdown');
@@ -455,6 +480,6 @@ app.whenReady().then(async()=>{
   window.webContents.send('engine:event',{event:'engineError',data:{message:'Fixture engine disconnect'}});await pause(50);
   if(!await window.webContents.executeJavaScript(`document.body.innerText.includes('Fixture engine disconnect')`))throw new Error('Engine disconnect message missing');
   if(errors.length)throw new Error(errors.join('\n'));
-  await engine.shutdown();fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,results,errors,gameProcessAccess:false,scrollPasses:6,menuDismissal:true,libraryRoundTrip:true,gameMenus:true,gameFacts:true,settingsScreens:6,localModes:true,favorites:true,libraryItems:extra.length+Object.keys(games).length,autoConnect:true,eu5Build:build.steamBuild,resourceFields:profiles.fields.length,heldFeatures:14,bareGames,restored,recordingDisabled:true,staticBanners:false,tools},null,2));
+  await engine.shutdown();fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,results,errors,gameProcessAccess:false,scrollPasses:6,menuDismissal:true,libraryRoundTrip:true,gameMenus:true,gameFacts:true,settingsScreens:6,localModes:true,favorites:true,libraryItems:extra.length+Object.keys(games).length,autoConnect:true,eu5Build:build.steamBuild,resourceFields:profiles.fields.length,heldFeatures:14,bareGames,restored,mutedVolume:37,recordingDisabled:true,staticBanners:false,tools},null,2));
   console.log('PASS Electron renderer/bridge/resize smoke '+output);window.destroy();app.exit(0);
 }).catch(async error=>{console.error(error);fs.writeFileSync(path.join(output,'error.txt'),String(error.stack||error));try{await engine?.shutdown();}catch{}if(window&&!window.isDestroyed())window.destroy();app.exit(1);});
