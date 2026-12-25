@@ -92,7 +92,6 @@
 .game-pop{width:275px;position:absolute;top:calc(100% + 9px);right:0}
 .pop-gameHelp{right:calc(100% - 260px);width:260px}
 .pop-options{right:calc(100% - 307px);width:248px}
-.toolbar:has(.pop-options) .action-anchor:nth-child(2)>.action-circle{background-color:#ffffff53}
 .pop-camera{right:calc(100% - 401px);width:290px}
 .pop-save{right:138px;width:294px}
 .pop-connect{width:290px}
@@ -122,8 +121,6 @@
 .source-panel .local-path{user-select:text;word-break:break-all;font-size:11px;color:#b4c0c9}
 .drop-path{width:calc(100% - 18px);margin:5px 9px;display:flex;align-items:center;justify-content:center;gap:7px;border-radius:9px;border:1px dashed #ffffff47;padding:16px 10px;font-size:13px;font-weight:600;background:#ffffff04}
 .drop-path:is(:hover,.hovering):not(:disabled){background:#ffffff0b;border-color:var(--accent);color:var(--accent)}
-.menu-surface .update-info{align-items:flex-start;flex-direction:column;padding:6px 9px 9px;border:none;margin:0}
-.menu-surface .update-info p{line-height:1.6}
 @media(max-width:1370px){
   .pop-options{right:0}
   .pop-save{right:100px}
@@ -140,16 +137,14 @@
 .settings-rail nav button{display:flex;gap:14px;align-items:center;min-height:45px;padding:10px 18px;white-space:nowrap;color:#bec5ca;font-size:14px;font-weight:550;border-radius:8px;text-align:left}
 .settings-rail nav button:hover{background:#ffffff09;color:#fff}
 .settings-rail nav button[aria-current=page]{color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
-.settings-foot{display:grid;justify-items:start;gap:13px;padding-left:15px;color:var(--soft);font-size:11px}
 .settings-close{position:absolute;right:28px;top:21px}
 .settings-close .icon-button{width:36px;height:36px;background:#ffffff0b}
 .settings-close .icon-button:hover{background:#ffffff1d}
 .pref-scroll{overflow-y:auto;min-width:0;scrollbar-width:thin;scrollbar-color:#42484b transparent}
 .pref-content{width:min(710px,calc(100% - 138px));margin:0 auto;padding:clamp(53px,8vh,98px) 0 80px;font-size:13px}
 .settings-heading{margin:0 0 26px}
-.settings-heading small{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--soft)}
 .settings-heading h1{margin:9px 0 0;font-size:32px;line-height:1.4;letter-spacing:-1px;font-weight:680}
-.pref-line,.settings-screen .update-info{display:flex;justify-content:space-between;align-items:center;gap:26px;padding:20px 0;min-height:84px;border-bottom:1px solid var(--line);margin:0}
+.pref-line,.settings-screen .update-info{display:flex;justify-content:space-between;align-items:center;gap:26px;padding:20px 0;min-height:72px;border-bottom:1px solid var(--line);margin:0}
 .pref-line>div:first-child,.update-info>div{min-width:0}
 .pref-line strong,.settings-screen .update-info strong{font-weight:600;color:#eef0f2;line-height:1.5;font-size:15px}
 .pref-line p,.settings-screen .update-info p,.empty-pref,.pref-game{margin:4px 0 0;font-size:12px;line-height:1.65;color:var(--soft);word-break:keep-all;overflow-wrap:anywhere}
@@ -197,7 +192,7 @@
 .hide-keys .hotkey-button{display:none}
 .view-tabs button.active:after,.app-shell .apply-button:not(:disabled):hover{background:var(--accent)}
 .app-shell :is(button,input,select):focus-visible{outline-color:var(--accent)}
-.app-shell .subtle-check input,.app-shell .inline-banner input{accent-color:var(--accent)}
+.app-shell .subtle-check input{accent-color:var(--accent)}
 .app-shell .pin-button.pinned,.app-shell .group-heading:hover,.app-shell .feature-row.enabled .feature-name>svg{color:var(--accent)}
 .high-contrast{--soft:#d4d9dd;--line:#ffffff44;--chip:#41454a;color:white}
 .high-contrast .main-content:before{opacity:.36}

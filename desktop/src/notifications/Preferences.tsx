@@ -27,7 +27,6 @@ export function Volume({ ctx }: { ctx: Context }) {
         min={0}
         max={100}
         value={draft}
-        disabled={!ctx.state?.settings.sound}
         onChange={(e) => set(e.target.valueAsNumber)}
         onPointerUp={(e) => ctx.change({ volume: e.currentTarget.valueAsNumber })}
         onKeyUp={(e) => ctx.change({ volume: e.currentTarget.valueAsNumber })}

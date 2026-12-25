@@ -1,5 +1,16 @@
 import type { ReactNode } from 'react';
 export type IconName = 'search' | 'back' | 'sliders' | 'pin' | 'grid' | 'settings' | 'folder' | 'play' | 'chevron' | 'bolt' | 'info' | 'check' | 'close' | 'keyboard' | 'flask' | 'link' | 'sound' | 'help' | 'bell' | 'clock' | 'user' | 'eye' | 'screen' | 'update' | 'exit' | 'arrow' | 'book' | 'reset' | 'access' | 'download' | 'star' | 'more' | 'gamepad' | 'external' | 'stop' | 'plus';
+// A solid hub and eight separated teeth stay legible at toolbar sizes.
+const settingsGear = (
+  <g data-icon="settings" fill="currentColor" stroke="none">
+    <path fillRule="evenodd" d="M12 4a8 8 0 1 0 0 16 8 8 0 1 0 0-16ZM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7Z" />
+    {[0,45,90,135,180,225,270,315].map(angle => (
+      <path key={angle} transform={'rotate('+angle+' 12 12)'}
+        d="M9.7 5.6 10.25 1.8Q10.34 1.2 11 1.2H13Q13.66 1.2 13.75 1.8L14.3 5.6Z" />
+    ))}
+  </g>
+);
+
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, ReactNode> = {
     star: <path strokeWidth="1.9" d="m12 3 3.2 5.6 6.3 1.1-4.4 4.7.8 6.3-5.9-2.8-5.9 2.8.8-6.3-4.4-4.7 6.3-1.1Z"/>,
@@ -26,7 +37,7 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
     sliders: <><path d="M5 3v4m0 4v10M12 3v10m0 4v4M19 3v3m0 4v11" /><path d="M2 7h6M9 13h6M16 6h6" /></>,
     pin: <path d="m9 3 6 0-1 6 4 4v2h-5v6l-1 1-1-1v-6H6v-2l4-4z" />,
     grid: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
-    settings: <><path d="m9 3 6 0 1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z" /><circle cx="12" cy="12" r="3" /></>,
+    settings: settingsGear,
     folder: <path d="M3 6h7l2 2h9v12H3zM3 6V4h7l2 2h9v2" />,
     play: <path d="m8 4 12 8-12 8z" />,
     chevron: <path d="m6 9 6 6 6-6" />,

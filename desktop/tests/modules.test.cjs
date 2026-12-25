@@ -127,3 +127,27 @@ test('engine IPC cancels pending launches before switching games, rejects privat
   engine.emit('event', { event: 'engineError', data: {} });
   assert.deepEqual(calls, ['cancel', 'selectGame', 'eu4', 'clear']);
 });
+
+test('disabled recording neither registers video IPC nor offers a screen source', () => {
+  const { recordingEnabled, configureRecording } = require('../electron/desktop-features.cjs');
+  assert.equal(recordingEnabled, false);
+  let capture;
+  const win = {
+    webContents: {
+      session: {
+        setDisplayMediaRequestHandler(handler) {
+          capture = handler;
+        },
+      },
+    },
+  };
+  assert.equal(
+    configureRecording({ win, handle: assert.fail, desktopCapturer: { getSources: assert.fail } }),
+    null
+  );
+  let result;
+  capture({ videoRequested: true, userGesture: true }, (value) => {
+    result = value;
+  });
+  assert.equal(result, null);
+});

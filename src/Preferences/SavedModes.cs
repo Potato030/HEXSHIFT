@@ -87,7 +87,7 @@ namespace HEXSHIFT.Engine
                 if (hold != null)
                     throw new InvalidOperationException(hold);
                 if (module != Active || !Ready(f) || selected == null || selected.HasExited || shuttingDown || (enabled == null && !HotkeysAllowed()))
-                    throw new InvalidOperationException("오프라인 싱글플레이에 먼저 연결하세요.");
+                    throw new InvalidOperationException("게임에 먼저 연결하세요.");
                 await module.Apply(f, enabled);
             }
 

@@ -34,10 +34,11 @@ namespace HEXSHIFT.Trainer {
    if(ReadInt64(address)!=ModuleBase+vtableRva||BitConverter.ToInt32(Read(address+idOffset,4),0)!=id)throw new InvalidOperationException("게임 데이터가 바뀌었습니다. 다시 연결하세요.");
    return address;
   }
+  public const string PlayerCountError = "플레이어 수를 확인하세요.";
   public long LocalCountry(long managerRva,long countryDatabaseRva,long playerVtableRva,long countryVtableRva) {
    long manager=ReadInt64(ModuleBase+managerRva),state=ReadInt64(manager+0x18);
    int count=BitConverter.ToInt32(Read(state+0x494,4),0),localId=BitConverter.ToInt32(Read(state+0x4a0,4),0);
-   if(count!=1)throw new InvalidOperationException("플레이어가 한 명인 싱글플레이 게임에서만 연결합니다.");
+   if(count!=1)throw new InvalidOperationException(PlayerCountError);
    long list=ReadInt64(state+0x488),player=ReadInt64(list);
    if(ReadInt64(player)!=ModuleBase+playerVtableRva||BitConverter.ToInt32(Read(player+0x50,4),0)!=localId||(Read(player+0x28,1)[0]&0x20)!=0)throw new InvalidOperationException("현재 로컬 플레이어를 확실하게 식별하지 못했습니다.");
    int countryId=BitConverter.ToInt32(Read(player+0x38,4),0);

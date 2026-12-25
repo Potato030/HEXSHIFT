@@ -108,9 +108,6 @@ export function HotkeyModal({ feature, run, onClose }: { feature: Feature; run: 
           </button>
         ))}
       </div>
-      <p className="pad-tip">
-        보조키를 여러 개 선택할 수 있어요. 기본 키를 누르거나 숫자패드 버튼을 클릭하면 바로 저장됩니다.
-      </p>
       {error && <p className="field-error">{error}</p>}
       <div className="key-instructions">
         <span>

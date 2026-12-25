@@ -146,7 +146,7 @@ if (!app.requestSingleInstanceLock()) {
         locked: () => closing || playSession?.status(),
       });
       registerGameTools({ app, shell, handle, state });
-      recording = require('./recording.cjs').registerRecording({
+      recording = require('./desktop-features.cjs').configureRecording({
         win: mainWindow,
         app,
         handle,

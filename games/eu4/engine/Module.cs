@@ -62,7 +62,7 @@ namespace HEXSHIFT.Engine
             if (f.id == "EU4_pp")
                 return "현재 값에 더합니다 (0~100). 게임이 세력 투사를 다시 계산하면 바뀔 수 있습니다.";
             string unit = f.id == "EU4_manpower" ? "1 = 1,000명" : f.id == "EU4_sailors" ? "1 = 1명 · 현재 선원 수에 더할 값" : Eu4Data.Resource(f.id).Absolute ? "최종 수치 설정" : "현재 수치에 더할 값";
-            return unit + " · 비철인 싱글플레이 전용";
+            return unit;
         }
 
         public override void Disconnect()
@@ -125,7 +125,7 @@ namespace HEXSHIFT.Engine
         public override async Task Apply(Feature f, bool? enabled)
         {
             if (!Connected || eu4Data == null)
-                throw new InvalidOperationException("EU4 비철인 싱글플레이에 먼저 연결하세요.");
+                throw new InvalidOperationException("EU4에 먼저 연결하세요.");
             if (IsOfficer(f.id))
             {
                 await Recruit(f);

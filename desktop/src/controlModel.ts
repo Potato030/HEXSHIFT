@@ -5,7 +5,7 @@ import type { LibraryGame } from './libraryModel';
 
 export const sections = [
   ['general', '일반', 'settings'],
-  ['custom', '커스터마이제이션', 'sliders'],
+  ['custom', '커스터마이징', 'sliders'],
   ['game', '게임 설정', 'grid'],
   ['sessions', '세션 기록', 'clock'],
   ['access', '접근성', 'access'],
@@ -13,7 +13,7 @@ export const sections = [
 ] as const satisfies ReadonlyArray<readonly [string, string, IconName]>;
 export type Section = (typeof sections)[number][0];
 export type Menu = 'camera' | 'save' | 'gameHelp' | 'options';
-export type Group = 'source' | 'display' | 'mods' | 'alerts' | 'version';
+export type Group = 'source' | 'display' | 'mods' | 'alerts';
 export type ListOption = 'hiddenKeys' | 'hiddenArt' | 'hiddenGames' | 'mutedToasts' | 'favorites';
 import type { HistoryItem } from './notifications/history';
 import type { Session } from './sessions/history';
@@ -27,6 +27,7 @@ export type Report = Context['report'];
 export type Change = Context['change'];
 
 export type Context = {
+  gameTool?: { label: string; onClick: () => void };
   state: Snapshot | null;
   game: GameId;
   working: boolean;

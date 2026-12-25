@@ -117,8 +117,7 @@ export interface HEXSHIFTBridge {
   getOptions(): Promise<DesktopOptions>;
   setOptions(delta: Partial<DesktopOptions>): Promise<DesktopOptions>;
   previewNotice(): Promise<void>;
-  writeVideo(chunk: Uint8Array): Promise<void>;
-  finishVideo(): Promise<string | null>;
+  video?: { write(chunk: Uint8Array): Promise<void>; finish(): Promise<string | null> };
   dropGamePath(game: GameId, file: File): Promise<Snapshot>;
   updateStatus(): Promise<UpdateState>;
   checkUpdates(): Promise<UpdateState>;

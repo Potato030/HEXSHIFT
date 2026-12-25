@@ -10,10 +10,7 @@ export function Sessions({ ctx }: { ctx: Context }) {
   }, []);
   return (
     <>
-      <SettingLine
-        label="이번 실행의 연결 기록"
-        detail="최근 20건을 표시합니다. 앱을 종료하면 기록이 사라집니다."
-      >
+      <SettingLine label="이번 실행의 연결 기록">
         <button
           className="fine-button"
           disabled={!ctx.sessions.some((v) => v.end)}

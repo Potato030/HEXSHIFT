@@ -43,7 +43,6 @@ type Props = Pick<
   | 'launchPlain'
   | 'play'
   | 'settingsOpen'
-  | 'gameTool'
   | 'sidebarLibrary'
   | 'favorites'
   | 'others'
@@ -71,7 +70,6 @@ export function Sidebar({
   launchPlain,
   play,
   settingsOpen,
-  gameTool,
   sidebarLibrary,
   favorites,
   others,
@@ -189,7 +187,6 @@ export function Sidebar({
       <nav className="utility-nav" aria-label="앱 메뉴">
         <Nav active={view === 'library'} icon="grid" label="라이브러리" onClick={() => navigate('library')} />
         <Nav active={settingsOpen} icon="settings" label="설정" onClick={() => setSection('general')} />
-        {gameTool && <Nav active={false} icon="folder" {...gameTool} />}
       </nav>
       <div className="sidebar-library" ref={sidebarLibrary}>
         {favorites.length > 0 && sidebar(favorites, true)}
@@ -203,7 +200,6 @@ export function Sidebar({
             : update?.status === 'downloading'
               ? '업데이트 다운로드 중'
               : 'v' + (update?.current || '…')}
-          <small>오프라인 싱글플레이 전용</small>
         </div>
       </footer>
     </aside>

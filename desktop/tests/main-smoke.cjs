@@ -72,6 +72,12 @@ app.on('browser-window-created', (_, win) => {
       await until("!!document.querySelector('[data-game=eu5]')");
       assert.equal(isolated, true);
       assert.equal(win.isVisible(), false);
+      assert.equal(await run('typeof window.hexshift.video'), 'undefined');
+      assert.equal(await run('typeof window.hexshift.writeVideo'), 'undefined');
+      assert.equal(await run('typeof window.hexshift.finishVideo'), 'undefined');
+      assert.equal(await run("!!document.querySelector('[data-trigger=camera],.rec-stop')"), false);
+      assert.equal(!!require.cache[require.resolve('../electron/recording.cjs')], false);
+
       await run("document.querySelector('[data-game=eu5]').click()");
       const data = await run('window.hexshift.libraryInfo()');
       assert.equal(data.games.eu5.compatible, true);

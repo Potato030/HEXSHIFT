@@ -171,9 +171,6 @@ export function Library({ items, options: o, query, setQuery, change, open, star
                 ? '즐겨찾기가 비어 있습니다.'
                 : '표시할 게임이 없습니다.'}
           </h2>
-          <p>
-            {onlyFavorites ? '게임 제목 옆의 별표를 눌러 추가하세요.' : '다른 검색어 또는 필터를 사용하세요.'}
-          </p>
           <button
             className="fine-button"
             onClick={() => {
@@ -396,13 +393,6 @@ export function PlainGame({
           <Icon name="bolt" size={28} />
         </div>
         <h2>치트 미구현</h2>
-        <p>
-          {launcher
-            ? 'Battlestate Games 런처에서 게임을 시작하세요.'
-            : item.installed
-              ? '이 게임은 모드 없이 플레이할 수 있습니다.'
-              : '현재 이 PC에 설치되어 있지 않습니다.'}
-        </p>
         <button className="fine-button" disabled={busy} onClick={play}>
           {action}
         </button>
