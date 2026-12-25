@@ -23,6 +23,11 @@ namespace HEXSHIFT.Engine
             }
         }
 
+        public override bool WaitingForGame(string reason)
+        {
+            return reason == SlotReader.Loading;
+        }
+
         public override async Task Connect(Process process, string path, CancellationToken cancellation)
         {
             Disconnect();

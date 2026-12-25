@@ -12,7 +12,7 @@ sealed class CampaignFixture : ISlotData
     int end = 65536;
     public long root, field, ui, scroll, spin, slot, report, weights, rules, player, enemy, shop, options, wallet, walletBalance;
     public int writes, optOuts;
-    public bool reject, disposed;
+    public bool reject, disposed, loading;
     public readonly List<string> log = new List<string>();
 
     long Allocate(int n)
@@ -222,6 +222,7 @@ sealed class CampaignFixture : ISlotData
     public void Visit(CancellationToken cancel, Action<long, byte[], int> inspect)
     {
         cancel.ThrowIfCancellationRequested();
+        if (loading) return;
         inspect(0, data, end + 100);
     }
 

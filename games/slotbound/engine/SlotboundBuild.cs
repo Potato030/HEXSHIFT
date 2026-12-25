@@ -64,7 +64,7 @@ namespace HEXSHIFT.Engine.Slotbound
                 if (Same(module.FileName, love)) hasLove = true;
             }
             if (!hasLua || !hasLove)
-                throw new InvalidOperationException("Slotbound 시작 화면에서 연결하세요.");
+                throw new InvalidOperationException(SlotReader.Loading);
             if (!Match(path, Launcher) || !Match(lua, Lua) || !Match(love, Love) ||
                 !Match(Path.Combine(directory, "Slotbound.dat"), Game))
                 throw new InvalidOperationException("현재 설치된 Slotbound 빌드는 지원하지 않습니다.");

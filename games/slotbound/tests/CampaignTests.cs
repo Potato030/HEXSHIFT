@@ -325,6 +325,17 @@ static class CampaignTests
                 Check(m.writes == 0, "untouched " + key);
             }
         }
+        var startup = new CampaignFixture { loading = true };
+        try
+        {
+            using (startup.Open()) throw new Exception("Attached before startup finished");
+        }
+        catch (InvalidOperationException e)
+        {
+            Check(e.Message == SlotReader.Loading, "only startup requests a retry");
+        }
+        startup.loading = false;
+        using (startup.Open()) Check(startup.writes == 0, "retry can connect without changing the game");
         var bad = new CampaignFixture();
         bad.Set(bad.root, "spinCost", Nil);
         Reject<System.IO.InvalidDataException>(()=>bad.Open(), "missing required field");

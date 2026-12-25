@@ -102,6 +102,7 @@ namespace HEXSHIFT.Engine.Slotbound
 
     sealed class SlotReader
     {
+        internal const string Loading = "Slotbound 시작 화면을 불러오는 중입니다.";
         readonly ISlotData data;
         readonly byte[] header = new byte[64], nodes = new byte[4096 * 24], text = new byte[80];
         readonly Dictionary<long, string> names = new Dictionary<long, string>();
@@ -200,16 +201,23 @@ namespace HEXSHIFT.Engine.Slotbound
                 }
             });
             long root = 0;
+            bool incomplete = false;
             foreach (var tab in candidates)
             {
                 cancel.ThrowIfCancellationRequested();
                 var t = Table(tab);
-                if (!IsGame(t)) continue;
+                if (!IsGame(t))
+                {
+                    if (HasGameHeader(t)) incomplete = true;
+                    continue;
+                }
                 if (root != 0 && root != tab)
                     throw new InvalidDataException("활성 게임을 구분할 수 없습니다.");
                 root = tab;
             }
-            if (root == 0) throw new InvalidDataException("Slotbound 화면이 준비되면 다시 연결하세요.");
+            if (root == 0 && incomplete)
+                throw new InvalidDataException("Slotbound 게임 데이터를 확인할 수 없습니다.");
+            if (root == 0) throw new InvalidOperationException(Loading);
             FindLeaderboard(policies, submitKeys, cancel);
             return root;
         }
@@ -255,9 +263,14 @@ namespace HEXSHIFT.Engine.Slotbound
             return state["enabled"];
         }
 
+        static bool HasGameHeader(SlotTable t)
+        {
+            return t != null && t.Is("phase", 4) && t.Is("battlefield", 11) && t.Is("slot", 11);
+        }
+
         internal static bool IsGame(SlotTable t)
         {
-            return t != null && t.Is("phase", 4) && t.Is("battlefield", 11) && t.Is("slot", 11) &&
+            return HasGameHeader(t) &&
                 t.Number("coins", -1000000000, 1000000000) && t.Number("jungsu", 0, 1000000000) &&
                 t.Number("spinsLeft", -1000, 1000000) && t.Number("spinCost", 0, 1000000000) &&
                 t.Number("spinCount", 0, 10000000) && t.Number("coreFreeRerollsRemaining", 0, 1000000);
