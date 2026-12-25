@@ -91,6 +91,11 @@ app.whenReady().then(async()=>{
     checkProcess:async()=>({...observed}),
     prepareLaunch:async(id,source)=>async()=>{launched.push([id,source]);},
     request:async(method,params)=>{
+      if(method==='setPreferences'){
+        if(!observed?.processRunning || params.offline!==true)throw Error('Unexpected Play preparation');
+        const session=await engine.request(method,params);
+        return observed=projected={...observed,offline:session.offline};
+      }
       if(method!=='connectWhenReady')throw Error('Unexpected automatic action');
       attempts.push(params);
       if(attempts.length===1)return {waiting:true};
@@ -204,6 +209,7 @@ app.whenReady().then(async()=>{
   }
   async function checkCleanView(){
     await checkSingleList();
+    await verify("!document.querySelector('.remember-solo') && !/싱글플레이 확인|이 게임에서 선택 기억/.test(document.body.innerText)","Unexpected play confirmation");
     await verify("![document.body.innerText,...Array.from(document.querySelectorAll('[title]'),el=>el.title)].some(text=>/비철인|오프라인 싱글플레이|싱글플레이에서만|싱글플레이 전용/.test(text))","Repeated play-mode copy in the UI or a tooltip");
     await verify("!document.querySelector('.pad-tip') && !/숨겨도 지정한 키|끌어 놓아도 됩니다|최근 20건을 표시/.test(document.body.innerText)","Unnecessary static tips");
     await verify("!document.querySelector('.modifier-session-notice,.build-support,.inline-banner:not(.error),[data-trigger=camera],.rec-stop')","Unwanted banner or recording action");
@@ -463,27 +469,20 @@ app.whenReady().then(async()=>{
   await click('[data-store=epic]');
   if(stores[0]?.join(':')!=='eu4:epic')throw Error('Wrong external store');
   await click('.play-control .connect-button');
-  if(play.status()?.phase!=='confirm'||launched.at(-1)[0]!=='eu4')throw Error('EU4 must launch and wait for offline confirmation');
+  if(play.status()?.phase!=='launcher'||!play.status().auto||launched.at(-1)[0]!=='eu4')throw Error('EU4 launch must immediately arm auto-connect');
   await checkCleanView();
-  await verify("document.querySelector('.modal-heading h2').textContent==='싱글플레이 확인' && !document.querySelector('.modal-description') && !document.querySelector('.remember-solo input').checked","Connection confirmation must be explicit and concise");
-  await saveScreen('eu4-confirm');
-  await click('.remember-solo input');
-  await click('.eu4-confirm-actions button:last-child');
-  observed=await engine.request('snapshot');
-  await play.tick();await pause(80);
-  if(!observed.offline||play.status()?.phase!=='launcher')throw Error('EU4 confirmation did not arm auto-connect');
+  await verify("!document.querySelector('[role=dialog]') && !!document.querySelector('.play-stage .spinner')","Play was interrupted by a dialog");
+  await saveScreen('eu4-launching');
   await click('.mini-connect');
-  if(!preferences.get().rememberSolo.includes('eu4'))throw Error('Explicit single-player consent was not remembered');
   await engine.request('selectGame',{game:'eu5'});await pause(140);
   await engine.request('selectGame',{game:'eu4'});await pause(140);
-  await click('.mini-connect');await pause(100);
-  if(play.status()?.phase!=='launcher'||await evaluate("!!document.querySelector('.remember-solo')"))throw Error('Remembered EU4 play required another click');
+  await click('.mini-connect');
+  if(play.status()?.phase!=='launcher'||!play.status().auto)throw Error('EU4 sidebar must also auto-connect');
+  await checkCleanView();
   await click('.mini-connect');
   await click('.titlebar-status [aria-label="일반 설정"]');
   await checkCleanView();
-  await click('[role=switch][aria-label="싱글플레이 확인"]');
   await click('.settings-close button');
-  if(preferences.get().rememberSolo.includes('eu4'))throw Error('Single-player consent not cleared');
   await click('[data-trigger=save]');
   await verify("document.querySelector('.pop-save').innerText.includes('일회성') && !document.querySelector('.pop-save [role=switch]')","EU4 must not replay one-time effects");
   await click('[data-trigger=save]');
@@ -524,10 +523,11 @@ app.whenReady().then(async()=>{
     await pause(120);
     const pid=80+playControls.length;
     const launches=launched.length, connections=attempts.length, stops=detached.length;
-    projected={...base,processRunning:true,processId:pid,offline:true,connected:false,status:'실행 중',message:''};
+    projected={...base,processRunning:true,processId:pid,connected:false,status:'실행 중',message:''};
     await emit(projected);
     await verify("document.querySelector('.play-control button.connect-button').innerText==='플레이'","Missing Play for "+id);
     await click('.play-control button.connect-button');
+    await verify("!document.querySelector('[role=dialog]') && !document.body.innerText.includes('싱글플레이 확인')","Running game asked for confirmation "+id);
     if(attempts.length!==connections+1||attempts.at(-1).game!==id||attempts.at(-1).processId!==pid||launched.length!==launches)
       throw Error('Running game should connect without launching '+id);
     await verify("document.querySelector('.play-stage').innerText==='로딩 중' && !!document.querySelector('.play-stage .spinner')","Loading state "+id);
@@ -551,6 +551,29 @@ app.whenReady().then(async()=>{
     await click('.mini-connect');
     if(detached.length!==stops+2||detached.at(-1)!==pid||!projected.processRunning||projected.connected)
       throw Error('Sidebar should only disconnect '+id);
+    // Start closed with the actual per-game defaults. Nothing else may be
+    // clicked between Play and the first usable control.
+    projected=structuredClone(base);
+    await emit(projected);
+    await click('.play-control button.connect-button');
+    if(launched.length!==launches+1||launched.at(-1)[0]!==id||play.status()?.phase!=='launcher')
+      throw Error('A single press must launch and wait for '+id);
+    await verify("!document.querySelector('[role=dialog]') && !!document.querySelector('.play-stage .spinner')","Dialog blocked launch "+id);
+    observed=projected={...projected,processRunning:true,processId:pid+100};
+    await emit(projected);
+    await play.tick();
+    await pause(75);
+    await verify("document.querySelector('.play-stage')?.innerText==='로딩 중' && !document.querySelector('[role=dialog]')","Dialog blocked process detection "+id);
+    time+=3000;
+    await play.tick();
+    if(!projected.connected||!projected.offline||attempts.length!==connections+3||attempts.at(-1).processId!==pid+100)
+      throw Error('Automatic connection after launch failed '+id);
+    projected.features.find(f=>f.game===id&&f.id===ready.id).ready=true;
+    await emit(projected);
+    await verify("document.querySelector('.play-stage')?.innerText==='플레이 중' && !document.querySelector('[role=dialog]')","Play needed more than one press "+id);
+    await click('.play-disconnect');
+    if(!projected.processRunning||projected.connected||launched.length!==launches+1)
+      throw Error('Disconnect changed the launched process '+id);
     playControls.push(id);
     projected=null;
     await emit(base);

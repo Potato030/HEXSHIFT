@@ -138,17 +138,53 @@ test('source selection and launch-only requests never attach to an existing game
   assert.equal(plain.launches.length+plain.requests.length,0);
   assert.equal(plain.session.status(),null);
 });
-test('EU4 requires a confirmed single-player session even when already running',async()=>{
-  const {session,tick,requests,launches}=fixture({game:'eu4',processId:8,processRunning:true,offline:false});
-  await session.start('eu4','steam',true);
-  assert.equal(session.status().phase,'confirm');
-  await tick(10000);
-  assert.equal(requests.length,0);
-  assert.equal(launches.length,0);
-  await tick(10,{offline:true});
-  assert.equal(requests.length,1);
-  await tick(20,{offline:false});
-  assert.equal(session.status(),null);
+test('a single Play connects every trainer with new preferences, before or after launch',async()=>{
+  const {games,isTrainer}=require('../electron/game-catalog.cjs');
+  for(const game of Object.keys(games).filter(isTrainer))for(const live of [false,true]){
+    const calls=[];
+    const {session,state,tick,launches,events}=fixture(
+      {game,offline:false,processId:live?8:0,processRunning:live},
+      {request:async(method,params)=>{
+        calls.push({method,...params});
+        if(method==='setPreferences')return Object.assign(state,params);
+        return {connected:true};
+      }}
+    );
+    await session.start(game,'steam',true);
+    if(!live){
+      assert.equal(session.status().phase,'launcher');
+      assert.deepEqual(calls,[]);
+      await tick(1000,{processRunning:true,processId:8});
+      await tick(3000);
+    }
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(calls,[
+      {method:'setPreferences',offline:true},
+      {method:'connectWhenReady',game,processId:8}
+    ]);
+    assert.equal(launches.length,live?0:1);
+    assert.ok(!events.some(e=>e?.phase==='confirm'));
+    assert.equal(session.status(),null);
+  }
+});
+test('cancel or process replacement during Play preparation blocks any late attachment',async()=>{
+  for(const cancel of [true,false]){
+    let resolve;
+    const calls=[];
+    const {session,state,errors}=fixture({game:'eu4',processId:12,processRunning:true,offline:false},{
+      request:async method=>{
+        calls.push(method);
+        if(method==='setPreferences')return new Promise(r=>resolve=r);
+      }
+    });
+    await session.start('eu4','steam',true);
+    if(cancel)await session.cancel();
+    resolve({...state,offline:true,processId:cancel?12:13});
+    await new Promise(done=>setImmediate(done));
+    assert.deepEqual(calls,cancel?['setPreferences','disconnect']:['setPreferences']);
+    assert.equal(errors.length,cancel?0:1);
+    assert.equal(session.status(),null);
+  }
 });
 test('plain launch or unsupported title cannot call the engine',async()=>{
   for(const game of ['eu4','eu5','elden']){

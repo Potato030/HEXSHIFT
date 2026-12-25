@@ -8,7 +8,7 @@ import type {
   GameSource,
 } from '../../shared/types';
 import type { Run, Report, Section } from '../controlModel';
-import { definition, isTrainer } from '../catalog';
+import { isTrainer } from '../catalog';
 const bridge = window.hexshift;
 
 type PlayInput = {
@@ -23,28 +23,20 @@ type PlayInput = {
 };
 export function usePlay({ game, snapshot, options, info, incompatible, run, report, open }: PlayInput) {
   const [playState, setPlayState] = useState<PlayProgress | null>(null);
-  const [playConfirm, setPlayConfirm] = useState(false);
-  const [rememberSolo, setRememberSolo] = useState(false);
-
-  const [confirmDirect, setConfirmDirect] = useState(false);
   useEffect(() => {
     if (!bridge) return;
     let active = true,
       hasEvent = false;
-    const update = (value: PlayProgress | null) => {
-      setPlayState(value);
-      setPlayConfirm(value?.phase === 'confirm');
-    };
     const unsubscribe = bridge.subscribe((event) => {
       if (event.event === 'play') {
         hasEvent = true;
-        update(event.data);
+        setPlayState(event.data);
       }
     });
     bridge
       .playStatus()
       .then((v) => {
-        if (active && !hasEvent) update(v);
+        if (active && !hasEvent) setPlayState(v);
       })
       .catch(report);
     return () => {
@@ -58,16 +50,11 @@ export function usePlay({ game, snapshot, options, info, incompatible, run, repo
   const canLaunch = source === 'local' || !!info?.installed;
   const connect = () => {
     if (!snapshot || snapshot.connected || snapshot.scanning || progress) return;
-    if (definition(game).confirmSolo && !snapshot.offline) setConfirmDirect(true);
-    else void run('connect', { offline: snapshot.offline });
+    void run('connect', { offline: true });
   };
   const [opening, setOpening] = useState(false);
-  const cancelPlay = () => {
-    setPlayConfirm(false);
-    void bridge.cancelPlay().catch(report);
-  };
   const endPlay = () => {
-    if (progress) cancelPlay();
+    if (progress) void bridge.cancelPlay().catch(report);
     else if (snapshot?.connected || snapshot?.scanning) void run('disconnect');
   };
   const play = async (auto = true, onMissingSource = () => open('game')) => {
@@ -75,14 +62,8 @@ export function usePlay({ game, snapshot, options, info, incompatible, run, repo
     setOpening(true);
     try {
       if (incompatible || !isTrainer(game)) auto = false;
-      if (auto && !snapshot.offline) {
-        if (options?.rememberSolo.includes(game)) {
-          if (!(await run('setPreferences', { offline: true }))) return;
-        } else setRememberSolo(false);
-      }
       if ((await bridge.play(game, source, auto)) === 'source') onMissingSource();
     } catch (e) {
-      setPlayConfirm(false);
       report(e);
     } finally {
       setOpening(false);
@@ -96,13 +77,6 @@ export function usePlay({ game, snapshot, options, info, incompatible, run, repo
     connect,
     play,
     endPlay,
-    cancelPlay,
     opening,
-    playConfirm,
-    setPlayConfirm,
-    rememberSolo,
-    setRememberSolo,
-    confirmDirect,
-    setConfirmDirect,
   };
 }
