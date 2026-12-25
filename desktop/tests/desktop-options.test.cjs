@@ -151,7 +151,7 @@ test('display media requires the app frame, manual gesture, video only and both 
 });
 
 test('each additional catalog game declares its title, initials and genre',()=>{
-  const catalog=require('../electron/library-catalog.cjs');
+  const {library:catalog}=require('../electron/game-catalog.cjs');
   for(const [id,[title,initials,genres]] of Object.entries(catalog)){
     assert.match(id,/^[1-9]\d{0,9}$/);
     assert.ok(title?.trim()&&genres?.trim());

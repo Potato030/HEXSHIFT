@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "library",
+  "title": "Cities: Skylines",
+  "steamId": "255710",
+  "genres": [
+    "시뮬레이션",
+    "전략"
+  ],
+  "initials": "CS"
+}

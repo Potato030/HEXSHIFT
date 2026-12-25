@@ -6,12 +6,18 @@
   "description": "HEXSHIFT desktop UI with an isolated native trainer engine",
   "main": "electron/main.cjs",
   "scripts": {
+    "predev": "python scripts/game_catalog.py",
+    "prebuild": "python scripts/game_catalog.py",
+    "pretest": "python scripts/game_catalog.py",
+    "pretest:renderer": "python scripts/game_catalog.py",
+    "prestart": "python scripts/game_catalog.py",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "start": "electron .",
     "test": "node --test tests/*.test.cjs && tsx --test src/*.test.ts",
     "package": "node scripts/package.cjs",
-    "test:renderer": "tsx --test src/*.test.ts"
+    "test:renderer": "tsx --test src/*.test.ts",
+    "test:main": "electron tests/main-smoke.cjs"
   },
   "dependencies": {
     "react": "19.3.1",

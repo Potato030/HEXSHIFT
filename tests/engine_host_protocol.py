@@ -55,9 +55,22 @@ def run():
                 for name in ('id', 'label', 'group', 'game', 'kind', 'mode', 'status', 'step', 'min', 'max', 'value', 'unitScale'):
                     want = 'experimental-validation-hold' if name == 'status' and held else expected[name]
                     assert want == actual[name], (name, expected['id'])
+                assert expected.get('unitLabel') == actual.get('unitLabel')
+                assert expected.get('canStopBusy', False) == actual['canStopBusy']
                 if held:
                     assert not actual['ready'] and '재검증 대기' in actual['hint']
+            catalog = json.loads((BUNDLE / 'resources/catalog.json').read_text(encoding='utf-8-sig'))
+            assert state['game'] == catalog['defaultGame']
+            assert set(state['settings']['paths']) == set(catalog['games'])
             assert not state['connected'] and not state['processRunning']
+            for key, spec in catalog['games'].items():
+                snapshot = request('selectGame', {'game': key})
+                assert snapshot['game'] == key and not snapshot['connected']
+                assert not any(f['ready'] for f in snapshot['features'])
+                if spec['kind'] == 'preview':
+                    request('connect', {'offline': True}, False)
+                    request('setModeSave', {'game': key, 'enabled': True}, False)
+            state = request('selectGame', {'game': catalog['defaultGame']})
             request('connectWhenReady',{'game':'eu5','processId':123},False)
             request('connectWhenReady',{'game':'eu4','processId':123},False)
             assert not request('snapshot')['connected']

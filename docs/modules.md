@@ -1,0 +1,60 @@
+# HEXSHIFT 개발과 병합
+
+## 작업 단위
+
+한 저장소에서 `main`은 공개 배포 기준, `develop`은 통합 기준으로 둡니다. 게임 작업은 `feature/<id>`, 화면 작업은 `ui/<주제>`에서 진행합니다. 두 브랜치 모두 공통 구조가 반영된 `develop`에서 시작합니다. 각 작업을 별도의 PR로 검증해 원하는 순서대로 병합할 수 있습니다.
+
+공통 계약을 바꿀 때는 기존 모듈도 처리하는 변경을 먼저 통합하세요. 게임 브랜치에서 앱 버전이나 공용 목록, 화면별 분기문을 수정할 필요가 없습니다. 배포 직전에 버전과 잠금 파일을 함께 변경합니다. `develop`의 자동 검사로는 공개 업데이트가 발행되지 않습니다.
+
+| 책임 | 위치 |
+| --- | --- |
+| 한 게임의 등록 정보와 기능, 이미지, 구현, 전용 검증 | `games/<id>/` |
+| 공통 엔진 계약, 게임 선택과 연결 수명 | `src/Games/` |
+| 입력, 설정과 저장 모드, 명령과 상태 | `src/Input/`, `src/Preferences/`, `src/Protocol/` |
+| 네이티브 통신, 이전 구현과의 호환 | `src/Interop/` |
+| 창과 프로세스 조립 | `desktop/electron/main.cjs`, `desktop/electron/desktop-window.cjs` |
+| 라이브러리, 실행, 설정, 도구, 업데이트와 엔진 통신 | `desktop/electron/*-ipc.cjs`, `game-tools.cjs`와 각 서비스 |
+| 전체 레이아웃과 화면 이동 | `desktop/src/app/`, `desktop/src/App.tsx` |
+| 게임 화면, 라이브러리, 플레이, 설정, 저장 모드 | `desktop/src/game/`, `library/`, `play/`, `settings/`, `modes/` |
+| 알림, 단축키, 세션, 녹화, 업데이트 | `desktop/src/notifications/`, `hotkeys/`, `sessions/`, `recording/`, `updates/` |
+| 창과 엔진 사이의 데이터 형식 | `desktop/shared/types.ts` |
+| 목록 검증·생성, 이미지 준비, 배포 묶음 확인 | `desktop/scripts/game_catalog.py`, `prepare-release.py`, `desktop/tests/release-smoke.py` |
+
+## 게임별 폴더
+
+게임 ID는 폴더 이름입니다. 영문 소문자로 시작하고 소문자, 숫자, 밑줄과 하이픈만 사용합니다. `steam_`은 자동 검색 항목용 접두사입니다. Steam 앱 번호는 전체에서 유일해야 합니다.
+
+1. `library`는 `game.json`의 `schema`(1), `kind`, `title`, `initials`, `steamId`(문자열), `genres`(배열)를 사용합니다. Steam의 설치 기록과 합치며 미구현 상태로 표시합니다.
+2. `preview`는 여기에 `subtitle`, `badge`, `installDir`, `executable`을 추가합니다. 실행 파일은 설치 폴더 기준 상대 경로이며 하위 경로 구분자는 `/`입니다. `features.json`은 빈 배열 또는 `mode`가 `pending`인 행만 허용합니다. 게임 실행과 목록 확인만 가능합니다.
+3. `trainer`는 기능 목록, `engine/Module.cs`에 선언한 `GameModule` 구현과 테스트를 갖습니다. 컴파일된 클래스의 `Id`가 폴더 이름과 같아야 합니다. 빌드는 해당 폴더의 C# 파일을 검색합니다. 외부 DLL이나 사용자가 내려받은 스크립트를 실행하는 플러그인 로더는 없습니다.
+
+기존 게임을 전용 화면으로 전환할 때는 같은 폴더를 사용하고 Steam 앱 번호를 유지합니다. 즐겨찾기와 숨김 목록은 기존 `steam_<번호>`에서 게임 ID로 변환합니다. `legacyKey`는 기존 앱의 경로 설정을 읽는 용도입니다. 새 게임에는 필요 없습니다.
+
+### 선택 항목
+
+- `art/icon.jpg`, `art/cover.jpg`, `art/hero.jpg` 중 없는 이미지는 게임별 이니셜로 빌드합니다. `preferSteamArt`를 켜면 로컬 Steam 캐시에서 표지와 배경을 먼저 찾습니다.
+- `features.json` 행의 소유 게임은 폴더에서 결정합니다. `id`는 게임 내에서 유일합니다. 다른 게임과 같은 이름의 기능을 사용할 수 있습니다. `unitLabel`은 행의 표시 단위, `defaultKey`는 기본 단축키입니다.
+- `resources/`는 앱에 포함할 JSON과 텍스트 파일을 담습니다. 파일명은 모든 모듈에서 유일해야 합니다. 빌드별 지원 목록이 필요하면 같은 폴더의 파일명을 `profile`에 지정합니다.
+- `tool`이 `mods`이면 `modFolder`에 문서 폴더 기준의 하위 폴더 이름을 배열로 지정합니다. 관련 도구가 없는 모듈은 두 항목을 생략합니다. `leaders`는 기존 EU4 설치 전용입니다.
+- `help`에는 사용자가 도움말을 열었을 때만 표시할 문장을 배열로 넣습니다.
+- 게임별 테스트는 `tests/*.test.cjs` 또는 `tests/run.ps1`로 둡니다. 공통 실행기가 자동으로 찾습니다. 빌드에 테스트 코드와 테스트 데이터는 포함하지 않습니다.
+
+## 로컬 확인
+
+Windows 빌드 준비는 [README](../README.md)를 따릅니다. 한 체크아웃에서 같은 버전의 배포 폴더와 ZIP은 덮어쓰지 않습니다. 평소 개발에는 다음 명령을 사용합니다.
+
+```powershell
+npm ci --prefix desktop
+python desktop/tests/test_game_catalog.py
+python desktop/tests/game-artwork.py
+.\build-engine.ps1
+.\tests\run-modules.ps1
+python tests/engine_host_protocol.py
+npm run build --prefix desktop
+npm test --prefix desktop
+npm run test:main --prefix desktop
+```
+
+특정 모듈만 확인할 때는 엔진을 빌드한 후 `.\tests\run-modules.ps1 -Game eu4`처럼 게임 ID를 지정합니다. 전체 설치 및 업그레이드 검사는 GitHub의 일회용 Windows 실행 환경에서 수행합니다. 엔진 테스트는 `--no-process-access`로 실행하며 게임 실행 요청은 테스트용 함수가 받습니다.
+
+`desktop/shared/catalog.generated.json`과 `build/desktop/resources/`는 빌드 결과입니다. 각각의 게임 폴더가 원본입니다. Git에 생성 파일을 추가하지 마세요. 두 브랜치를 합치기 전에 `git merge-tree --write-tree <UI 브랜치> <게임 브랜치>`를 양방향으로 실행해 충돌과 결과 트리를 검사하고, 통합 상태에서 위 검사를 반복합니다.

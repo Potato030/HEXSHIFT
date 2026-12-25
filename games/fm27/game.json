@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "library",
+  "title": "Football Manager 27",
+  "steamId": "4530370",
+  "genres": [
+    "스포츠",
+    "시뮬레이션"
+  ],
+  "initials": "FM27"
+}

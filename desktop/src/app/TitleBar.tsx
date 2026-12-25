@@ -1,0 +1,90 @@
+import { Icon } from '../Icon';
+import { RecordStatus } from '../recording/RecordStatus';
+import type { Workspace } from './useWorkspace';
+type Props = Pick<
+  Workspace,
+  | 'asset'
+  | 'navigate'
+  | 'searchRef'
+  | 'search'
+  | 'setSearch'
+  | 'plain'
+  | 'setView'
+  | 'searchLabel'
+  | 'video'
+  | 'snapshot'
+  | 'setSection'
+  | 'events'
+>;
+export function TitleBar({
+  asset,
+  navigate,
+  searchRef,
+  search,
+  setSearch,
+  plain,
+  setView,
+  searchLabel,
+  video,
+  snapshot,
+  setSection,
+  events,
+}: Props) {
+  return (
+    <header className="titlebar">
+      <div className="wordmark">
+        <img src={asset('icons/hexshift.png')} alt="" />
+        HEX<span>SHIFT</span>
+      </div>
+      <button
+        className="icon-button back-button"
+        aria-label="맞춤설정으로 돌아가기"
+        onClick={() => navigate('custom')}
+      >
+        <Icon name="back" />
+      </button>
+      <label className="global-search">
+        <Icon name="search" />
+        <input
+          ref={searchRef}
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            if (plain) setView('library');
+          }}
+          placeholder={searchLabel}
+          aria-label={searchLabel}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              setSearch('');
+              event.currentTarget.blur();
+            }
+          }}
+        />
+        <kbd>Ctrl F</kbd>
+      </label>
+      {(video.phase === 'recording' || video.phase === 'saving') && <RecordStatus video={video} />}
+      <div className="titlebar-status">
+        <span className={snapshot?.connected ? 'status-dot connected' : 'status-dot'} />
+        {snapshot?.connected ? '연결됨' : '개인 라이브러리'}
+        <button
+          className="icon-button"
+          aria-label="알림 기록"
+          title="알림 기록"
+          onClick={() => setSection('alerts')}
+        >
+          <Icon name="bell" size={16} />
+          {events.length > 0 && <i />}
+        </button>
+        <button
+          className="icon-button"
+          aria-label="일반 설정"
+          title="설정"
+          onClick={() => setSection('general')}
+        >
+          <Icon name="settings" size={16} />
+        </button>
+      </div>
+    </header>
+  );
+}
