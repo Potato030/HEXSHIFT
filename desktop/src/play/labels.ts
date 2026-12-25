@@ -21,9 +21,9 @@ export function playHint(progress: PlayProgress) {
     case 'launcher':
       return '게임 실행 대기 중';
     case 'confirm':
-      return '싱글플레이 확인 대기 중';
+      return '연결 확인 대기 중';
     case 'loading':
-      return '싱글플레이 로딩 후 자동 연결';
+      return '로딩 후 자동 연결';
     case 'connecting':
       return '게임 버전과 국가 확인 중';
     case 'canceling':

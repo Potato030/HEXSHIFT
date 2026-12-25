@@ -234,17 +234,13 @@ export function PlayControl({ ctx }: { ctx: Context }) {
               <small>또는 여기에 파일 끌어 놓기</small>
             </button>
           )}
-          <p className="fly-note">
-            {progress
-              ? playHint(progress)
-              : running
-                ? '게임을 종료하면 실행 파일을 변경할 수 있습니다.'
-                : !isTrainer(game)
-                  ? 'Steam에서 게임만 실행할 수 있습니다. 연결 기능은 준비 중입니다.'
-                  : '게임을 자동으로 찾지 못하면 설치 폴더에서 ' +
-                    executableName(game) +
-                    ' 파일을 선택하세요.'}
-          </p>
+          {progress ? (
+            <p className="fly-note">{playHint(progress)}</p>
+          ) : running && isTrainer(game) ? (
+            <p className="fly-note">게임을 종료한 뒤 변경하세요.</p>
+          ) : !canLaunch && isTrainer(game) ? (
+            <p className="fly-note">{executableName(game)} 파일을 선택하세요.</p>
+          ) : null}
         </div>
       )}
     </div>

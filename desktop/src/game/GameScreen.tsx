@@ -91,9 +91,7 @@ export function GameScreen({
         <div className="play-progress" role="status">
           <span className="spinner small" />
           <span>{playHint(progress)}</span>
-          {progress.phase === 'confirm' && (
-            <button onClick={() => setPlayConfirm(true)}>싱글플레이 확인</button>
-          )}
+          {progress.phase === 'confirm' && <button onClick={() => setPlayConfirm(true)}>확인</button>}
           <button disabled={progress.phase === 'canceling'} onClick={cancelPlay}>
             대기 취소
           </button>

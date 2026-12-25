@@ -73,14 +73,13 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
               {flag(
                 'minimizeOnClose',
                 '닫을 때 작업 표시줄로 최소화',
-                '업데이트 설치 대기 중에는 종료합니다.'
+                ctx.update?.status === 'ready' ? '업데이트 설치 대기 중에는 종료합니다.' : undefined
               )}
               {flag('alwaysOnTop', '항상 위에 표시')}
               {flag('startInLibrary', '라이브러리에서 시작')}
               {!ctx.plain && isTrainer(game) && (
                 <SwitchRow
-                  title="오프라인 싱글플레이 확인"
-                  detail="끄면 연결과 저장된 확인이 해제됩니다."
+                  title="싱글플레이 확인"
                   value={!!state?.offline || o.rememberSolo.includes(game)}
                   disabled={disabled}
                   on={(offline) => {
@@ -105,7 +104,6 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
             <>
               <SwitchRow
                 title="전체 단축키 사용"
-                detail="게임 창이 활성화된 동안만 작동합니다."
                 disabled={disabled}
                 value={!!state?.settings.hotkeys}
                 on={(hotkeys) => void run('setPreferences', { hotkeys })}
@@ -176,12 +174,11 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
             <>
               <SwitchRow
                 title="게임 위 알림"
-                detail="전체 화면 모드에서는 알림이 가려질 수 있습니다."
                 value={!!state?.settings.toasts}
                 disabled={disabled}
                 on={(toasts) => void run('setPreferences', { toasts })}
               />
-              <SettingLine label="알림 위치" detail="포인터가 있는 화면 기준">
+              <SettingLine label="알림 위치">
                 <PositionPicker ctx={ctx} />
               </SettingLine>
               <SettingLine label="표시 시간">
@@ -205,7 +202,7 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
                   테스트 알림
                 </button>
               </SettingLine>
-              <SettingLine label="최근 알림" detail="앱을 종료하면 지워집니다.">
+              <SettingLine label="최근 알림">
                 <button className="fine-button" disabled={!ctx.events.length} onClick={ctx.clearEvents}>
                   지우기
                 </button>

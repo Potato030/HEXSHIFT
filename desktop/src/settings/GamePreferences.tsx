@@ -9,7 +9,6 @@ export function GameDisplay({ ctx }: { ctx: Context }) {
     <>
       <SwitchRow
         title="단축키 표시"
-        detail="숨겨도 지정한 키는 계속 작동합니다."
         value={!o.hiddenKeys.includes(game)}
         on={() => toggleList('hiddenKeys')}
       />
@@ -43,6 +42,12 @@ export function GameKeys({ ctx }: { ctx: Context }) {
 export function SourcePanel({ ctx }: { ctx: Context }) {
   const { state, game, working, pick, info } = ctx;
   const [drag, setDrag] = useState(false);
+  const currentPath =
+    ctx.source === 'local'
+      ? ctx.options.customFiles[game]
+      : !ctx.options.customFiles[game]
+        ? pathFor(state)
+        : undefined;
   const disabled = !state || working || !!state.connected || !!state.processRunning || !!ctx.progress;
   if (!isTrainer(game))
     return (
@@ -63,13 +68,7 @@ export function SourcePanel({ ctx }: { ctx: Context }) {
         </strong>
         {info?.installed && <Icon name="check" size={16} />}
       </div>
-      <p className="local-path">
-        {ctx.source === 'local'
-          ? ctx.options.customFiles[game]
-          : info?.installed && ctx.options.customFiles[game]
-            ? 'Steam 라이브러리에서 실행합니다.'
-            : pathFor(state) || '등록된 실행 파일이 없습니다.'}
-      </p>
+      {currentPath && <p className="local-path">{currentPath}</p>}
       <button
         className={'drop-path' + (drag ? ' hovering' : '')}
         disabled={disabled}
@@ -86,13 +85,9 @@ export function SourcePanel({ ctx }: { ctx: Context }) {
         onClick={() => pick()}
       >
         <Icon name="folder" />
-        실행 파일 선택
+        {drag ? executableName(game) : '실행 파일 선택'}
       </button>
-      <p>
-        {state?.processRunning
-          ? '경로를 변경하려면 먼저 게임을 종료하세요.'
-          : executableName(game) + ' 파일을 여기에 끌어 놓아도 됩니다.'}
-      </p>
+      {state?.processRunning && <p>게임을 종료한 뒤 변경하세요.</p>}
     </div>
   );
 }

@@ -35,18 +35,14 @@ export function ConfirmPlay({
   return (
     <>
       {playConfirm && snapshot && !snapshot.offline && (
-        <Modal title="싱글플레이 자동 연결" onClose={cancelPlay}>
-          <p className="modal-description">
-            이번 게임을 {definition(game).confirmSolo ? '비철인 ' : ''}오프라인 싱글플레이로 진행하시나요?
-            확인하면 게임에서 국가를 불러올 때 자동으로 연결합니다.
-          </p>
+        <Modal title="싱글플레이 확인" onClose={cancelPlay}>
           <label className="remember-solo">
             <input
               type="checkbox"
               checked={rememberSolo}
               onChange={(e) => setRememberSolo(e.target.checked)}
             />
-            이 게임은 다음에도 싱글플레이로만 사용합니다
+            이 게임에서 선택 기억
           </label>
           <div className="eu4-confirm-actions">
             <button onClick={cancelPlay}>게임만 실행</button>
@@ -60,16 +56,13 @@ export function ConfirmPlay({
                 }
               }}
             >
-              싱글플레이 확인
+              자동 연결
             </button>
           </div>
         </Modal>
       )}
       {confirmDirect && definition(game).confirmSolo && snapshot && (
         <Modal title={definition(game).initials + ' 싱글플레이 확인'} onClose={() => setConfirmDirect(false)}>
-          <p className="modal-description">
-            현재 비철인 오프라인 싱글플레이 게임을 불러오셨나요? 철인 모드나 멀티플레이에서는 연결하지 마세요.
-          </p>
           <div className="eu4-confirm-actions">
             <button onClick={() => setConfirmDirect(false)}>취소</button>
             <button
@@ -80,7 +73,7 @@ export function ConfirmPlay({
                 void run('connect', { offline: true });
               }}
             >
-              싱글플레이 확인 후 연결
+              연결
             </button>
           </div>
         </Modal>

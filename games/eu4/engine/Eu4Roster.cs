@@ -4,7 +4,7 @@ namespace HEXSHIFT.Engine {
  sealed partial class Eu4Data {
   internal int OfficerNation(long player){
    long game=Ptr(image+0x233fe78);
-   if(Read(game+0x24d0,1)[0]!=0)throw new InvalidOperationException("비철인 싱글플레이에서만 모집할 수 있습니다.");
+   if(Read(game+0x24d0,1)[0]!=0)throw new InvalidOperationException("현재 모드에서는 모집할 수 없습니다.");
    long manager=Ptr(game+0x1e00);
    if(Ptr(manager)!=image+0x1cb8460||Read(Ptr(manager+0x418)+0x48,1)[0]!=1)
     throw new InvalidOperationException("게임을 일시정지한 후 모집하세요.");

@@ -210,10 +210,10 @@ export function GameToolbar({
             {!supported ? (
               <p className="fly-note">
                 {!isTrainer(game)
-                  ? '아직 연결을 지원하지 않습니다.'
+                  ? '치트 미구현'
                   : state?.buildProfile?.resourceIds
-                    ? '지속 기능 재검증 중입니다. 이전에 저장한 값은 유지됩니다.'
-                    : '이 게임은 일회성 기능만 지원합니다.'}
+                    ? '재검증 대기 · 이전에 저장한 값 유지'
+                    : '일회성 기능만 지원'}
               </p>
             ) : remove ? (
               <div className="reset-confirm">
@@ -248,12 +248,10 @@ export function GameToolbar({
                     void run('setModeSave', { game, enabled });
                   }}
                 />
-                <p className="fly-note">지속 기능과 적용값만 저장하고 다음 연결에서 확인 후 복원합니다.</p>
                 {modes != null && (
                   <MenuAction
                     icon="reset"
                     title={'저장한 기능 ' + count + '개'}
-                    detail="저장 목록 확인 및 복원"
                     disabled={!count || working}
                     on={go(review)}
                   />

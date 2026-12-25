@@ -155,6 +155,8 @@ app.whenReady().then(async()=>{
   async function verify(code,reason) {if(!await evaluate(code)) throw Error(reason);}
   await verify("document.querySelector('.game-facts').innerText.includes('10.5시간') && document.querySelector('.connect-button').innerText==='플레이'","Game facts or play missing");
   async function checkCleanView(){
+    await verify("![document.body.innerText,...Array.from(document.querySelectorAll('[title]'),el=>el.title)].some(text=>/비철인|오프라인 싱글플레이|싱글플레이에서만|싱글플레이 전용/.test(text))","Repeated play-mode copy in the UI or a tooltip");
+    await verify("!document.querySelector('.pad-tip') && !/숨겨도 지정한 키|끌어 놓아도 됩니다|최근 20건을 표시/.test(document.body.innerText)","Unnecessary static tips");
     await verify("!document.querySelector('.modifier-session-notice,.build-support,.inline-banner:not(.error),[data-trigger=camera],.rec-stop')","Unwanted banner or recording action");
     await verify("!document.querySelector('.sidebar').innerText.match(/오프라인 싱글플레이 전용|내부 모드 폴더|선택 모드 설치/)","Global game tool or extra sidebar copy");
     await verify("!window.hexshift.video && !window.hexshift.writeVideo && !window.hexshift.finishVideo","Inactive video IPC was exposed");
@@ -178,6 +180,7 @@ app.whenReady().then(async()=>{
     }else if(tool==='leaders'){
       await saveScreen(id+'-tools');
       await click('[data-game-tool]');
+      await checkCleanView();
       await verify("!!document.querySelector('[role=dialog][aria-label=\"지휘관 생성 모드\"]')","Installation action must ask first");
       await click('.modal-heading button');
     }else await click('[data-trigger=options]');
@@ -210,6 +213,7 @@ app.whenReady().then(async()=>{
   await checkCleanView();
   await click('[data-trigger=gameHelp]');
   await click('.pop-gameHelp .menu-action');
+  await checkCleanView();
   await verify("document.querySelector('.modal-heading').innerText.includes('사용법')","Help popup failed");
   await click('.modal-heading button');
   // Virtual state only. Never forward a restore or capture a game window in this test.
@@ -369,6 +373,7 @@ app.whenReady().then(async()=>{
   await click('.theme-choices button:first-child');
   for(const n of [3,4,5,6,1]){
     await click('.settings-rail nav button:nth-child('+n+')');
+    await checkCleanView();
     await verify("document.querySelector('.settings-rail [aria-current]').innerText===document.querySelector('.settings-heading h1').innerText","Settings page not reachable");
   }
   await window.webContents.executeJavaScript(`document.querySelector('.update-info button').click()`);await pause(70);
@@ -377,8 +382,15 @@ app.whenReady().then(async()=>{
   await engine.request('selectGame',{game:'eu4'});await pause(150);
   await checkArtwork('eu4');
   await checkTools('eu4');
+  await click('[data-trigger=gameHelp]');
+  await click('.pop-gameHelp .menu-action');
+  await verify("!!document.querySelector('.modal .help-steps')","Missing game help");
+  await checkCleanView();
+  await click('.modal-heading button');
   await click('.mini-options');
   await verify("document.querySelector('.pref-game').innerText==='Europa Universalis IV'", "Settings must follow the selected game");
+  await checkCleanView();
+  await saveScreen('eu4-settings');
   await click('.settings-close button');
   await verify("!document.body.innerText.includes('장군과 제독은 일시정지')","Unexpected recruitment tip");
   if(tools.some(([,name])=>name==='leaders'))throw Error('Tool dialog installed without confirmation');
@@ -389,6 +401,9 @@ app.whenReady().then(async()=>{
   if(stores[0]?.join(':')!=='eu4:epic')throw Error('Wrong external store');
   await click('.play-control .connect-button');
   if(play.status()?.phase!=='confirm'||launched.at(-1)[0]!=='eu4')throw Error('EU4 must launch and wait for offline confirmation');
+  await checkCleanView();
+  await verify("document.querySelector('.modal-heading h2').textContent==='싱글플레이 확인' && !document.querySelector('.modal-description') && !document.querySelector('.remember-solo input').checked","Connection confirmation must be explicit and concise");
+  await saveScreen('eu4-confirm');
   await click('.remember-solo input');
   await click('.eu4-confirm-actions button:last-child');
   observed=await engine.request('snapshot');
@@ -402,7 +417,8 @@ app.whenReady().then(async()=>{
   if(play.status()?.phase!=='launcher'||await evaluate("!!document.querySelector('.remember-solo')"))throw Error('Remembered EU4 play required another click');
   await click('.mini-connect');
   await click('.titlebar-status [aria-label="일반 설정"]');
-  await click('[role=switch][aria-label="오프라인 싱글플레이 확인"]');
+  await checkCleanView();
+  await click('[role=switch][aria-label="싱글플레이 확인"]');
   await click('.settings-close button');
   if(preferences.get().rememberSolo.includes('eu4'))throw Error('Single-player consent not cleared');
   await click('[data-trigger=save]');

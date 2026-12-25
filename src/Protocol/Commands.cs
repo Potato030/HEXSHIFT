@@ -88,7 +88,7 @@ namespace HEXSHIFT.Engine
                         RequireIdle();
                         int expected = (int)Num(p, "processId");
                         if (fixture || !settings.Offline || Str(p, "game") != game || !SupportsTraining || expected <= 0 || selected == null || expected != selected.Id)
-                            throw new InvalidOperationException("선택한 싱글플레이 게임을 확인하세요.");
+                            throw new InvalidOperationException("선택한 게임을 확인하세요.");
                         try
                         {
                             await Connect(expected);

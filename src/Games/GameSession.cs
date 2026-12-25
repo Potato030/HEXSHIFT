@@ -169,7 +169,7 @@ namespace HEXSHIFT.Engine
             if (!SupportsTraining)
                 throw new InvalidOperationException("연결 기능은 준비 중입니다.");
             if (!settings.Offline)
-                throw new InvalidOperationException("오프라인 싱글플레이 여부를 확인하세요.");
+                throw new InvalidOperationException("연결 확인이 필요합니다.");
             if (selected == null)
                 throw new InvalidOperationException("연결할 게임을 먼저 실행하세요.");
             if (expectedProcess != 0 && selected.Id != expectedProcess)
