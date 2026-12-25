@@ -48,11 +48,6 @@ function createPlaySession({ state, checkProcess, prepareLaunch, request, progre
       return;
     }
     if (job.preparing) return;
-    if (job.auto && job.confirmed && !s.offline) {
-      finish(job);
-      return;
-    }
-    if (s.offline) job.confirmed = true;
     if (job.pid && (!s.processRunning || s.processId !== job.pid)) {
       finish(job, '게임이 종료되거나 변경되어 자동 연결을 중지했습니다.');
       return;
@@ -66,10 +61,6 @@ function createPlaySession({ state, checkProcess, prepareLaunch, request, progre
       job.until = now() + 10 * 60_000;
       job.next = now() + (job.wasRunning ? 0 : 2500);
     }
-    if (job.auto && !s.offline) {
-      phase(job, 'confirm');
-      return;
-    }
     if (!job.pid) {
       phase(job, 'launcher');
       return;
@@ -81,6 +72,16 @@ function createPlaySession({ state, checkProcess, prepareLaunch, request, progre
     job.attempt = true;
     phase(job, 'connecting');
     try {
+      // The single-player option is an app preference, not a process signal.
+      // Only an explicit Play on a verified trainer PID can request it.
+      if (!s.offline) {
+        if (job.tries) return finish(job);
+        const prepared = await request('setPreferences', { offline: true });
+        if (current !== job || job.canceling) return;
+        if (!prepared?.offline || prepared.game !== job.game || !prepared.processRunning ||
+            prepared.processId !== job.pid || prepared.connected || prepared.scanning || prepared.busy)
+          throw Error('게임 상태가 변경되었습니다. 다시 플레이를 눌러 주세요.');
+      }
       const result = await request('connectWhenReady', { game: job.game, processId: job.pid });
       if (current !== job || job.canceling) return;
       if (result?.connected) {
@@ -118,7 +119,6 @@ function createPlaySession({ state, checkProcess, prepareLaunch, request, progre
       game,
       source,
       auto,
-      confirmed: s.offline,
       wasRunning: false,
       preparing: true,
       until: now() + 10 * 60_000,

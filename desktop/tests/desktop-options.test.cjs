@@ -187,11 +187,12 @@ test('browse cached games without conflating apps, missing titles, or supported 
 });
 test('favorite keys and display preferences persist locally across application restarts',t=>{
   const dir=temporary(t);
-  createPreferences(dir).patch({favorites:['eu4','eu4','steam_123','ms_jigsaw','../other'],rememberSolo:['eu4'],
+  fs.writeFileSync(path.join(dir,'desktop-options.json'), JSON.stringify({rememberSolo:['eu4'],favorites:['eu4','eu4','steam_123','ms_jigsaw','../other']}));
+  createPreferences(dir).patch({
     libraryLayout:'grid',librarySort:'title',customFiles:{eu4:'D:\\games\\eu4.exe',eu5:'D:\\games\\other.exe'}});
   const opts=createPreferences(dir).get();
   assert.deepEqual(opts.favorites,['eu4','steam_123','ms_jigsaw']);
-  assert.deepEqual(opts.rememberSolo,['eu4']);
+  assert.ok(!Object.hasOwn(opts,'rememberSolo'));
   assert.equal(opts.libraryLayout,'grid');
   assert.equal(opts.librarySort,'title');
   assert.deepEqual(opts.customFiles,{eu4:'D:\\games\\eu4.exe'});

@@ -72,7 +72,6 @@ export type DesktopOptions = {
   favorites: string[];
   localGames: GameId[];
   customFiles: Partial<Record<GameId, string>>;
-  rememberSolo: GameId[];
   libraryLayout: 'list' | 'grid';
   librarySort: 'recent' | 'title';
 };
@@ -81,7 +80,7 @@ export type LibraryPlayStatus = 'idle' | 'opening' | 'running';
 export type Store = 'steam' | 'epic' | 'gog';
 export type PlayProgress = {
   game: GameId;
-  phase: 'checking' | 'opening' | 'launcher' | 'confirm' | 'loading' | 'connecting' | 'canceling';
+  phase: 'checking' | 'opening' | 'launcher' | 'loading' | 'connecting' | 'canceling';
   auto: boolean;
   source: GameSource;
 };

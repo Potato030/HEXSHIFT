@@ -11,7 +11,6 @@ const lists = [
   'mutedToasts',
   'favorites',
   'localGames',
-  'rememberSolo',
 ];
 const enums = {
   theme: ['mint', 'violet', 'blue', 'amber'],

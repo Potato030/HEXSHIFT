@@ -24,7 +24,6 @@ export function playLabel(state: Snapshot | null, progress: PlayProgress | null)
       checking: '로딩 중',
       opening: '실행 중',
       launcher: '실행 중',
-      confirm: '확인 대기',
       loading: '로딩 중',
       connecting: '로딩 중',
       canceling: '취소 중',
@@ -42,8 +41,6 @@ export function playHint(progress: PlayProgress) {
       return source + '에서 실행 중';
     case 'launcher':
       return '게임 실행 대기 중';
-    case 'confirm':
-      return '연결 확인 대기 중';
     case 'loading':
       return '로딩 후 자동 연결';
     case 'connecting':
