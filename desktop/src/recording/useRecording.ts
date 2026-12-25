@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Notice } from '../../shared/types';
 
 export function useRecording(notify: (value: Notice) => void, report: (error: unknown) => void) {
+  const video = window.hexshift?.video;
   const [phase, setPhase] = useState<'idle' | 'choosing' | 'recording' | 'saving'>('idle');
   const [started, setStarted] = useState(0);
   const current = useRef<MediaRecorder | null>(null);
@@ -13,6 +14,7 @@ export function useRecording(notify: (value: Notice) => void, report: (error: un
     }
   }, []);
   useEffect(() => {
+    if (!video) return;
     const off = window.hexshift?.subscribe((event) => {
       if (event.event === 'stopRecording') stop();
     });
@@ -20,9 +22,9 @@ export function useRecording(notify: (value: Notice) => void, report: (error: un
       off?.();
       stop();
     };
-  }, [stop]);
+  }, [stop, video]);
   async function start() {
-    if (phase !== 'idle' || current.current) return;
+    if (!video || phase !== 'idle' || current.current) return;
     setPhase('choosing');
     let stream: MediaStream | undefined;
     try {
@@ -52,7 +54,7 @@ export function useRecording(notify: (value: Notice) => void, report: (error: un
             const data = event.data;
             for (let i = 0; i < data.size; i += 1024 * 1024) {
               const part = data.slice(i, i + 1024 * 1024);
-              await window.hexshift.writeVideo(new Uint8Array(await part.arrayBuffer()));
+              await video.write(new Uint8Array(await part.arrayBuffer()));
             }
           })
           .catch(fail);
@@ -63,7 +65,7 @@ export function useRecording(notify: (value: Notice) => void, report: (error: un
         stream?.getTracks().forEach((t) => t.stop());
         try {
           await writes;
-          const file = await window.hexshift.finishVideo();
+          const file = await video.finish();
           if (!failed && file) notify({ heading: '게임 녹화를 저장했습니다', message: file, error: false });
           else if (!failed) report(new Error('녹화된 영상이 없습니다.'));
         } catch (e) {
@@ -80,11 +82,11 @@ export function useRecording(notify: (value: Notice) => void, report: (error: un
     } catch (error) {
       stream?.getTracks().forEach((t) => t.stop());
       current.current = null;
-      await window.hexshift.finishVideo().catch(report);
+      await video.finish().catch(report);
       setPhase('idle');
       if (!(error instanceof DOMException && error.name === 'NotAllowedError')) report(error);
     }
   }
-  return { phase, started, start, stop };
+  return video ? { phase, started, start, stop } : null;
 }
-export type Recording = ReturnType<typeof useRecording>;
+export type Recording = NonNullable<ReturnType<typeof useRecording>>;

@@ -16,7 +16,6 @@ type GameDefinition = {
   confirmSolo?: boolean;
   diagnostics?: boolean;
   repeat?: boolean;
-  notice?: string;
   profile?: string;
   pendingHint?: string;
   preferSteamArt?: boolean;

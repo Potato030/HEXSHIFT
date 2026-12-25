@@ -1,5 +1,6 @@
 'use strict';
 const path = require('node:path');
+const { recordingEnabled } = require('./desktop-features.cjs');
 const fs = require('node:fs');
 function createWindow({
   BrowserWindow,
@@ -33,6 +34,7 @@ function createWindow({
     titleBarOverlay: { color: '#11171b', symbolColor: '#cbd3d9', height: 40 },
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
+      additionalArguments: [recordingEnabled ? '--hexshift-recording=on' : '--hexshift-recording=off'],
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,

@@ -182,6 +182,7 @@ export function useWorkspace() {
           else change({ [name]: setMembership(options[name], game) });
         },
 
+        gameTool: tools.gameTool,
         help: () => setHelpOpen(true),
         info: info || null,
         events,

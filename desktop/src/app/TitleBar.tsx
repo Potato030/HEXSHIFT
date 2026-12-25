@@ -63,7 +63,7 @@ export function TitleBar({
         />
         <kbd>Ctrl F</kbd>
       </label>
-      {(video.phase === 'recording' || video.phase === 'saving') && <RecordStatus video={video} />}
+      {video && (video.phase === 'recording' || video.phase === 'saving') && <RecordStatus video={video} />}
       <div className="titlebar-status">
         <span className={snapshot?.connected ? 'status-dot connected' : 'status-dot'} />
         {snapshot?.connected ? '연결됨' : '개인 라이브러리'}

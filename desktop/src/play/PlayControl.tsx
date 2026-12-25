@@ -17,7 +17,11 @@ export function PlayControl({ ctx }: { ctx: Context }) {
   const locked = working || !!progress || running || !state;
   const plainOnly = ctx.incompatible || !isTrainer(game);
   const label =
-    running && plainOnly && !progress && !state?.connected ? '실행 중' : playLabel(state, progress);
+    running && plainOnly && !progress && !state?.connected
+      ? '실행 중'
+      : ctx.incompatible && !progress && !state?.connected && canLaunch
+        ? '게임만 실행'
+        : playLabel(state, progress);
   const text = progress
     ? '대기 또는 연결 취소'
     : state?.connected

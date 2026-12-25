@@ -7,7 +7,15 @@ import { QuickSettings } from '../settings/QuickSettings';
 import type { Context, Menu } from '../controlModel';
 import { savedEffects } from '../modes/saved';
 import type { Recording } from '../recording/useRecording';
-export function GameToolbar({ ctx, review, video }: { ctx: Context; review: () => void; video: Recording }) {
+export function GameToolbar({
+  ctx,
+  review,
+  video,
+}: {
+  ctx: Context;
+  review: () => void;
+  video: Recording | null;
+}) {
   const { game, state, working, run } = ctx;
   const [menu, set] = useState<Menu | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -61,6 +69,7 @@ export function GameToolbar({ ctx, review, video }: { ctx: Context; review: () =
   };
   const menuCtx = {
     ...ctx,
+    gameTool: ctx.gameTool && { ...ctx.gameTool, onClick: go(ctx.gameTool.onClick) },
     open: (section: Parameters<Context['open']>[0]) => {
       close();
       ctx.open(section);
@@ -128,53 +137,55 @@ export function GameToolbar({ ctx, review, video }: { ctx: Context; review: () =
         </button>
         {pop('options', '게임 설정', <QuickSettings ctx={menuCtx} />)}
       </div>
-      <div className="action-anchor">
-        <button
-          className={'action-circle' + (video.phase === 'recording' ? ' recording' : '')}
-          {...trigger('camera', '게임 녹화')}
-        >
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <rect x="1" y="4" width="16" height="16" rx="3" />
-            <path d="M16 9 21 6q2-1 2 1v10q0 2-2 1l-5-3z" />
-          </svg>
-        </button>
-        {pop(
-          'camera',
-          '게임 화면 녹화',
-          <>
-            <div className="fly-heading">게임 화면 녹화</div>
-            {video.phase === 'idle' ? (
-              <>
-                <p className="fly-note">
-                  {state?.processRunning
-                    ? '게임 창과 저장 위치를 선택하세요.'
-                    : '녹화하려면 먼저 게임을 실행하세요.'}{' '}
-                  선택한 창만 무음 WebM 영상으로 저장합니다.
-                </p>
+      {video && (
+        <div className="action-anchor">
+          <button
+            className={'action-circle' + (video.phase === 'recording' ? ' recording' : '')}
+            {...trigger('camera', '게임 녹화')}
+          >
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="1" y="4" width="16" height="16" rx="3" />
+              <path d="M16 9 21 6q2-1 2 1v10q0 2-2 1l-5-3z" />
+            </svg>
+          </button>
+          {pop(
+            'camera',
+            '게임 화면 녹화',
+            <>
+              <div className="fly-heading">게임 화면 녹화</div>
+              {video.phase === 'idle' ? (
+                <>
+                  <p className="fly-note">
+                    {state?.processRunning
+                      ? '게임 창과 저장 위치를 선택하세요.'
+                      : '녹화하려면 먼저 게임을 실행하세요.'}{' '}
+                    선택한 창만 무음 WebM 영상으로 저장합니다.
+                  </p>
+                  <MenuAction
+                    icon="screen"
+                    title="녹화할 창 선택"
+                    disabled={!state?.processRunning}
+                    on={go(() => void video.start())}
+                  />
+                </>
+              ) : (
                 <MenuAction
-                  icon="screen"
-                  title="녹화할 창 선택"
-                  disabled={!state?.processRunning}
-                  on={go(() => void video.start())}
+                  icon="download"
+                  title={
+                    video.phase === 'recording'
+                      ? '녹화 중지 및 저장'
+                      : video.phase === 'saving'
+                        ? '저장 중…'
+                        : '창 선택 중…'
+                  }
+                  disabled={video.phase !== 'recording'}
+                  on={go(video.stop)}
                 />
-              </>
-            ) : (
-              <MenuAction
-                icon="download"
-                title={
-                  video.phase === 'recording'
-                    ? '녹화 중지 및 저장'
-                    : video.phase === 'saving'
-                      ? '저장 중…'
-                      : '창 선택 중…'
-                }
-                disabled={video.phase !== 'recording'}
-                on={go(video.stop)}
-              />
-            )}
-          </>
-        )}
-      </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
       <div className="action-anchor">
         <button
           className="save-pill"
@@ -201,8 +212,8 @@ export function GameToolbar({ ctx, review, video }: { ctx: Context; review: () =
                 {!isTrainer(game)
                   ? '아직 연결을 지원하지 않습니다.'
                   : state?.buildProfile?.resourceIds
-                    ? '이 빌드는 지속 기능을 재검증하고 있습니다. 이전에 저장한 값은 유지하며 자동으로 적용하지 않습니다.'
-                    : '현재 게임은 일회성 기능만 지원합니다. 입력값, 단축키와 고정 목록은 자동으로 유지됩니다.'}
+                    ? '지속 기능 재검증 중입니다. 이전에 저장한 값은 유지됩니다.'
+                    : '이 게임은 일회성 기능만 지원합니다.'}
               </p>
             ) : remove ? (
               <div className="reset-confirm">
@@ -237,10 +248,7 @@ export function GameToolbar({ ctx, review, video }: { ctx: Context; review: () =
                     void run('setModeSave', { game, enabled });
                   }}
                 />
-                <p className="fly-note">
-                  켠 기능과 적용값을 이 PC에 저장합니다. 다음 연결에서 확인 후 복원하며 일회성 작업은 반복하지
-                  않습니다.
-                </p>
+                <p className="fly-note">지속 기능과 적용값만 저장하고 다음 연결에서 확인 후 복원합니다.</p>
                 {modes != null && (
                   <MenuAction
                     icon="reset"

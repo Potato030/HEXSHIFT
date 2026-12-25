@@ -5,6 +5,7 @@ import { isTrainer, titleFor } from '../catalog';
 import { MenuAction, SwitchRow } from '../ui/Preferences';
 import { GameDisplay, GameKeys, SourcePanel } from './GamePreferences';
 import { PositionPicker } from '../notifications/Preferences';
+import { GameVersion } from './GameVersion';
 import { UpdateBlock } from '../updates/UpdateBlock';
 function ResetItems({ ctx }: { ctx: Context }) {
   const { state, game, working, run } = ctx;
@@ -93,6 +94,7 @@ export function QuickSettings({ ctx }: { ctx: Context }) {
           type="button"
           className="menu-action"
           role="menuitem"
+          data-group={id}
           aria-expanded={sub === id}
           onMouseEnter={() => {
             cancel();
@@ -116,6 +118,26 @@ export function QuickSettings({ ctx }: { ctx: Context }) {
           <Icon name="arrow" size={14} />
         </button>
       ))}
+      {ctx.gameTool && (
+        <button
+          type="button"
+          role="menuitem"
+          className="menu-action"
+          data-game-tool
+          onMouseEnter={() => {
+            cancel();
+            setSub(null);
+          }}
+          onFocus={() => {
+            cancel();
+            setSub(null);
+          }}
+          onClick={ctx.gameTool.onClick}
+        >
+          <Icon name="folder" size={17} />
+          <span>{ctx.gameTool.label}</span>
+        </button>
+      )}
       <div className="fly-divider" />
       <MenuAction icon="settings" title="전체 설정" on={() => ctx.open('general')} />
       {sub && (
@@ -133,9 +155,7 @@ export function QuickSettings({ ctx }: { ctx: Context }) {
             <>
               <SwitchRow
                 title="이 게임의 알림"
-                detail={
-                  state?.settings.toasts ? '게임 위에 결과를 표시합니다.' : '전체 알림이 꺼져 있습니다.'
-                }
+                detail={state?.settings.toasts ? undefined : '전체 알림이 꺼져 있습니다.'}
                 value={!o.mutedToasts.includes(game)}
                 on={() => toggleList('mutedToasts')}
               />
@@ -144,7 +164,12 @@ export function QuickSettings({ ctx }: { ctx: Context }) {
               <MenuAction title="알림 설정" icon="bell" on={() => ctx.open('alerts')} />
             </>
           )}
-          {sub === 'version' && <UpdateBlock ctx={ctx} />}
+          {sub === 'version' && (
+            <>
+              <GameVersion ctx={ctx} />
+              <UpdateBlock ctx={ctx} />
+            </>
+          )}
         </div>
       )}
     </div>

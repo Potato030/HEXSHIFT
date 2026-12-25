@@ -20,7 +20,6 @@ export function GameDisplay({ ctx }: { ctx: Context }) {
       />
       <SwitchRow
         title="사이드바에서 숨기기"
-        detail="라이브러리에서는 계속 선택할 수 있습니다."
         value={o.hiddenGames.includes(game)}
         on={() => toggleList('hiddenGames')}
       />
@@ -33,7 +32,7 @@ export function GameKeys({ ctx }: { ctx: Context }) {
   return (
     <SwitchRow
       title="이 게임의 단축키"
-      detail={state?.settings.hotkeys ? '선택한 게임에만 적용합니다.' : '전체 단축키가 꺼져 있습니다.'}
+      detail={state?.settings.hotkeys ? undefined : '전체 단축키가 꺼져 있습니다.'}
       disabled={!state || working || !isTrainer(game)}
       value={!!state?.settings.gameHotkeys && isTrainer(game)}
       on={(enabled) => void run('setGameHotkeys', { game, enabled })}
@@ -52,7 +51,7 @@ export function SourcePanel({ ctx }: { ctx: Context }) {
           <Icon name="screen" />
           <strong>{info?.installed ? 'Steam · 설치됨' : 'Steam · 미설치'}</strong>
         </div>
-        <p>치트 미구현 · Steam에서 게임만 실행할 수 있습니다.</p>
+        <p>치트 미구현</p>
       </div>
     );
   return (

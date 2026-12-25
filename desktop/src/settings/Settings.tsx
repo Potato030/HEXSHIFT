@@ -60,30 +60,11 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
             </button>
           ))}
         </nav>
-        <div className="settings-foot">
-          <button
-            className="fine-button"
-            disabled={
-              !ctx.update ||
-              ['checking', 'downloading', 'ready', 'disabled', 'available'].includes(ctx.update.status)
-            }
-            onClick={() => {
-              ctx.open('general');
-              ctx.check();
-            }}
-          >
-            업데이트 확인
-          </button>
-          <span>v{ctx.update?.current}</span>
-        </div>
       </aside>
       <div className="pref-scroll" ref={content}>
         <div className="pref-content">
           <div className="settings-heading">
             <div>
-              <small>
-                설정 <Icon name="arrow" size={12} />
-              </small>
               <h1>{sections.find(([key]) => key === section)?.[1]}</h1>
             </div>
           </div>
@@ -92,20 +73,16 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
               {flag(
                 'minimizeOnClose',
                 '닫을 때 작업 표시줄로 최소화',
-                '창의 ×를 누르면 최소화합니다. 업데이트 설치 대기 중에는 종료합니다.'
+                '업데이트 설치 대기 중에는 종료합니다.'
               )}
-              {flag('alwaysOnTop', '항상 위에 표시', '다른 창 위에 HEXSHIFT를 유지합니다.')}
-              {flag(
-                'startInLibrary',
-                '라이브러리에서 시작',
-                '다음에 앱을 열면 게임 목록을 먼저 보여 줍니다.'
-              )}
-              {!ctx.plain && (
+              {flag('alwaysOnTop', '항상 위에 표시')}
+              {flag('startInLibrary', '라이브러리에서 시작')}
+              {!ctx.plain && isTrainer(game) && (
                 <SwitchRow
                   title="오프라인 싱글플레이 확인"
-                  detail="해제하면 현재 게임 연결과 저장한 싱글플레이 확인을 취소합니다."
-                  value={isTrainer(game) && (!!state?.offline || o.rememberSolo.includes(game))}
-                  disabled={disabled || !isTrainer(game)}
+                  detail="끄면 연결과 저장된 확인이 해제됩니다."
+                  value={!!state?.offline || o.rememberSolo.includes(game)}
+                  disabled={disabled}
                   on={(offline) => {
                     if (!offline) change({ rememberSolo: o.rememberSolo.filter((id) => id !== game) });
                     void run('setPreferences', { offline });
@@ -113,7 +90,7 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
                 />
               )}
               <UpdateBlock ctx={ctx} />
-              <SettingLine label="HEXSHIFT 종료" detail="연결을 정리하고 앱을 완전히 종료합니다.">
+              <SettingLine label="HEXSHIFT 종료">
                 <button
                   className="fine-button"
                   disabled={working}
@@ -128,14 +105,13 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
             <>
               <SwitchRow
                 title="전체 단축키 사용"
-                detail="연결한 게임이 활성화된 동안에만 작동합니다. 게임별 설정보다 우선합니다."
+                detail="게임 창이 활성화된 동안만 작동합니다."
                 disabled={disabled}
                 value={!!state?.settings.hotkeys}
                 on={(hotkeys) => void run('setPreferences', { hotkeys })}
               />
               <SwitchRow
                 title="효과음"
-                detail="기능 적용 결과를 소리로 알려줍니다."
                 value={!!state?.settings.sound}
                 disabled={disabled}
                 on={(sound) => void run('setPreferences', { sound })}
@@ -143,7 +119,7 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
               <SettingLine label="효과음 볼륨">
                 <Volume ctx={ctx} />
               </SettingLine>
-              <SettingLine label="테마" detail="강조 색상을 선택하세요.">
+              <SettingLine label="테마">
                 <div className="theme-choices">
                   {(['mint', 'violet', 'blue', 'amber'] as DesktopOptions['theme'][]).map((theme, i) => (
                     <button
@@ -171,7 +147,6 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
                 />
                 <SwitchRow
                   title="사이드바에서 숨기기"
-                  detail="라이브러리에서는 계속 선택할 수 있습니다."
                   value={o.hiddenGames.includes(ctx.plain.id)}
                   on={() => ctx.toggleList('hiddenGames')}
                 />
@@ -192,9 +167,9 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
           {section === 'sessions' && <Sessions ctx={ctx} />}
           {section === 'access' && (
             <>
-              {flag('contrast', '대비 높이기', '배경을 어둡게 하고 글자와 구분선을 선명하게 표시합니다.')}
-              {flag('largeText', '큰 글자', '기능 이름과 메뉴, 설명 글자를 크게 표시합니다.')}
-              {flag('reduceMotion', '움직임 줄이기', '메뉴가 열리고 닫힐 때 화면 전환 효과를 줄입니다.')}
+              {flag('contrast', '대비 높이기')}
+              {flag('largeText', '큰 글자')}
+              {flag('reduceMotion', '움직임 줄이기')}
             </>
           )}
           {section === 'alerts' && (
@@ -206,7 +181,7 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
                 disabled={disabled}
                 on={(toasts) => void run('setPreferences', { toasts })}
               />
-              <SettingLine label="알림 위치" detail="마우스 포인터가 있는 화면의 오른쪽에 표시합니다.">
+              <SettingLine label="알림 위치" detail="포인터가 있는 화면 기준">
                 <PositionPicker ctx={ctx} />
               </SettingLine>
               <SettingLine label="표시 시간">
@@ -222,7 +197,7 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
                   ))}
                 </select>
               </SettingLine>
-              <SettingLine label="미리보기" detail="소리 없이 테스트 알림을 표시합니다.">
+              <SettingLine label="미리보기">
                 <button
                   className="fine-button"
                   onClick={() => void window.hexshift.previewNotice().catch(ctx.report)}
@@ -230,7 +205,7 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
                   테스트 알림
                 </button>
               </SettingLine>
-              <SettingLine label="최근 알림" detail="이번 실행에서 받은 알림만 표시합니다.">
+              <SettingLine label="최근 알림" detail="앱을 종료하면 지워집니다.">
                 <button className="fine-button" disabled={!ctx.events.length} onClick={ctx.clearEvents}>
                   지우기
                 </button>
