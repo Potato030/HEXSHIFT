@@ -83,12 +83,16 @@ app.on('browser-window-created', (_, win) => {
       assert.equal(data.games.eu5.compatible, true);
       assert.equal(data.games.eu5.profile.steamBuild, '27086590');
       assert.equal(data.games.eu5.profile.resourceIds.length, 13);
-      await until("!!document.querySelector('.view-supported')");
-      assert.equal(await run("document.querySelectorAll('[data-feature] .pending-tag').length"), 14);
-      await run("document.querySelector('.view-supported').click()");
-      await until("document.querySelectorAll('[data-feature]').length===13");
-      await run("document.querySelector('.back-button').click()");
-      await until("document.querySelectorAll('[data-feature]').length===27");
+      await until("document.querySelectorAll('[data-feature] .pending-tag').length===14");
+      assert.equal(await run("document.querySelectorAll('.view-tabs,.view-supported').length"), 0);
+      assert.equal(await run("document.querySelectorAll('[data-feature]').length"), 27);
+      assert.equal(await run("document.querySelectorAll('[data-feature]:not(:has(.pending-tag))').length"), 13);
+      await run("document.querySelector('[data-feature=A1] .pin-button').click()");
+      await until("!!document.querySelector('.feature-group:first-child[data-section=pinned] [data-feature=A1]')");
+      assert.equal(await run("document.querySelectorAll('[data-feature=A1]').length"), 1);
+      await run("document.querySelector('[data-feature=A1] .pin-button').click()");
+      await until("!document.querySelector('[data-section=pinned]')");
+      assert.equal(await run("document.querySelectorAll('[data-feature]').length"), 27);
       assert.equal(require('electron').shell.openExternal, intercept);
       assert.equal(isolated, true);
       await run("document.querySelector('.play-control .connect-button').click()");
@@ -106,7 +110,8 @@ app.on('browser-window-created', (_, win) => {
         steamBuild: data.games.eu5.profile.steamBuild,
         eligible: 13,
         held: 14,
-        backToAll: true,
+        singleList: true,
+        pinAndUnpin: true,
         interceptedSteamUri: opens[0],
         autoConnectStatus: status.auto,
         cancelled: true,

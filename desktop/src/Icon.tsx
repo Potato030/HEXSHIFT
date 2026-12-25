@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-export type IconName = 'search' | 'back' | 'sliders' | 'pin' | 'grid' | 'settings' | 'folder' | 'play' | 'chevron' | 'bolt' | 'info' | 'check' | 'close' | 'keyboard' | 'flask' | 'link' | 'sound' | 'help' | 'bell' | 'clock' | 'user' | 'eye' | 'screen' | 'update' | 'exit' | 'arrow' | 'book' | 'reset' | 'access' | 'download' | 'star' | 'more' | 'gamepad' | 'external' | 'stop' | 'plus';
+export type IconName = 'search' | 'back' | 'sliders' | 'pin' | 'grid' | 'settings' | 'folder' | 'play' | 'chevron' | 'bolt' | 'info' | 'check' | 'close' | 'keyboard' | 'link' | 'sound' | 'help' | 'bell' | 'clock' | 'user' | 'eye' | 'screen' | 'update' | 'exit' | 'arrow' | 'book' | 'reset' | 'access' | 'download' | 'star' | 'more' | 'gamepad' | 'external' | 'stop' | 'plus';
 // A solid hub and eight separated teeth stay legible at toolbar sizes.
 const settingsGear = (
   <g data-icon="settings" fill="currentColor" stroke="none">
@@ -46,7 +46,6 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
     check: <path d="m5 12 4 4L19 6" />,
     close: <path d="m6 6 12 12M6 18 18 6" />,
     keyboard: <><rect x="2" y="5" width="20" height="14" rx="3" /><path d="M5 9h1m3 0h1m3 0h1m3 0h2M5 12h1m3 0h1m3 0h1m3 0h2M7 16h10" /></>,
-    flask: <><path d="M8 3h8m-6 0v7l-6 10h16l-6-10V3M7 15h10" /></>,
     link: <><path d="m9 15 6-6m-7 4-2 2a4 4 0 0 0 6 6l3-3m1-7 2-2a4 4 0 0 0-6-6L9 6" /></>,
     sound: <><path d="M3 9h4l5-5v16l-5-5H3zM16 8q5 4 0 8M19 5q8 7 0 14" /></>,
   };

@@ -24,9 +24,8 @@ export function GameHelp({ helpOpen, game, setHelpOpen, displayState }: Props) {
           <ol className="help-steps">
             <li>플레이를 누르고 저장한 게임을 불러오세요.</li>
             <li>값을 입력하고 ✓를 누르세요.</li>
-            {displayState?.buildProfile?.resourceIds?.length ? (
-              <li>사용 가능한 항목은 지원 기능 탭에서 확인하세요.</li>
-            ) : (
+            <li>핀을 누르면 해당 기능이 목록 맨 위에 고정됩니다.</li>
+            {!displayState?.buildProfile?.resourceIds?.length && (
               <li>지속 효과는 켜짐과 꺼짐으로 전환하세요.</li>
             )}
             <li>단축키 버튼을 누르고 원하는 키 조합을 입력하세요.</li>

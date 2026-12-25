@@ -9,11 +9,13 @@ export function FeatureRow({
   working,
   run,
   onHotkey,
+  onPin,
 }: {
   feature: Feature;
   working: boolean;
   run: Run;
   onHotkey: () => void;
+  onPin: (keyboard: boolean) => void;
 }) {
   const [draft, setDraft] = useState(formatValue(f.value, f.step));
   const [editing, setEditing] = useState(false);
@@ -201,7 +203,7 @@ export function FeatureRow({
         aria-label={`${f.label} ${f.pinned ? '고정 해제' : '고정'}`}
         aria-pressed={f.pinned}
         disabled={working}
-        onClick={() => void run('setPinned', { id: f.id, pinned: !f.pinned })}
+        onClick={(event) => onPin(event.detail === 0)}
       >
         <Icon name="pin" size={15} />
       </button>

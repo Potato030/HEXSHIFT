@@ -381,13 +381,6 @@ export function PlainGame({
           </div>
         </dl>
       </header>
-      <div className="list-toolbar">
-        <div className="view-tabs">
-          <button className="active">
-            전체 기능 <span>0</span>
-          </button>
-        </div>
-      </div>
       <div className="unimplemented" data-testid="unimplemented">
         <div className="plain-mark">
           <Icon name="bolt" size={28} />

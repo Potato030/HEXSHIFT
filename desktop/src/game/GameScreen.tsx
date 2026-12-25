@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { Workspace } from '../app/useWorkspace';
 import { isTrainer } from '../catalog';
-import { visibleFeatures } from '../model';
+import type { Feature } from '../model';
+import { featureGroups } from './featureGroups';
 import { playHint } from '../play/labels';
 import { PlayControl } from '../play/PlayControl';
 import { GameToolbar } from './GameToolbar';
@@ -21,7 +22,6 @@ type Props = Pick<
   | 'progress'
   | 'setPlayConfirm'
   | 'cancelPlay'
-  | 'view'
   | 'navigate'
   | 'working'
   | 'run'
@@ -45,7 +45,6 @@ export function GameScreen({
   progress,
   setPlayConfirm,
   cancelPlay,
-  view,
   navigate,
   working,
   run,
@@ -57,21 +56,36 @@ export function GameScreen({
   setCollapsed,
   setKeyFeature,
 }: Props) {
-  const profile = displayState?.buildProfile;
-  const availableCount = profile?.resourceIds?.length;
-  const gameCount = snapshot?.features.filter((f) => f.game === game).length || 0;
-  const features = useMemo(
-    () => visibleFeatures(displayState?.features || [], game, view, search),
-    [displayState, game, view, search]
-  );
   const groups = useMemo(
-    () =>
-      Array.from(new Set(features.map((f) => f.group))).map((group) => ({
-        group,
-        features: features.filter((f) => f.group === group),
-      })),
-    [features]
+    () => featureGroups(displayState?.features ?? [], game, search),
+    [displayState?.features, game, search]
   );
+  const hasRows = displayState?.features.some((feature) => feature.game === game);
+  const focusPin = useRef<string | null>(null);
+
+  // Moving a row to another section remounts its button. Keep keyboard focus on it.
+  useLayoutEffect(() => {
+    if (!focusPin.current) return;
+    scrollRef.current
+      ?.querySelector<HTMLButtonElement>('[data-feature="' + CSS.escape(focusPin.current) + '"] .pin-button')
+      ?.focus();
+    focusPin.current = null;
+  }, [groups, scrollRef]);
+
+  function togglePin(feature: Feature, keyboard: boolean) {
+    const target = game + ':' + (feature.pinned ? 'group:' + feature.group : 'pinned');
+    if (collapsed.has(target)) {
+      setCollapsed((previous) => {
+        const next = new Set(previous);
+        next.delete(target);
+        return next;
+      });
+    }
+    if (keyboard) focusPin.current = feature.id;
+    void run('setPinned', { id: feature.id, pinned: !feature.pinned }).then((result) => {
+      if (!result) focusPin.current = null;
+    });
+  }
   return (
     <>
       <header className="game-header">
@@ -97,38 +111,6 @@ export function GameScreen({
           </button>
         </div>
       )}
-      <div className="list-toolbar">
-        <div className="view-tabs">
-          <button className={view === 'custom' ? 'active' : ''} onClick={() => navigate('custom')}>
-            전체 기능 <span>{gameCount}</span>
-          </button>
-          {!!availableCount && (
-            <button
-              className={'view-supported' + (view === 'supported' ? ' active' : '')}
-              onClick={() => navigate('supported')}
-            >
-              지원 기능 <span>{availableCount}</span>
-            </button>
-          )}
-          <button className={view === 'pinned' ? 'active' : ''} onClick={() => navigate('pinned')}>
-            고정한 기능
-          </button>
-          {view === 'experimental' && <button className="active">테스트 기능</button>}
-        </div>
-        <label
-          className="subtle-check"
-          title={snapshot?.settings.hotkeys ? '이 게임의 단축키 사용' : '설정에서 전체 단축키를 켜세요.'}
-        >
-          <input
-            type="checkbox"
-            checked={isTrainer(game) && !!snapshot?.settings.hotkeys && !!snapshot.settings.gameHotkeys}
-            disabled={!snapshot?.settings.hotkeys || working || !isTrainer(game)}
-            onChange={(event) => void run('setGameHotkeys', { game, enabled: event.target.checked })}
-          />
-          <Icon name="keyboard" size={15} />
-          <span>단축키</span>
-        </label>
-      </div>
       {startupError && (
         <div className="inline-banner error">
           <Icon name="info" size={16} />
@@ -142,7 +124,7 @@ export function GameScreen({
             <span className="spinner" />
             <h2>준비 중</h2>
           </div>
-        ) : !isTrainer(game) && gameCount === 0 ? (
+        ) : !isTrainer(game) && !hasRows ? (
           <div className="unimplemented" data-testid="unimplemented">
             <div className="plain-mark">
               <Icon name="bolt" size={28} />
@@ -150,26 +132,50 @@ export function GameScreen({
             <h2>치트 미구현</h2>
           </div>
         ) : groups.length ? (
-          groups.map(({ group, features: entries }) => {
-            const token = `${game}:${group}`,
-              closed = !search && collapsed.has(token);
+          groups.map(({ key, label, entries }, index) => {
+            const token = game + ':' + key;
+            const closed = !search.trim() && collapsed.has(token);
             return (
-              <section key={token} className="feature-group">
-                <button
-                  className={`group-heading ${closed ? 'collapsed' : ''}`}
-                  aria-expanded={!closed}
-                  onClick={() =>
-                    setCollapsed((previous) => {
-                      const next = new Set(previous);
-                      next.has(token) ? next.delete(token) : next.add(token);
-                      return next;
-                    })
-                  }
-                >
-                  <Icon name="chevron" size={13} />
-                  <span>{group}</span>
-                  <small>{entries.length}</small>
-                </button>
+              <section key={token} className="feature-group" data-section={key}>
+                <div className="feature-heading-row">
+                  <button
+                    className={`group-heading ${closed ? 'collapsed' : ''}`}
+                    aria-expanded={!closed}
+                    onClick={() =>
+                      setCollapsed((previous) => {
+                        const next = new Set(previous);
+                        next.has(token) ? next.delete(token) : next.add(token);
+                        return next;
+                      })
+                    }
+                  >
+                    <Icon name="chevron" size={13} />
+                    {key === 'pinned' && <Icon name="pin" size={14} />}
+                    <span>{label}</span>
+                    <small>{entries.length}</small>
+                  </button>
+                  {index === 0 && isTrainer(game) && (
+                    <label
+                      className="subtle-check"
+                      title={
+                        snapshot?.settings.hotkeys
+                          ? '이 게임의 단축키 사용'
+                          : '설정에서 전체 단축키를 켜세요.'
+                      }
+                    >
+                      <input
+                        type="checkbox"
+                        checked={!!snapshot?.settings.hotkeys && !!snapshot.settings.gameHotkeys}
+                        disabled={!snapshot?.settings.hotkeys || working}
+                        onChange={(event) =>
+                          void run('setGameHotkeys', { game, enabled: event.target.checked })
+                        }
+                      />
+                      <Icon name="keyboard" size={15} />
+                      <span>단축키</span>
+                    </label>
+                  )}
+                </div>
                 {!closed &&
                   entries.map((feature) => (
                     <FeatureRow
@@ -178,6 +184,7 @@ export function GameScreen({
                       working={working}
                       run={run}
                       onHotkey={() => setKeyFeature(feature)}
+                      onPin={(keyboard) => togglePin(feature, keyboard)}
                     />
                   ))}
               </section>
@@ -185,10 +192,10 @@ export function GameScreen({
           })
         ) : (
           <div className="empty-state">
-            <Icon name={view === 'pinned' ? 'pin' : 'search'} size={30} />
-            <h2>{view === 'pinned' && !search ? '고정한 기능이 없습니다' : '검색 결과가 없습니다'}</h2>
+            <Icon name="search" size={30} />
+            <h2>검색 결과가 없습니다</h2>
             <button className="secondary-button" onClick={() => navigate('custom')}>
-              전체 기능 보기
+              검색 지우기
             </button>
           </div>
         )}

@@ -161,28 +161,7 @@ export function Sidebar({
         </button>
       </div>
       <nav className="main-nav" aria-label="현재 게임 메뉴">
-        <Nav
-          active={view === 'custom' || view === 'supported'}
-          icon="sliders"
-          label="맞춤설정"
-          onClick={() => navigate('custom')}
-        />
-        {!plain && (
-          <>
-            <Nav
-              active={view === 'pinned'}
-              icon="pin"
-              label="고정한 기능"
-              onClick={() => navigate('pinned')}
-            />
-            <Nav
-              active={view === 'experimental'}
-              icon="flask"
-              label="테스트 기능"
-              onClick={() => navigate('experimental')}
-            />
-          </>
-        )}
+        <Nav active={view === 'custom'} icon="sliders" label="맞춤설정" onClick={() => navigate('custom')} />
       </nav>
       <nav className="utility-nav" aria-label="앱 메뉴">
         <Nav active={view === 'library'} icon="grid" label="라이브러리" onClick={() => navigate('library')} />
