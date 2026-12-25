@@ -121,10 +121,6 @@
 .source-panel .local-path{user-select:text;word-break:break-all;font-size:11px;color:#b4c0c9}
 .drop-path{width:calc(100% - 18px);margin:5px 9px;display:flex;align-items:center;justify-content:center;gap:7px;border-radius:9px;border:1px dashed #ffffff47;padding:16px 10px;font-size:13px;font-weight:600;background:#ffffff04}
 .drop-path:is(:hover,.hovering):not(:disabled){background:#ffffff0b;border-color:var(--accent);color:var(--accent)}
-.game-version{padding:6px 9px 12px;margin-bottom:6px;border-bottom:1px solid var(--line)}
-.game-version div{font-size:12px;color:#b7c2c9;margin-top:4px}
-.menu-surface .update-info{align-items:flex-start;flex-direction:column;padding:6px 9px 9px;border:none;margin:0}
-.menu-surface .update-info p{line-height:1.6}
 @media(max-width:1370px){
   .pop-options{right:0}
   .pop-save{right:100px}

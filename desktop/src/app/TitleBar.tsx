@@ -82,7 +82,7 @@ export function TitleBar({
           title="설정"
           onClick={() => setSection('general')}
         >
-          <Icon name="settings" size={16} />
+          <Icon name="settings" size={18} />
         </button>
       </div>
     </header>

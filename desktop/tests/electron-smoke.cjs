@@ -159,9 +159,14 @@ app.whenReady().then(async()=>{
     await verify("!document.querySelector('.sidebar').innerText.match(/오프라인 싱글플레이 전용|내부 모드 폴더|선택 모드 설치/)","Global game tool or extra sidebar copy");
     await verify("!window.hexshift.video && !window.hexshift.writeVideo && !window.hexshift.finishVideo","Inactive video IPC was exposed");
   }
+  async function verifyNoVersionMenu(){
+    await verify("!document.querySelector('.quick-wrap [data-group=version],.game-version,.update-info') && !/버전 정보|업데이트 확인/.test(document.querySelector('.quick-wrap').innerText)", "App updates must stay in general settings");
+    await verify("['.sidebar .utility-nav','.titlebar-status','.quick-wrap'].every(parent=>document.querySelector(parent+' [data-icon=settings]'))", "Missing settings gear");
+  }
   async function checkTools(id){
     await checkCleanView();
     await click('[data-trigger=options]');
+    await verifyNoVersionMenu();
     const tool=games[id].tool;
     const expected=tool==='mods'?'내부 모드 폴더':tool==='leaders'?'선택 모드 설치':'';
     const actual=await evaluate("document.querySelector('.quick-wrap [data-game-tool]')?.innerText||''");
@@ -171,6 +176,7 @@ app.whenReady().then(async()=>{
       await click('[data-game-tool]');
       if(tools.at(-1)?.join(':')!==id+':mods')throw Error('Incorrect game tool IPC');
     }else if(tool==='leaders'){
+      await saveScreen(id+'-tools');
       await click('[data-game-tool]');
       await verify("!!document.querySelector('[role=dialog][aria-label=\"지휘관 생성 모드\"]')","Installation action must ask first");
       await click('.modal-heading button');
@@ -178,6 +184,10 @@ app.whenReady().then(async()=>{
     await verify("!document.querySelector('.game-pop')","Menu not dismissed after choosing game tool");
   }
   await checkTools('eu5');
+  await click('[data-trigger=options]');
+  await click('.quick-wrap>.menu-action:last-of-type');
+  await verify("!!document.querySelector('.settings-screen .update-info') && !document.querySelector('.game-pop')","Full settings should open the update controls");
+  await click('.settings-close button');
   await click('[data-trigger=options]');
   await click('[data-group=display]');
   await saveScreen('quick-settings');
@@ -401,10 +411,8 @@ app.whenReady().then(async()=>{
   await evaluate("window.dispatchEvent(new Event('focus'))");await pause(200);
   await checkCleanView();
   await click('[data-trigger=options]');
-  await click('[data-group=version]');
-  const versionInfo=await evaluate("document.querySelector('.game-version')?.innerText");
-  if(!['27086590','지원 기능 13개','재검증 대기 14개'].every(label=>versionInfo?.includes(label)))throw Error('Missing version details');
-  await saveScreen('eu5-version');
+  await verifyNoVersionMenu();
+  await saveScreen('eu5-tools-current');
   await click('[data-trigger=options]');
   await verify("document.querySelectorAll('[data-feature] .pending-tag').length===14 && !document.querySelector('[data-feature=A1] .pending-tag')","Resource scope preview mismatch");
   await evaluate("document.querySelector('.feature-scroll').scrollTop=0");
@@ -438,8 +446,7 @@ app.whenReady().then(async()=>{
   await checkCleanView();
   await verify("document.querySelector('.play-control .connect-button').innerText.includes('게임만 실행')","Incompatible game must visibly use launch only");
   await click('[data-trigger=options]');
-  await click('[data-group=version]');
-  await verify("document.querySelector('.game-version')?.innerText.includes('연결 미지원')","Missing unsupported version detail");
+  await verifyNoVersionMenu();
   await click('[data-trigger=options]');
   await saveScreen('version-mismatch');
   await click('.play-control .connect-button');

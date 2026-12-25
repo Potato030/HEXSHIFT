@@ -13,7 +13,7 @@ export const sections = [
 ] as const satisfies ReadonlyArray<readonly [string, string, IconName]>;
 export type Section = (typeof sections)[number][0];
 export type Menu = 'camera' | 'save' | 'gameHelp' | 'options';
-export type Group = 'source' | 'display' | 'mods' | 'alerts' | 'version';
+export type Group = 'source' | 'display' | 'mods' | 'alerts';
 export type ListOption = 'hiddenKeys' | 'hiddenArt' | 'hiddenGames' | 'mutedToasts' | 'favorites';
 import type { HistoryItem } from './notifications/history';
 import type { Session } from './sessions/history';

@@ -5,8 +5,6 @@ import { isTrainer, titleFor } from '../catalog';
 import { MenuAction, SwitchRow } from '../ui/Preferences';
 import { GameDisplay, GameKeys, SourcePanel } from './GamePreferences';
 import { PositionPicker } from '../notifications/Preferences';
-import { GameVersion } from './GameVersion';
-import { UpdateBlock } from '../updates/UpdateBlock';
 function ResetItems({ ctx }: { ctx: Context }) {
   const { state, game, working, run } = ctx;
   const [confirm, set] = useState<'hotkeys' | 'values' | 'pins' | null>(null);
@@ -65,7 +63,6 @@ const groups: [Group, IconName, string][] = [
   ['display', 'eye', '디스플레이 옵션'],
   ['mods', 'sliders', '모드 옵션'],
   ['alerts', 'bell', '알림 옵션'],
-  ['version', 'info', '버전 정보'],
 ];
 
 export function QuickSettings({ ctx }: { ctx: Context }) {
@@ -162,12 +159,6 @@ export function QuickSettings({ ctx }: { ctx: Context }) {
               <div className="fly-heading">알림 위치</div>
               <PositionPicker ctx={ctx} />
               <MenuAction title="알림 설정" icon="bell" on={() => ctx.open('alerts')} />
-            </>
-          )}
-          {sub === 'version' && (
-            <>
-              <GameVersion ctx={ctx} />
-              <UpdateBlock ctx={ctx} />
             </>
           )}
         </div>
