@@ -1,6 +1,8 @@
 import { Icon } from '../Icon';
 import { RecordStatus } from '../recording/RecordStatus';
 import type { Workspace } from './useWorkspace';
+import './TitleBar.css';
+
 type Props = Pick<
   Workspace,
   | 'asset'
@@ -44,7 +46,7 @@ export function TitleBar({
         <Icon name="back" />
       </button>
       <label className="global-search">
-        <Icon name="search" />
+        <Icon name="search" size={16} />
         <input
           ref={searchRef}
           value={search}
@@ -54,6 +56,7 @@ export function TitleBar({
           }}
           placeholder={searchLabel}
           aria-label={searchLabel}
+          aria-keyshortcuts="Control+F"
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
               setSearch('');
@@ -61,7 +64,7 @@ export function TitleBar({
             }
           }}
         />
-        <kbd>Ctrl F</kbd>
+        <kbd aria-hidden="true">Ctrl + F</kbd>
       </label>
       {video && (video.phase === 'recording' || video.phase === 'saving') && <RecordStatus video={video} />}
       <div className="titlebar-status">

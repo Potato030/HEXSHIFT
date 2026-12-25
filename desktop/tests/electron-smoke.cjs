@@ -41,10 +41,11 @@ app.whenReady().then(async()=>{
   let projected=null;
   const restored=[];
   const preferences=createPreferences(path.join(output,'data'));
-  let selectionGate;
+  let selectionGate, pinGate;
   ipcMain.handle('engine:request',async(_e,method,params)=>{
     validateRequest(method,params);
     if(method==='selectGame'&&selectionGate)await selectionGate;
+    if(method==='setPinned'&&pinGate)await pinGate;
     if(method==='restoreSavedMode'){
       if(!projected || params.processId!==projected.processId || params.country!==projected.country ||
          !['A10','A11','A12'].includes(params.id)) throw Error('Unexpected restore request');
@@ -138,13 +139,38 @@ app.whenReady().then(async()=>{
   if((nativeFrame.style&0x40000)===0||(nativeFrame.style&0x10000)===0)throw new Error('Native resize/maximize style missing');
   if(nativeFrame.hits[0]!==2 || nativeFrame.hits[2]===2 || nativeFrame.hits[3]===2)throw new Error('Titlebar is not native HTCAPTION: '+native.stdout);
   const results=[];
-  for(const [width,height] of [[1440,900],[1920,1080],[1000,650],[1600,900],[1920,1080]]){
-    window.setSize(width,height);await pause(200);
-    if(window.isVisible())await window.webContents.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  for(const [width,height] of [[1440,900],[1920,1080],[960,620],[1000,650],[1200,700],[1201,700],[1600,900],[1920,1080]]){
+    window.setSize(width,height);
+    // The runner may constrain the native window, and hidden renderers can
+    // keep the previous viewport until Chromium actually paints the frame.
+    for(let attempt=0;attempt<20;attempt++){
+      await pause(50);
+      const [w,h]=window.getContentSize();
+      const ready=await window.webContents.executeJavaScript(`Math.abs(innerWidth-${w})<=1 && Math.abs(innerHeight-${h})<=1`);
+      if(ready)break;
+      await window.webContents.capturePage();
+      if(attempt===19)throw Error('Browser viewport did not settle at '+w+'x'+h);
+    }
     const state=await window.webContents.executeJavaScript(`({width:innerWidth,height:innerHeight,text:document.body.innerText,scrollWidth:document.documentElement.scrollWidth,bodyWidth:document.body.clientWidth,buttons:document.querySelectorAll('button').length,rows:document.querySelectorAll('.feature-row').length,bridge:typeof window.hexshift.request,node:typeof window.require})`);
     if(!state.text.includes('두카트'))throw new Error('Feature list missing: '+state.text.slice(0,200));
     if(state.scrollWidth>state.width)throw new Error('Horizontal overflow: '+JSON.stringify({...state,text:undefined}));
     if(state.bridge!=='function'||state.node!=='undefined')throw new Error('Bridge isolation failure');
+    const searchBox=await window.webContents.executeJavaScript(`(()=>{
+      const label=document.querySelector('.global-search'),hint=label.querySelector('kbd');
+      const bar=label.closest('.titlebar').getBoundingClientRect(),box=label.getBoundingClientRect();
+      const left=document.querySelector('.back-button').getBoundingClientRect().right;
+      const right=document.querySelector('.titlebar-status').getBoundingClientRect().left;
+      const style=getComputedStyle(hint);
+      if(box.top-bar.top<5 || bar.bottom-box.bottom<5 || Math.abs(box.top+box.bottom-bar.top-bar.bottom)>1)
+        throw Error('Search field crowds the title bar');
+      if(innerWidth>=940 && (box.left-left<24 || right-box.right<24 || Math.abs(box.left-left-(right-box.right))>1))
+        throw Error('Search must stay centred between title bar actions');
+      if(innerWidth>=940 && (style.fontFamily!==getComputedStyle(label).fontFamily || parseFloat(style.fontSize)<11 ||
+          hint.clientWidth<hint.scrollWidth || hint.textContent!=='Ctrl + F' || !hint.clientWidth))
+        throw Error('Missing, clipped or mismatched search shortcut');
+      return {x:box.x,width:box.width,height:box.height};
+    })()`);
+    state.search=searchBox;
     delete state.text;results.push(state);
   }
   const screenshot=await window.webContents.capturePage();fs.writeFileSync(path.join(output,'desktop.png'),screenshot.toPNG());
@@ -156,6 +182,11 @@ app.whenReady().then(async()=>{
   }
   async function verify(code,reason) {if(!await evaluate(code)) throw Error(reason);}
   await verify("document.querySelector('.game-facts').innerText.includes('10.5시간') && document.querySelector('.connect-button').innerText==='플레이'","Game facts or play missing");
+  const focusSearch=()=>evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'f',code:'KeyF',ctrlKey:true,cancelable:true,bubbles:true}))");
+  await focusSearch();
+  await verify("document.activeElement===document.querySelector('.global-search input') && !document.querySelector('.global-search kbd').clientWidth","Ctrl+F should focus search and make room for the query");
+  await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+  await verify("document.activeElement!==document.querySelector('.global-search input') && document.querySelector('.global-search kbd').clientWidth>0","Escape should restore the shortcut hint");
   async function checkSingleList(){
     await verify("document.querySelectorAll('.main-nav button').length===1 && document.querySelector('.main-nav button span').textContent==='맞춤설정'", "Keep one stable game menu");
     await verify("!document.querySelector('.view-tabs,.view-supported,.list-toolbar') && !/고정한 기능|테스트 기능|전체 기능|지원 기능/.test(document.querySelector('.main-content').innerText)", "Feature tabs should not reappear");
@@ -321,6 +352,7 @@ app.whenReady().then(async()=>{
   })()`);await pause(130);
   await verify("document.querySelectorAll('.collection-item').length===1 && !!document.querySelector('[data-game=steam_294100]')","Search mismatch");
   await verify("document.querySelector('.global-search input').value==='RimWorld'","The title bar must search games in library view");
+  await verify("!document.querySelector('.global-search kbd').clientWidth","Do not overlay a library query with the shortcut");
   await click('.collection-item .open-game');
   await verify("document.querySelector('.unimplemented')?.innerText.includes('미구현')&&!document.querySelector('[data-feature]')","Plain game exposed controls");
   await checkSingleList();
@@ -470,7 +502,28 @@ app.whenReady().then(async()=>{
   const beforePins=await featureOrder();
   if(beforePins.length!==27||new Set(beforePins).size!==27)throw Error('Expected all EU5 features together');
   const pin=id=>click('[data-feature="'+id+'"] .pin-button');
-  await pin('A5');
+  async function pinWhile(id,during) {
+    let release;
+    pinGate=new Promise(resolve=>{release=resolve;});
+    const selector='[data-feature="'+id+'"] .pin-button';
+    const pressed=await evaluate("document.querySelector("+JSON.stringify(selector)+").ariaPressed");
+    try {
+      await evaluate("document.querySelector("+JSON.stringify(selector)+").focus()");
+      await pin(id);
+      await during();
+    } finally {
+      pinGate=undefined;
+      release();
+    }
+    const changed="document.querySelector("+JSON.stringify(selector)+")?.ariaPressed==="+JSON.stringify(pressed==='true'?'false':'true');
+    for(let i=0;i<40;i++){
+      if(await evaluate(changed))return;
+      await pause(50);
+    }
+    throw Error('Pin state did not settle for '+id);
+  }
+  // A periodic refresh can arrive before the requested pin moves the row.
+  await pinWhile('A5',async()=>emit(await engine.request('snapshot')));
   await verify("document.querySelector('.feature-group:first-child').dataset.section==='pinned' && document.querySelector('.feature-group:first-child .group-heading span').textContent==='고정됨' && document.querySelector('[data-feature]').dataset.feature==='A5'","Pinned features must appear before categories");
   await verify("document.activeElement.matches('[data-feature=A5] .pin-button') && document.querySelectorAll('.feature-heading-row .subtle-check').length===1","Keyboard focus or hotkey toggle lost");
   await click('[data-section=pinned] .group-heading');
@@ -511,7 +564,8 @@ app.whenReady().then(async()=>{
   await pin('EU4_adm');
   await switchGame('eu5');
   await verify("document.querySelectorAll('[data-section=pinned] [data-feature]').length===2","Switch dropped the saved pins");
-  await pin('A11');
+  await pinWhile('A11',focusSearch);
+  await verify("document.activeElement===document.querySelector('.global-search input')","Late pin update stole search focus");
   const searchFeatures=async query=>{
     await evaluate("(()=>{const input=document.querySelector('.global-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,"+JSON.stringify(query)+");input.dispatchEvent(new Event('input',{bubbles:true}));})()");
     await pause(100);
@@ -558,6 +612,6 @@ app.whenReady().then(async()=>{
   window.webContents.send('engine:event',{event:'engineError',data:{message:'Fixture engine disconnect'}});await pause(50);
   if(!await window.webContents.executeJavaScript(`document.body.innerText.includes('Fixture engine disconnect')`))throw new Error('Engine disconnect message missing');
   if(errors.length)throw new Error(errors.join('\n'));
-  await engine.shutdown();fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,results,errors,gameProcessAccess:false,scrollPasses:6,unifiedFeatureList:true,pinnedRoundTrip:true,sidebarStable:true,menuDismissal:true,libraryRoundTrip:true,gameMenus:true,gameFacts:true,settingsScreens:6,localModes:true,favorites:true,libraryItems:extra.length+Object.keys(games).length,autoConnect:true,eu5Build:build.steamBuild,resourceFields:profiles.fields.length,heldFeatures:14,bareGames,restored,mutedVolume:37,recordingDisabled:true,staticBanners:false,tools},null,2));
+  await engine.shutdown();fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,results,errors,gameProcessAccess:false,titlebarSearch:true,scrollPasses:6,unifiedFeatureList:true,pinnedRoundTrip:true,sidebarStable:true,menuDismissal:true,libraryRoundTrip:true,gameMenus:true,gameFacts:true,settingsScreens:6,localModes:true,favorites:true,libraryItems:extra.length+Object.keys(games).length,autoConnect:true,eu5Build:build.steamBuild,resourceFields:profiles.fields.length,heldFeatures:14,bareGames,restored,mutedVolume:37,recordingDisabled:true,staticBanners:false,tools},null,2));
   console.log('PASS Electron renderer/bridge/resize smoke '+output);window.destroy();app.exit(0);
 }).catch(async error=>{console.error(error);fs.writeFileSync(path.join(output,'error.txt'),String(error.stack||error));try{await engine?.shutdown();}catch{}if(window&&!window.isDestroyed())window.destroy();app.exit(1);});

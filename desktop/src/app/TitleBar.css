@@ -1,0 +1,108 @@
+/* Keep the search centred between the back button and the status area.
+   The status slot stays in the layout when its controls are hidden. */
+.titlebar {
+  grid-column: 1 / -1;
+  position: relative;
+  z-index: 20;
+  height: var(--titlebar);
+  display: flex;
+  align-items: center;
+  padding: 0 152px 0 12px;
+  background: #12171b;
+  box-shadow: inset 0 -1px #ffffff12;
+  -webkit-app-region: drag;
+}
+
+.titlebar-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  min-width: 168px;
+  font-size: 10px;
+  color: #9ea8af;
+}
+
+.global-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: clamp(248px, 24vw, 352px);
+  min-width: 0;
+  height: 28px;
+  margin-inline: auto;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
+  background: #242b30;
+  box-shadow: inset 0 0 0 1px #ffffff12;
+  color: #a9b4bd;
+  cursor: text;
+  -webkit-app-region: no-drag;
+}
+
+.global-search:hover {
+  background: #2b3339;
+}
+
+.global-search:focus-within {
+  background: #1c2328;
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--accent);
+}
+
+.global-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 18px;
+  caret-color: var(--accent);
+}
+
+.global-search input:focus-visible {
+  outline: none;
+}
+
+.global-search input::placeholder {
+  color: #b7c1c9;
+}
+
+.global-search kbd {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #ffffff0f;
+  color: #c3cdd4;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.global-search:focus-within kbd,
+.global-search input:not(:placeholder-shown) + kbd {
+  display: none;
+}
+
+.large-text .global-search input { font-size: 14px; }
+.large-text .global-search kbd { font-size: 13px; }
+.high-contrast .global-search { outline: 1px solid var(--line); }
+.high-contrast .global-search input::placeholder,
+.high-contrast .global-search kbd { color: #fff; }
+
+@media (max-width: 1200px) {
+  .titlebar-status { visibility: hidden; }
+}
+
+@media (max-width: 900px) {
+  .titlebar-status { display: none; }
+}
+
+@media (max-width: 740px) {
+  .global-search kbd { display: none; }
+}
