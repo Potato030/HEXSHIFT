@@ -1,7 +1,32 @@
 {
-  "sha256": "db67accac67ad607add20861e416c174f07192645831182f6dd96b2f46fbcb33",
-  "countryVtableRva": 209722184,
-  "countryTagOffset": 19616,
+  "schema": 2,
+  "profiles": [
+    {
+      "steamBuild": "27086590",
+      "support": "resources",
+      "sha256": "54277fb590b96577c3e9df92f9b9edd5ba308583518464850008f003e7059b73",
+      "countryVtableRva": 210056168,
+      "countryTagOffset": 19640,
+      "cultureVtableRva": 210116344,
+      "countryCultureOffset": 17352,
+      "playerManagerRva": 263496248,
+      "countryDatabaseRva": 263413688,
+      "cultureDatabaseRva": 263413704,
+      "playerVtableRva": 213934920
+    },
+    {
+      "support": "legacy",
+      "sha256": "db67accac67ad607add20861e416c174f07192645831182f6dd96b2f46fbcb33",
+      "countryVtableRva": 209722184,
+      "countryTagOffset": 19616,
+      "cultureVtableRva": 209782360,
+      "countryCultureOffset": 17328,
+      "playerManagerRva": 263106168,
+      "countryDatabaseRva": 263023656,
+      "cultureDatabaseRva": 263023672,
+      "playerVtableRva": 213592712
+    }
+  ],
   "scale": 100000,
   "fields": [
     {
@@ -108,11 +133,5 @@
       "max": 100,
       "target": "country"
     }
-  ],
-  "cultureVtableRva": 209782360,
-  "countryCultureOffset": 17328,
-  "playerManagerRva": 263106168,
-  "countryDatabaseRva": 263023656,
-  "cultureDatabaseRva": 263023672,
-  "playerVtableRva": 213592712
+  ]
 }

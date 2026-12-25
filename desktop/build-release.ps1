@@ -11,6 +11,8 @@ function Invoke-DesktopNpm {
 
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    & python tests/game-artwork.py
+    if ($LASTEXITCODE -ne 0) { throw 'Game artwork checks failed' }
     & python scripts/prepare-release.py "$target\resources"
     if ($LASTEXITCODE -ne 0) { throw 'Resource generation failed' }
     & (Join-Path $project 'build-engine.ps1') -OutputDirectory 'build\desktop' -CachedCrt:$CachedCrt
@@ -28,6 +30,10 @@ try {
         & "$target\$test.exe"
         if ($LASTEXITCODE -ne 0) { throw "$test failed" }
     }
+    & $compiler /nologo /codepage:65001 /platform:x64 /r:System.Web.Extensions.dll "/r:$target\HEXSHIFT.Engine.exe" "/out:$target\Eu5ProfileTest.exe" "..\tests\Eu5ProfileTest.cs"
+    if ($LASTEXITCODE -ne 0) { throw 'EU5 profile test compilation failed' }
+    & "$target\Eu5ProfileTest.exe" "$target\resources"
+    if ($LASTEXITCODE -ne 0) { throw 'EU5 profile checks failed' }
     & python ..\tests\engine_host_protocol.py
     if ($LASTEXITCODE -ne 0) { throw 'Engine protocol checks failed' }
     & python tests\extract-update.py "$target\ExtractUpdate.exe"

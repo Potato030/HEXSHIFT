@@ -17,16 +17,22 @@ import zlib
 
 
 HELPER = "resources/ExtractUpdate.exe"
+DESKTOP = Path(__file__).resolve().parents[1]
+GAMES = json.loads((DESKTOP / "shared/games.json").read_text(encoding="utf-8"))
+GAME_ART = {f"resources/games/{game}-{kind}.jpg" for game in GAMES
+            for kind in ("hero", "cover", "icon")}
 ENGINE_PARTS = {
     "HEXSHIFT.Engine.exe",
     "runtime/HEXSHIFT.Trainer.dll",
     "runtime/HEXSHIFT.Native.dll",
     "resources/features.json",
+    "resources/eu5-profile.json",
+    *GAME_ART,
 }
 EXCLUDED = {
     ".git", ".github", ".env", ".npmrc", "node_modules", "tests", "test-output",
     "test-identity.cjs", "testing.txt", "release-2.0.3.txt", "settings.json",
-    "desktop-window.json", "package-lock.json", "__pycache__", "backups",
+    "desktop-window.json", "desktop-options.json", "package-lock.json", "__pycache__", "backups",
 }
 EXCLUDED_SUFFIXES = (
     ".pdb", ".lib", ".obj", ".log", ".map", ".tmp", ".bak", ".py", ".pyc",
@@ -71,7 +77,10 @@ def check_zip(z):
         if not info.is_dir():
             files[name[len(prefix):]] = info
     required = {"HEXSHIFT.exe", "BUILD-MANIFEST.json", "resources/app/package.json",
-                "resources/app/electron/main.cjs", "resources/app/dist/index.html"}
+                "resources/app/electron/main.cjs", "resources/app/dist/index.html",
+                "resources/app/shared/games.json", "resources/app/electron/recording.cjs",
+                "resources/app/electron/preferences.cjs", "resources/app/electron/game-info.cjs",
+                "resources/app/electron/library-catalog.cjs","resources/app/electron/play-session.cjs"}
     required.update("resources/engine/" + name for name in ENGINE_PARTS)
     check(required <= files.keys(), f"Missing application files {required - files.keys()}")
     helpers = [name for name in files if name.split("/")[-1].lower() == "extractupdate.exe"]
@@ -104,6 +113,12 @@ def check_staged(stage, version, repository, files):
     datetime.strptime(manifest["created"], "%Y-%m-%dT%H:%M:%S.%fZ")
     hashes = manifest["engineFiles"]
     check(ENGINE_PARTS <= hashes.keys(), "Incomplete engine digests")
+    profile = "resources/eu5-profile.json"
+    check(sha256(DESKTOP.parent / profile) == hashes[profile].lower(), "Packaged EU5 profiles differ from source")
+    for relative in GAME_ART:
+        original = DESKTOP.parent / relative
+        if original.is_file():
+            check(sha256(original) == hashes[relative], f"Original artwork replaced: {relative}")
     for relative, expected in hashes.items():
         name = "resources/engine/" + relative
         check(name in staged and sha256(stage / name) == expected.lower(), f"Bad engine digest {name}")

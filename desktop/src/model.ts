@@ -1,4 +1,7 @@
-export type GameId = 'eu5' | 'eu4' | 'elden';
+import catalog from '../shared/games.json';
+import type {Eu5Profile} from '../shared/types';
+
+export type GameId = keyof typeof catalog;
 export type Feature = {
   id: string; label: string; group: string; game: GameId; kind: string; mode: string; status: string;
   step: number; min: number; max: number; value: number; unitScale: number;
@@ -6,22 +9,29 @@ export type Feature = {
   hotkey?: { vk: number; mod: number; label: string } | null; pinned: boolean; hint: string;
 };
 export type Snapshot = {
+  eu5Profile?:Eu5Profile|null;
   game: GameId; connected: boolean; busy: boolean; scanning: boolean; processRunning: boolean;
   processId: number; country: string; status: string; message: string; offline: boolean;
-  settings: { sound: boolean; toasts: boolean; hotkeys: boolean; eu5Path: string; eu4Path?:string; eldenPath: string; pins: string[] };
+  settings: { sound: boolean; toasts: boolean; hotkeys: boolean; gameHotkeys:boolean; savedModes:Record<string,number>|null; eu5Path: string; eu4Path?:string; eldenPath: string; pins: string[] };
   features: Feature[];
 };
 export type Notice = { heading: string; message: string; error: boolean };
-export type View = 'custom' | 'pinned' | 'experimental' | 'library';
+export type View = 'custom' | 'supported' | 'pinned' | 'experimental' | 'library';
+// While the game is closed, preview the selected installation's capabilities.
+// A running session always takes precedence over the last library refresh.
+export function previewEu5Build(state:Snapshot|null,installed?:Eu5Profile):Snapshot|null {
+  if(!state || state.game!=='eu5' || state.connected || state.eu5Profile || !installed?.resourceIds)return state;
+  const available=new Set(installed.resourceIds);
+  return {...state,eu5Profile:installed,features:state.features.map(f=>
+    f.game!=='eu5'||available.has(f.id)?f:{...f,ready:false,enabled:false,status:'experimental-validation-hold',
+      hint:'Steam 빌드 '+installed.steamBuild+'에서 재검증 대기 중입니다. 기존 단축키와 저장값은 유지됩니다.'})};
+}
 export function disconnectedSnapshot(snapshot: Snapshot, message: string): Snapshot {
-  return { ...snapshot, connected: false, busy: false, scanning: false, status: '트레이너 연결 끊김', message,
+  return { ...snapshot, eu5Profile:null, connected: false, busy: false, scanning: false, status: '트레이너 연결 끊김', message,
     features: snapshot.features.map(feature => ({ ...feature, ready: false })) };
 }
-export const games = [
-  { id: 'eu5' as const, title: 'Europa Universalis V', subtitle: '국가를 이끄는 나만의 방식', badge: '외부 트레이너' },
-  { id: 'eu4' as const, title: 'Europa Universalis IV', subtitle: '국가 자원과 군주 점수 조절', badge: '직접 연결' },
-  { id: 'elden' as const, title: 'ELDEN RING', subtitle: '틈새의 땅으로 떠나는 여정', badge: '연결 준비 중' },
-];
+export const games: Array<{id:GameId;title:string;initials:string;subtitle:string;badge:string;genres?:string[];steamId?:string}> =
+  (Object.keys(catalog) as GameId[]).map(id => ({ ...catalog[id], id }));
 export function precision(step: number): number { return Math.min(6, (String(step).split('.')[1] || '').length); }
 export function formatValue(value: number, step: number): string { return value.toFixed(precision(step)); }
 export function boundedValue(text: string, feature: Pick<Feature, 'min' | 'max' | 'step'>): number | null {
@@ -36,6 +46,7 @@ export function steppedValue(value: number, direction: number, feature: Pick<Fea
 export function visibleFeatures(features: Feature[], game: GameId, view: View, search: string): Feature[] {
   const query = search.trim().toLocaleLowerCase();
   return features.filter(f => f.game === game && (view !== 'pinned' || f.pinned)
+    && (view !== 'supported' || f.status!=='experimental-validation-hold')
     && (view !== 'experimental' || f.status.startsWith('experimental-'))
     && (!query || `${f.label} ${f.group}`.toLocaleLowerCase().includes(query)));
 }
