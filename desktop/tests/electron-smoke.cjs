@@ -468,6 +468,16 @@ app.whenReady().then(async()=>{
   await engine.request('selectGame',{game:'elden'});await pause(150);
   await checkArtwork('elden');
   await verify("document.querySelectorAll('[data-feature] .pending-tag').length===32","Missing unimplemented labels");
+  const stepped=(await engine.request('snapshot')).features.filter(row=>row.stepKeys);
+  for(const id of new Set(stepped.map(row=>row.game))){
+    await engine.request('selectGame',{game:id});await pause(180);
+    const pairs=stepped.filter(row=>row.game===id).length;
+    await verify("document.querySelectorAll('.feature-row .step-keys').length==="+pairs+
+      " && [...document.querySelectorAll('.step-keys')].every(keys=>keys.querySelectorAll('.hotkey-button').length===2)",
+      "Missing increment/decrement bindings "+id);
+    if(!cache?.games[id]?.art?.cover&&!cache?.games[id]?.art?.hero)await checkArtwork(id);
+    else await saveScreen(id);
+  }
   for(const [id,spec] of Object.entries(games)){
     if(spec.kind!=='preview')continue;
     await click('.game-list [data-game="'+id+'"]');
