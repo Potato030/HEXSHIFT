@@ -3,6 +3,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 const {name, version, main} = require('../package.json');
+const games = require('../shared/games.json');
 const {validVersion, validRepo, checkBundle} = require('../electron/updates.cjs');
 
 const product = 'HEXSHIFT';
@@ -19,7 +20,7 @@ const engineFiles = [
   'resources/features.json', 'resources/eu5-profile.json', 'resources/native-country-modifiers.txt',
   'resources/icons/hexshift.png', 'resources/icons/hexshift.ico',
   'resources/sounds/execute.wav', 'resources/sounds/error.wav',
-  ...['elden', 'eu5'].flatMap(game => ['icon', 'cover', 'hero'].map(
+  ...Object.keys(games).flatMap(game => ['icon', 'cover', 'hero'].map(
     kind => 'resources/games/' + game + '-' + kind + '.jpg'))
 ];
 
@@ -48,6 +49,8 @@ async function bundle(output) {
     'file-version': version, 'product-version': version
   });
   fs.mkdirSync(path.join(app, 'electron'), {recursive: true});
+  fs.mkdirSync(path.join(app, 'shared'), {recursive: true});
+  fs.copyFileSync(path.join(root, 'shared/games.json'), path.join(app, 'shared/games.json'));
   for (const file of fs.readdirSync(path.join(root, 'electron'))) {
     if (!/^[\w-]+\.(cjs|html)$/.test(file) || file.startsWith('test-')) continue;
     fs.copyFileSync(path.join(root, 'electron', file), path.join(app, 'electron', file));
@@ -74,7 +77,11 @@ async function bundle(output) {
     product + ' ' + version + ' | Windows x64',
     '시작 메뉴에서 HEXSHIFT 또는 설치 폴더의 ' + product + '.exe를 실행하세요.',
     '오프라인 싱글플레이에서만 사용하세요. 게임을 일시정지하고 저장 파일을 먼저 백업하세요.',
-    'EU4는 비철인 모드에서만 사용하세요. 엘든 링은 게임 목록만 지원합니다.',
+    '라이브러리에서 게임을 선택하고 플레이를 누르세요. 별표로 즐겨찾기를 관리할 수 있습니다.',
+    'EU4는 비철인 싱글플레이 확인 후 게임을 불러오면 자동 연결됩니다. 치트 미구현 게임은 게임이나 런처만 엽니다.',
+    'EU5 Steam 빌드 27086590은 별도 게임 모드 없이 13개 기능을 직접 연결합니다. 14개는 재검증 대기 중입니다.',
+    '이 빌드에서는 자동 테스트만 마쳤습니다. 연결 후 플레이 국가를 확인하세요.',
+    '모드 저장은 이 PC의 Windows 사용자별로 설정합니다. 다음 연결에서 확인한 지속 기능만 복원합니다.',
     repository ? '업데이트 확인 주소  https://github.com/' + repository + '/releases' : '이 빌드는 자동 업데이트가 꺼져 있습니다.',
     ''
   ].join('\r\n'));

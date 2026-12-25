@@ -1,6 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boundedValue, disconnectedSnapshot, formatValue, hotkeyFromEvent, steppedValue, visibleFeatures, type Feature, type Snapshot } from './model';
+import { boundedValue, disconnectedSnapshot, previewEu5Build, formatValue, hotkeyFromEvent, steppedValue, visibleFeatures, type Feature, type Snapshot } from './model';
+import {savedEffects} from './controlModel';
+
+test('the resource build hides advanced controls without losing saved values or affecting the other games',()=>{
+  const state={game:'eu5',connected:false,settings:{savedModes:{A12:200}},features:[
+    {id:'A1',game:'eu5',status:'normal',kind:'number'},
+    {id:'A12',game:'eu5',mode:'external',status:'normal',kind:'modifier',min:0,max:1000,enabled:true,ready:true},
+    {id:'EU4_general',game:'eu4',status:'normal',kind:'action'}
+  ]} as unknown as Snapshot;
+  const profile={steamBuild:'27086590',resourceIds:['A1']};
+  const limited=previewEu5Build(state,profile)!;
+  assert.equal(limited.features[0],state.features[0]);
+  assert.equal(limited.features[1].status,'experimental-validation-hold');
+  assert.equal(limited.features[1].ready,false);
+  assert.equal(limited.features[1].enabled,false);
+  assert.equal(limited.features[2],state.features[2]);
+  assert.deepEqual(visibleFeatures(limited.features,'eu5','supported','').map(f=>f.id),['A1']);
+  assert.deepEqual(savedEffects(limited),[]);
+  assert.equal(savedEffects(state)[0].value,200);
+  assert.equal(previewEu5Build(state),state);
+  const connected={...state,connected:true};
+  assert.equal(previewEu5Build(connected,profile),connected);
+  assert.equal(previewEu5Build(null,profile),null);
+});
 
 test('decimal steps stay exact and respect bounds', () => {
   const feature = { min: -100, max: 100, step: 0.1 };
