@@ -193,7 +193,7 @@ export function GameScreen({
                       feature={feature}
                       working={working}
                       run={run}
-                      onHotkey={() => setKeyFeature(feature)}
+                      onHotkey={(decrease) => setKeyFeature({ feature, decrease })}
                       onPin={(keyboard) => togglePin(feature, keyboard)}
                     />
                   ))}

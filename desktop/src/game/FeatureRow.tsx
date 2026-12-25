@@ -14,7 +14,7 @@ export function FeatureRow({
   feature: Feature;
   working: boolean;
   run: Run;
-  onHotkey: () => void;
+  onHotkey: (decrease: boolean) => void;
   onPin: (keyboard: boolean) => void;
 }) {
   const [draft, setDraft] = useState(formatValue(f.value, f.step));
@@ -180,22 +180,43 @@ export function FeatureRow({
               </button>
             </div>
           )}
-          <button
-            className={`hotkey-button ${f.hotkey ? 'assigned' : ''}`}
-            title={
-              !definition(f.game).repeat
-                ? '클릭하여 단축키 변경 · 한 번 누를 때마다 수치 1회 적용'
-                : `클릭하여 단축키 변경 · ${f.kind === 'number' || f.kind === 'action' ? '꾹 누르면 0.4초 후부터 0.2초 간격으로 반복 적용. 키를 놓으면 추가 반복 중지.' : '한 번 누를 때마다 켜짐 / 꺼짐 전환.'}`
-            }
-            disabled={unavailable || working}
-            onClick={onHotkey}
-          >
-            {unavailable
-              ? f.mode === 'internal'
-                ? '게임 내부'
-                : '연결 준비 중'
-              : f.hotkey?.label || '단축키 지정'}
-          </button>
+          {f.stepKeys ? (
+            <div className="step-keys">
+              {[f.hotkey, f.decreaseHotkey].map((key, index) => {
+                const action = index ? '감소' : '증가';
+                return (
+                  <button
+                    key={action}
+                    className={`hotkey-button ${key ? 'assigned' : ''}`}
+                    aria-label={`${f.label} ${action} 단축키 ${key?.label || '지정'}`}
+                    title={`${action} 단축키 변경`}
+                    disabled={unavailable || working}
+                    onClick={() => onHotkey(index === 1)}
+                  >
+                    <span aria-hidden="true">{index ? '↓' : '↑'}</span>
+                    {key?.label || '단축키 지정'}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <button
+              className={`hotkey-button ${f.hotkey ? 'assigned' : ''}`}
+              title={
+                !definition(f.game).repeat
+                  ? '클릭하여 단축키 변경 · 한 번 누를 때마다 수치 1회 적용'
+                  : `클릭하여 단축키 변경 · ${f.kind === 'number' || f.kind === 'action' ? '꾹 누르면 0.4초 후부터 0.2초 간격으로 반복 적용. 키를 놓으면 추가 반복 중지.' : '한 번 누를 때마다 켜짐 / 꺼짐 전환.'}`
+              }
+              disabled={unavailable || working}
+              onClick={() => onHotkey(false)}
+            >
+              {unavailable
+                ? f.mode === 'internal'
+                  ? '게임 내부'
+                  : '연결 준비 중'
+                : f.hotkey?.label || '단축키 지정'}
+            </button>
+          )}
         </div>
       )}
       <button

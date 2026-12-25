@@ -23,7 +23,7 @@ export function useWorkspace() {
   const [section, setSection] = useState<Section | null>(null);
   const settingsOpen = section !== null;
   const [helpOpen, setHelpOpen] = useState(false);
-  const [keyFeature, setKeyFeature] = useState<Feature | null>(null);
+  const [keyFeature, setKeyFeature] = useState<{ feature: Feature; decrease: boolean } | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const searchRef = useRef<HTMLInputElement>(null);
 

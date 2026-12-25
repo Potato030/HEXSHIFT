@@ -11,7 +11,7 @@ namespace HEXSHIFT.Engine
     {
         public string id, label, group, game, mode, status, kind, unitLabel;
         public decimal step, min, max, value;
-        public int unitScale, defaultKey;
+        public int unitScale, defaultKey, defaultMod, decreaseKey, decreaseMod;
         public bool canStopBusy;
     }
 

@@ -36,7 +36,9 @@ namespace HEXSHIFT.Engine
         static extern uint GetWindowThreadProcessId(IntPtr handle, out uint pid);
         string KeyLabel(Binding b)
         {
-            return ((b.Mod & 4) != 0 ? "Shift + " : "") + ((b.Mod & 2) != 0 ? "Ctrl + " : "") + ((b.Mod & 1) != 0 ? "Alt + " : "") + (b.Vk >= 96 && b.Vk <= 105 ? "Num " + (b.Vk - 96) : ((Keys)b.Vk).ToString());
+            var key = b.Vk >= 96 && b.Vk <= 105 ? "Num " + (b.Vk - 96) :
+                b.Vk == 110 ? "Num ." : b.Vk == 107 ? "Num +" : b.Vk == 109 ? "Num −" : ((Keys)b.Vk).ToString();
+            return ((b.Mod & 4) != 0 ? "Shift + " : "") + ((b.Mod & 2) != 0 ? "Ctrl + " : "") + ((b.Mod & 1) != 0 ? "Alt + " : "") + key;
         }
 
         string BindingKey(Feature feature)
@@ -44,12 +46,20 @@ namespace HEXSHIFT.Engine
             return catalog.games[feature.game].legacyKey != null ? feature.id : feature.game + ":" + feature.id;
         }
 
+        IEnumerable<string> BindingSlots(Feature feature)
+        {
+            string key = BindingKey(feature);
+            yield return key;
+            if (feature.decreaseKey > 0)
+                yield return key + ":decrease";
+        }
+
         bool Bound(string id, int vk, int mod, string except)
         {
-            foreach (var feature in features.Where(f => f.game == id && f.id != except))
+            foreach (string key in features.Where(f => f.game == id).SelectMany(BindingSlots))
             {
                 Binding binding;
-                if (settings.Keys.TryGetValue(BindingKey(feature), out binding) && binding.Vk == vk && binding.Mod == mod)
+                if (key != except && settings.Keys.TryGetValue(key, out binding) && binding.Vk == vk && binding.Mod == mod)
                     return true;
             }
 
@@ -60,13 +70,14 @@ namespace HEXSHIFT.Engine
         {
             foreach (var row in features.Where(f => f.game == id && f.defaultKey > 0))
             {
-                string key = BindingKey(row);
-                if (!settings.Keys.ContainsKey(key) && !Bound(id, row.defaultKey, 0, row.id))
-                    settings.Keys[key] = new Binding
-                    {
-                        Key = row.id,
-                        Vk = row.defaultKey
-                    };
+                foreach (string key in BindingSlots(row))
+                {
+                    var decrease = key != BindingKey(row);
+                    int vk = decrease ? row.decreaseKey : row.defaultKey;
+                    int mod = decrease ? row.decreaseMod : row.defaultMod;
+                    if (!settings.Keys.ContainsKey(key) && !Bound(id, vk, mod, key))
+                        settings.Keys[key] = new Binding { Key = row.id, Vk = vk, Mod = mod };
+                }
             }
         }
 
@@ -77,14 +88,19 @@ namespace HEXSHIFT.Engine
             int vk = (int)Num(p, "vk"), mod = p.ContainsKey("mod") ? (int)Num(p, "mod") : 0;
             if (vk < 0 || vk > 255 || mod < 0 || mod > 7)
                 throw new ArgumentOutOfRangeException("hotkey");
-            string key = BindingKey(f);
+            if (p.ContainsKey("decrease") && !(p["decrease"] is bool))
+                throw new ArgumentException("잘못된 단축키 방향입니다.");
+            bool decrease = Bool(p, "decrease");
+            if (decrease && f.decreaseKey == 0)
+                throw new ArgumentException("감소 단축키가 없는 기능입니다.");
+            string key = BindingKey(f) + (decrease ? ":decrease" : "");
             if (vk == 0)
                 settings.Keys.Remove(key);
             else
             {
                 if (vk < 96 && mod == 0)
                     throw new ArgumentException("문자 키에는 Ctrl, Alt 또는 Shift를 함께 지정하세요.");
-                if (Bound(game, vk, mod, f.id))
+                if (Bound(game, vk, mod, key))
                     throw new ArgumentException("이미 사용 중인 단축키입니다.");
                 settings.Keys[key] = new Binding
                 {
@@ -128,20 +144,23 @@ namespace HEXSHIFT.Engine
                 return;
             }
 
-            if (registered.Count != 0)
-                return;
             int digits = 0, id = 1;
             var active = new List<Binding>();
             foreach (var f in features.Where(x => x.game == game))
             {
-                Binding b;
-                if (!Ready(f) || !settings.Keys.TryGetValue(BindingKey(f), out b) || b.Key != f.id)
-                    continue;
-                active.Add(b);
-                if ((b.Mod & 4) != 0 && b.Vk >= 96 && b.Vk <= 105)
-                    digits |= 1 << (b.Vk - 96);
+                if (!Ready(f)) continue;
+                foreach (string key in BindingSlots(f))
+                {
+                    Binding b;
+                    if (!settings.Keys.TryGetValue(key, out b) || b.Key != f.id) continue;
+                    active.Add(b);
+                    if ((b.Mod & 4) != 0 && b.Vk >= 96 && b.Vk <= 105)
+                        digits |= 1 << (b.Vk - 96);
+                }
             }
 
+            if (registered.Values.SequenceEqual(active)) return;
+            if (registered.Count != 0) UnregisterKeys();
             if (!SetPad(digits))
                 message = "Shift 숫자패드 입력을 등록하지 못했습니다.";
             foreach (var b in active)
@@ -178,7 +197,18 @@ namespace HEXSHIFT.Engine
         {
             try
             {
-                await Apply(f, null);
+                if (f.decreaseKey == 0)
+                    await Apply(f, null);
+                else
+                {
+                    Binding binding, lower;
+                    if (!registered.TryGetValue(id, out binding)) return;
+                    bool down = settings.Keys.TryGetValue(BindingKey(f) + ":decrease", out lower) && binding == lower;
+                    decimal previous = f.value;
+                    f.value = StepValue(f, Active.Current(f), down);
+                    try { await Apply(f, null); }
+                    catch { f.value = previous; throw; }
+                }
             }
             catch (Exception e)
             {
@@ -191,6 +221,12 @@ namespace HEXSHIFT.Engine
             }
 
             EmitState();
+        }
+
+        internal static decimal StepValue(Feature feature, decimal? current, bool down)
+        {
+            decimal next = (current ?? feature.value) + (down ? -feature.step : feature.step);
+            return Math.Max(feature.min, Math.Min(feature.max, next));
         }
 
         async void OnHoldTick(object sender, EventArgs args)
