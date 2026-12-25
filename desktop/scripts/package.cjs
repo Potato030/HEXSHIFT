@@ -3,7 +3,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 const {name, version, main} = require('../package.json');
-const games = require('../shared/games.json');
+const {games, resources: gameResources} = require('../shared/catalog.generated.json');
 const {validVersion, validRepo, checkBundle} = require('../electron/updates.cjs');
 
 const product = 'HEXSHIFT';
@@ -17,7 +17,7 @@ const repository = (process.env.HEXSHIFT_REPOSITORY || process.env.GITHUB_REPOSI
 // Include only the release inputs, even when build/desktop contains earlier build artifacts.
 const engineFiles = [
   product + '.Engine.exe', 'runtime/' + product + '.Trainer.dll', 'runtime/' + product + '.Native.dll',
-  'resources/features.json', 'resources/eu5-profile.json', 'resources/native-country-modifiers.txt',
+  'resources/features.json', 'resources/catalog.json', ...gameResources.map(name=>'resources/'+name),
   'resources/icons/hexshift.png', 'resources/icons/hexshift.ico',
   'resources/sounds/execute.wav', 'resources/sounds/error.wav',
   ...Object.keys(games).flatMap(game => ['icon', 'cover', 'hero'].map(
@@ -50,7 +50,7 @@ async function bundle(output) {
   });
   fs.mkdirSync(path.join(app, 'electron'), {recursive: true});
   fs.mkdirSync(path.join(app, 'shared'), {recursive: true});
-  fs.copyFileSync(path.join(root, 'shared/games.json'), path.join(app, 'shared/games.json'));
+  fs.copyFileSync(path.join(root, 'shared/catalog.generated.json'), path.join(app, 'shared/catalog.generated.json'));
   for (const file of fs.readdirSync(path.join(root, 'electron'))) {
     if (!/^[\w-]+\.(cjs|html)$/.test(file) || file.startsWith('test-')) continue;
     fs.copyFileSync(path.join(root, 'electron', file), path.join(app, 'electron', file));

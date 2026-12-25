@@ -10,7 +10,7 @@ const output=path.join(root,'test-output','electron-'+Date.now());fs.mkdirSync(o
 app.setPath('userData',path.join(output,'chromium'));
 let window,engine;const errors=[];
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const games = require('../shared/games.json');
+const games = require('../shared/catalog.generated.json').games;
 async function saveScreen(name) {
   // A hidden Chromium window may still hold the frame from the previous view.
   await window.webContents.executeJavaScript("document.getAnimations().forEach(a=>{if(Number.isFinite(a.effect?.getComputedTiming().endTime))a.finish();})");
@@ -58,7 +58,7 @@ app.whenReady().then(async()=>{
   ipcMain.handle('preferences:get',()=>preferences.get());
   ipcMain.handle('preferences:patch',(_e,delta)=>preferences.patch(delta));
   ipcMain.handle('preferences:preview',()=>{});
-  const catalog=require('../electron/library-catalog.cjs');
+  const {library:catalog}=require('../electron/game-catalog.cjs');
   const cache=process.env.HEXSHIFT_PREVIEW_LOCAL_ART==='1'?await require('../electron/game-info.cjs').libraryInfo():null;
   const extra=Object.entries(catalog).map(([id,[title,initials,genres]],i)=>{
     const image=cache?.extra.find(row=>row.id==='steam_'+id);
@@ -67,9 +67,13 @@ app.whenReady().then(async()=>{
   });
   extra.push({id:'ms_jigsaw',title:'Microsoft Jigsaw',initials:'MJ',genres:'퍼즐',source:'Microsoft Store',installed:true,minutes:null,lastPlayed:null});
   extra.push({id:'bsg_eft',title:'Escape from Tarkov',initials:'EFT',genres:'슈팅, 생존',source:'Battlestate Games',installed:true,minutes:null,lastPlayed:null});
-  let eu5Compatible=true,eu5Profile;
+  let eu5Compatible=true,buildProfile;
+  const additionalGames=Object.fromEntries(Object.keys(games).map(id=>[id,{
+    installed:true,minutes:null,lastPlayed:null,art:cache?.games[id]?.art
+  }]));
   ipcMain.handle('game:library',()=>({games:{
-    eu5:{installed:true,compatible:eu5Compatible,profile:eu5Profile,minutes:630,lastPlayed:1737985200},
+    ...additionalGames,
+    eu5:{installed:true,compatible:eu5Compatible,profile:buildProfile,minutes:630,lastPlayed:1737985200},
     eu4:{installed:true,minutes:null,lastPlayed:1737913200},
     elden:{installed:false,minutes:null,lastPlayed:null}
   },extra}));
@@ -101,7 +105,8 @@ app.whenReady().then(async()=>{
   ipcMain.handle('update:status',()=>status);
   ipcMain.handle('update:check',()=>({...status,description:'확인 완료'}));
   ipcMain.handle('assets:root',()=>pathToFileURL(path.join(engineRoot,'resources')+path.sep).href);
-  ipcMain.handle('window:action',()=>{});ipcMain.handle('game:pick-path',()=>null);ipcMain.handle('folder:internal',()=>{});
+  ipcMain.handle('window:action',()=>{});ipcMain.handle('game:pick-path',()=>null);const tools=[];
+  ipcMain.handle('game:tool',(_e,id,tool)=>{tools.push([id,tool]);});
   window=new BrowserWindow({show:false,width:1440,height:900,titleBarStyle:'hidden',titleBarOverlay:{color:'#11171b',symbolColor:'#cbd3d9',height:40},webPreferences:{preload:path.join(root,'electron/preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false}});
   engine.on('event',message=>{if(!window.isDestroyed() && !projected)window.webContents.send('engine:event',message);});
   window.webContents.on('console-message',event=>{
@@ -364,12 +369,26 @@ app.whenReady().then(async()=>{
   await engine.request('selectGame',{game:'elden'});await pause(150);
   await checkArtwork('elden');
   await verify("document.querySelectorAll('[data-feature] .pending-tag').length===32","Missing unimplemented labels");
+  for(const [id,spec] of Object.entries(games)){
+    if(spec.kind!=='preview')continue;
+    await click('.game-list [data-game="'+id+'"]');
+    const preview=await engine.request('snapshot');
+    if(preview.game!==id||preview.connected)throw Error('Incorrect selection '+id);
+    const rows=preview.features.filter(row=>row.game===id);
+    if(rows.some(row=>row.ready||row.mode!=='pending'))throw Error('Preview exposed actions '+id);
+    await verify("document.querySelector('.game-heading h1').textContent==="+JSON.stringify(spec.title),"Preview title "+id);
+    await verify("!document.querySelector('.feature-row .apply-button, .feature-row .hotkey-button, .saved-review')","Preview UI must remain read-only");
+    if(!rows.length)await verify("!!document.querySelector('[data-testid=unimplemented]')","Missing preview status "+id);
+    if(!cache?.games[id]?.art?.cover&&!cache?.games[id]?.art?.hero)await checkArtwork(id);
+    else await saveScreen(id);
+  }
+  await engine.request('selectGame',{game:'elden'});await pause(140);
   const elden=await window.webContents.executeJavaScript(`document.body.innerText`);if(!elden.includes('ELDEN RING'))throw new Error('Elden list unavailable');
   await engine.request('selectGame',{game:'eu5'});await pause(130);
   const profiles=JSON.parse(fs.readFileSync(path.join(engineRoot,'resources','eu5-profile.json'),'utf8'));
   const build=profiles.profiles.find(item=>item.steamBuild==='27086590');
   if(build?.support!=='resources'||profiles.fields.length!==13)throw Error('EU5 profile missing');
-  eu5Profile={steamBuild:build.steamBuild,resourceIds:profiles.fields.map(f=>f.id)};
+  buildProfile={steamBuild:build.steamBuild,resourceIds:profiles.fields.map(f=>f.id)};
   await evaluate("window.dispatchEvent(new Event('focus'))");await pause(200);
   await verify("document.querySelector('.build-support')?.innerText.includes('27086590') && document.querySelectorAll('[data-feature] .pending-tag').length===14 && !document.querySelector('[data-feature=A1] .pending-tag')","Resource scope preview mismatch");
   await evaluate("document.querySelector('.feature-scroll').scrollTop=0");
@@ -385,10 +404,10 @@ app.whenReady().then(async()=>{
   if(!play.status()?.auto||launched.at(-1).join(':')!=='eu5:steam')throw Error('Current EU5 build did not arm automatic connection');
   await click('.mini-connect');
   projected=structuredClone(original);
-  Object.assign(projected,{country:'KOR',connected:true,processRunning:true,processId:41,offline:true,eu5Profile});
+  Object.assign(projected,{country:'KOR',connected:true,processRunning:true,processId:41,offline:true,buildProfile});
   projected.settings.savedModes={A10:0,A11:20,A12:210};
   for(const f of projected.features.filter(f=>f.game==='eu5')){
-    f.ready=eu5Profile.resourceIds.includes(f.id);
+    f.ready=buildProfile.resourceIds.includes(f.id);
     if(!f.ready)f.status='experimental-validation-hold';
   }
   await emit(projected);
@@ -397,7 +416,7 @@ app.whenReady().then(async()=>{
   await evaluate("document.querySelector('[data-feature=A11]').scrollIntoView({block:'center'})");await pause(140);
   await saveScreen('eu5-held');
   await emit(original);
-  projected=null;eu5Profile=undefined;
+  projected=null;buildProfile=undefined;
   eu5Compatible=false;
   await evaluate("window.dispatchEvent(new Event('focus'))");await pause(200);
   await verify("document.querySelector('.modifier-session-notice').innerText.includes('지원하지')","Unverified game build lacks warning");

@@ -48,21 +48,17 @@ Windows x64에서 사용하는 오프라인 싱글플레이용 트레이너입�
 
 ## 브랜치와 배포
 
-- `develop`에서 개발하고 검증한 작업을 PR로 `main`에 병합합니다. `main`은 정식 배포 기준입니다.
+- `develop`에서 `feature/<게임>`, `ui/<작업>` 등 목적별 브랜치를 만듭니다. 검증을 마친 PR을 `develop`에 합치고 배포를 준비할 때만 `main`으로 병합합니다. [모듈 및 테스트 안내](docs/modules.md)를 참고하세요.
 - 버전은 `desktop/package.json`과 `desktop/package-lock.json`에서 함께 올립니다. `desktop` 폴더에서 `npm version patch --no-git-tag-version`으로 패치 번호를 올릴 수 있습니다.
 - 두 브랜치의 푸시와 PR에서 Windows 빌드, 화면 검사, 새 설치, 바탕화면 바로가기 선택과 해제, 모의 구버전에서 실제 EXE로 업그레이드, 설정 보존, 다운그레이드 차단과 제거를 검증합니다.
 - Actions의 **Windows build and release**를 `main`에서 수동 실행할 때 `publish_tag`를 비우면 검증 후 초안만 만듭니다. 정식 배포하려면 새 버전과 일치하는 `vX.Y.Z`를 입력하세요. 이 경우 설치 파일의 해시를 확인한 다음 정식으로 게시하고 공개 업데이트 경로로 다시 받아 대조합니다. 이미 작성한 초안은 Releases에서 확인하고 직접 게시하세요.
 - Actions 빌드는 현재 GitHub 저장소를 업데이트 대상으로 사용합니다. 개인 토큰, 설정, 게임 파일, 빌드 결과물을 Git에 올리지 마세요.
 
-## 게임 이미지 추가
+## 게임과 이미지 추가
 
-치트가 없는 Steam 게임은 `desktop/electron/library-catalog.cjs`에 앱 번호와 제목, 이니셜, 장르를 등록하세요. 이 목록에 없는 게임도 Steam 설치 정보를 확인하면 자동으로 나타납니다. 로컬 Steam 캐시에서 배경과 표지를 찾고, 이미지가 없는 자리에는 게임별 이니셜을 표시합니다. 설치된 Microsoft Jigsaw와 Escape from Tarkov는 별도로 감지합니다. Escape from Tarkov는 공식 런처만 엽니다.
+게임마다 `games/<id>/game.json` 한 곳에서 등록합니다. Steam에서 설치한 게임은 등록 전에도 자동으로 검색됩니다. 게임 화면이 없는 항목은 `kind`를 `library`로 지정합니다. `preview`는 게임 실행과 미구현 표시를, `trainer`는 구현된 게임 모듈을 사용합니다. 자세한 등록 형식과 테스트 방법은 [게임 모듈 안내](docs/modules.md)를 참고하세요.
 
-기능 목록과 연결을 개발할 게임은 `desktop/shared/games.json`에 제목, 이니셜(`initials`, 대문자 또는 숫자 1~4자), 부제, 배지와 장르(`genres`)를 등록하세요. Steam 게임은 앱 번호(`steamId`, 숫자로 된 문자열)도 입력하세요. 게임별 동작과 연결 지원은 별도로 구현해야 합니다.
-
-배경·표지·아이콘 세 장을 `resources/games/`에 넣습니다. 예를 들어 EU5는 `eu5-hero.jpg`(1920×620), `eu5-cover.jpg`(300×450), `eu5-icon.jpg`(32×32)를 사용합니다. 배경은 위쪽 중앙을 기준으로 표시되고 아래로 갈수록 어두워집니다.
-
-빌드할 때 원본이 있는 항목은 그대로 복사하고, 빠진 항목에만 해당 게임의 이니셜을 넣습니다. 세 종류 모두 설치 파일에 포함되므로 실행 시 Steam이나 인터넷이 필요하지 않습니다. 새 이미지로 교체한 뒤에는 리소스를 다시 빌드하세요.
+제목, Steam 앱 번호, 장르와 이니셜(`initials`, 대문자 또는 숫자 1~4자)을 입력하세요. 전용 화면의 원본 이미지는 `games/<id>/art/`에 `hero.jpg`(1920×620), `cover.jpg`(300×450), `icon.jpg`(32×32)로 둡니다. 빌드하면 원본은 유지하고 누락한 자리에 게임 이니셜 이미지를 생성합니다. 라이브러리에서는 로컬 Steam 캐시도 사용합니다.
 
 ## Windows에서 빌드
 

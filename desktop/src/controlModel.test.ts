@@ -9,7 +9,7 @@ function fixture():Snapshot{
   return {game:'eu5',processId:7,country:'KOR',offline:true,connected:true,
     busy:false,scanning:false,processRunning:true,status:'연결됨',message:'',
     settings:{savedModes:{A:38,B:0,C:7,D:1,E:9,F:12,G:6,H:3,I:101},pins:[],sound:false,toasts:false,
-      hotkeys:true,gameHotkeys:true,eu5Path:'',eldenPath:''},
+      hotkeys:true,gameHotkeys:true,paths:{}},
     features:[
       {...base,id:'A',kind:'modifier'}, {...base,id:'B',kind:'toggle'}, {...base,id:'C',kind:'number'},
       {...base,id:'D',kind:'action'}, {...base,id:'E',kind:'modifier',mode:'internal'},

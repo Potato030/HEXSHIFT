@@ -1,6 +1,6 @@
 """Generate the desktop release resources without a game install or a previous build."""
 import argparse
-import json
+from game_catalog import MODULES, generate, write_json
 import math
 from pathlib import Path
 import re
@@ -11,7 +11,6 @@ import wave
 from PIL import Image, ImageDraw, ImageFont
 
 SOURCE = Path(__file__).resolve().parents[2] / "resources"
-CATALOG = Path(__file__).resolve().parents[1] / "shared" / "games.json"
 ART_SIZES = {"icon": (96, 96), "cover": (600, 900), "hero": (1920, 620)}
 
 
@@ -75,7 +74,7 @@ def game_artwork(folder, catalog, source):
             raise ValueError(f"Expected 1–4 uppercase letters or digits for {game} initials")
         for kind, size in ART_SIZES.items():
             name = f"{game}-{kind}.jpg"
-            original = source / name
+            original = source / game / "art" / f"{kind}.jpg"
             if original.is_file():
                 with Image.open(original, formats=["JPEG"]) as art:
                     art.load()
@@ -91,11 +90,14 @@ def main():
     output = parser.parse_args().output
     for folder in ("icons", "sounds"):
         (output / folder).mkdir(parents=True, exist_ok=True)
-    for name in ("features.json", "eu5-profile.json", "native-country-modifiers.txt"):
-        shutil.copyfile(SOURCE / name, output / name)
+    catalog, features, files = generate()
+    write_json(output / "catalog.json", catalog)
+    write_json(output / "features.json", features)
+    for name, original in files.items():
+        shutil.copyfile(original, output / name)
     app_icon(output / "icons")
     sounds(output / "sounds")
-    game_artwork(output / "games", json.loads(CATALOG.read_text(encoding="utf-8")), SOURCE / "games")
+    game_artwork(output / "games", catalog["games"], MODULES)
 
 
 if __name__ == "__main__":

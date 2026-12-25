@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "library",
+  "title": "Football Manager 26",
+  "steamId": "3551340",
+  "genres": [
+    "스포츠",
+    "시뮬레이션"
+  ],
+  "initials": "FM26"
+}

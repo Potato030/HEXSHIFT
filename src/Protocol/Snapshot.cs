@@ -1,0 +1,94 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace HEXSHIFT.Engine
+{
+    sealed partial class EngineHost
+    {
+        bool Ready(Feature f)
+        {
+            return !fixture && !scanning && !draining && settings.Offline && SupportsTraining && f.game == game && f.mode == "external" && Active.Connected && Active.Ready(f);
+        }
+
+        object Describe(Feature f)
+        {
+            var module = catalog.Modules[f.game];
+            var hold = module.Hold(f.id);
+            Binding binding;
+            var hotkey = module.Spec.kind == "trainer" && settings.Keys.TryGetValue(BindingKey(f), out binding) ? new
+            {
+                vk = binding.Vk,
+                mod = binding.Mod,
+                label = KeyLabel(binding)
+            }
+
+            : null;
+            return new
+            {
+                f.id,
+                f.label,
+                f.group,
+                f.game,
+                f.kind,
+                f.mode,
+                f.unitLabel,
+                f.canStopBusy,
+                status = hold != null ? "experimental-validation-hold" : f.status,
+                f.step,
+                f.min,
+                f.max,
+                f.value,
+                f.unitScale,
+                enabled = f.game == game && module.Enabled(f),
+                ready = Ready(f),
+                current = f.game == game ? module.Current(f) : null,
+                hotkey,
+                pinned = settings.Pins.Contains(f.game + ":" + f.id),
+                hint = hold ?? module.Hint(f)
+            };
+        }
+
+        object Snapshot()
+        {
+            return new
+            {
+                game,
+                buildProfile = Active.ProfileSummary,
+                connected = Active.Connected && !scanning && !draining,
+                busy = busy || draining,
+                scanning,
+                processRunning = selected != null,
+                processId = selected == null ? 0 : selected.Id,
+                country = Active.Country,
+                status,
+                message,
+                offline = settings.Offline,
+                settings = new
+                {
+                    savedModes = settings.SavedModes.ContainsKey(game) ? settings.SavedModes[game] : null,
+                    sound = settings.Sound,
+                    toasts = settings.Toasts,
+                    hotkeys = settings.Hotkeys,
+                    gameHotkeys = !settings.MutedHotkeys.Contains(game),
+                    pins = settings.Pins,
+                    paths = catalog.games.ToDictionary(pair => pair.Key, pair => settings.PathFor(pair.Key, pair.Value)),
+                    eu5Path = settings.Eu5,
+                    eu4Path = settings.Eu4,
+                    eldenPath = settings.Elden
+                },
+                features = features.Select(Describe).ToArray()
+            };
+        }
+    }
+}

@@ -1,6 +1,6 @@
 const fs=require('node:fs');
 const path=require('node:path');
-const catalog=require('../shared/games.json');
+const catalog=require('../shared/catalog.generated.json').games;
 
 function matchingWindows(game, sources) {
   if(!Object.hasOwn(catalog,game)) return [];
