@@ -46,7 +46,13 @@ engine.EngineClient = class IsolatedEngine extends engine.EngineClient {
       checks.push(params.game);
       if (running) return running;
     }
+    if (running && method === 'setPreferences') {
+      const prepared = await super.request(method, params, timeout);
+      running.offline = prepared.offline;
+      return running;
+    }
     if (running && (method === 'connectWhenReady' || method === 'disconnect')) {
+      if (method === 'connectWhenReady') assert.equal(running.offline, true);
       sessions.push({ method, ...params });
       running.connected = method === 'connectWhenReady';
       for (const row of running.features)
@@ -128,7 +134,7 @@ app.on('browser-window-created', (_, win) => {
       await run('window.hexshift.cancelPlay()');
       assert.equal(await run('window.hexshift.playStatus()'), null);
       running = { ...await run("window.hexshift.request('snapshot')"),
-        processRunning: true, processId: 47, offline: true };
+        processRunning: true, processId: 47, offline: false };
       await until("!!document.querySelector('.play-control button.connect-button:enabled')");
       await run("document.querySelector('.play-control button.connect-button').click()");
       await until("document.querySelector('.play-stage')?.innerText==='플레이 중'");

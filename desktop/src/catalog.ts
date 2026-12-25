@@ -13,7 +13,6 @@ type GameDefinition = {
   subtitle: string;
   badge: string;
   tool?: GameTool;
-  confirmSolo?: boolean;
   diagnostics?: boolean;
   repeat?: boolean;
   profile?: string;

@@ -42,18 +42,7 @@ export function useWorkspace() {
   const { leadersOpen, setLeadersOpen } = tools;
   const incompatible = !!currentGame.incompatible;
   const playback = usePlay({ game, snapshot, options, info, incompatible, run, report, open: setSection });
-  const {
-    progress,
-    source,
-    play,
-    endPlay,
-    connect,
-    opening,
-    playConfirm,
-    setPlayConfirm,
-    confirmDirect,
-    setConfirmDirect,
-  } = playback;
+  const { progress, source, play, endPlay, connect, opening } = playback;
   const displayState = useMemo(
     () => previewBuild(snapshot, currentGame.profile),
     [snapshot, currentGame.profile]
@@ -78,14 +67,8 @@ export function useWorkspace() {
           setReview(null);
           return;
         }
-        if (playConfirm) {
-          setPlayConfirm(false);
-          void bridge.cancelPlay().catch(report);
-          return;
-        }
         setSection(null);
         setHelpOpen(false);
-        setConfirmDirect(false);
         setLeadersOpen(false);
       }
       if (
@@ -94,7 +77,6 @@ export function useWorkspace() {
         review === null &&
         !helpOpen &&
         !leadersOpen &&
-        !confirmDirect &&
         (event.ctrlKey || event.metaKey) &&
         event.key.toLowerCase() === 'f'
       ) {
@@ -110,10 +92,7 @@ export function useWorkspace() {
     review,
     helpOpen,
     leadersOpen,
-    confirmDirect,
     restoring,
-    playConfirm,
-    report,
   ]);
   const navigate = (next: View) => {
     setView(next);

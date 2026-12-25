@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Icon } from '../Icon';
 import { sections, type Context, type Section } from '../controlModel';
 import type { DesktopOptions } from '../../shared/types';
-import { titleFor, isTrainer } from '../catalog';
+import { titleFor } from '../catalog';
 import { SwitchRow, SettingLine } from '../ui/Preferences';
 import { GameDisplay, GameKeys, SourcePanel } from './GamePreferences';
 import { PositionPicker, Volume } from '../notifications/Preferences';
@@ -77,17 +77,6 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
               )}
               {flag('alwaysOnTop', '항상 위에 표시')}
               {flag('startInLibrary', '라이브러리에서 시작')}
-              {!ctx.plain && isTrainer(game) && (
-                <SwitchRow
-                  title="싱글플레이 확인"
-                  value={!!state?.offline || o.rememberSolo.includes(game)}
-                  disabled={disabled}
-                  on={(offline) => {
-                    if (!offline) change({ rememberSolo: o.rememberSolo.filter((id) => id !== game) });
-                    void run('setPreferences', { offline });
-                  }}
-                />
-              )}
               <UpdateBlock ctx={ctx} />
               <SettingLine label="HEXSHIFT 종료">
                 <button
