@@ -57,9 +57,8 @@ export function usePlay({ game, snapshot, options, info, incompatible, run, repo
     options?.customFiles[game] && (options.localGames.includes(game) || !info?.installed) ? 'local' : 'steam';
   const canLaunch = source === 'local' || !!info?.installed;
   const connect = () => {
-    if (!snapshot) return;
-    if (snapshot.connected || snapshot.scanning) void run('disconnect');
-    else if (definition(game).confirmSolo && !snapshot.offline) setConfirmDirect(true);
+    if (!snapshot || snapshot.connected || snapshot.scanning || progress) return;
+    if (definition(game).confirmSolo && !snapshot.offline) setConfirmDirect(true);
     else void run('connect', { offline: snapshot.offline });
   };
   const [opening, setOpening] = useState(false);
@@ -67,21 +66,12 @@ export function usePlay({ game, snapshot, options, info, incompatible, run, repo
     setPlayConfirm(false);
     void bridge.cancelPlay().catch(report);
   };
-  const play = async (auto = true) => {
-    if (progress) {
-      cancelPlay();
-      return;
-    }
-    if (!snapshot || opening) return;
-    if (snapshot.connected || snapshot.scanning) {
-      connect();
-      return;
-    }
-    if (!snapshot.processRunning && !canLaunch) {
-      if (info) void bridge.openStore(game, 'steam').catch(report);
-      else open('game');
-      return;
-    }
+  const endPlay = () => {
+    if (progress) cancelPlay();
+    else if (snapshot?.connected || snapshot?.scanning) void run('disconnect');
+  };
+  const play = async (auto = true, onMissingSource = () => open('game')) => {
+    if (!snapshot || opening || progress || snapshot.connected || snapshot.scanning) return;
     setOpening(true);
     try {
       if (incompatible || !isTrainer(game)) auto = false;
@@ -90,7 +80,7 @@ export function usePlay({ game, snapshot, options, info, incompatible, run, repo
           if (!(await run('setPreferences', { offline: true }))) return;
         } else setRememberSolo(false);
       }
-      await bridge.play(game, source, auto);
+      if ((await bridge.play(game, source, auto)) === 'source') onMissingSource();
     } catch (e) {
       setPlayConfirm(false);
       report(e);
@@ -105,6 +95,7 @@ export function usePlay({ game, snapshot, options, info, incompatible, run, repo
     canLaunch,
     connect,
     play,
+    endPlay,
     cancelPlay,
     opening,
     playConfirm,

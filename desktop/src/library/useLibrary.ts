@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { DesktopOptions, GameId, LibraryInfo, Snapshot } from '../../shared/types';
+import type { DesktopOptions, GameId, LibraryInfo, LibraryPlayStatus, Snapshot } from '../../shared/types';
 import { setMembership, type Change, type Report } from '../controlModel';
-import type { Notify } from '../notifications/useNotifications';
 import { buildLibrary, sidebarGroups, type LibraryGame } from '../libraryModel';
 const bridge = window.hexshift;
 
@@ -9,13 +8,13 @@ export function useLibrary(
   game: GameId,
   options: DesktopOptions | null,
   change: Change,
-  showNotice: Notify,
   report: Report
 ) {
   const [assets, setAssets] = useState('');
   const [library, setLibrary] = useState<LibraryInfo>({ games: {}, extra: [] });
   const [plainId, setPlainId] = useState<string | null>(null);
   const [plainBusy, setPlainBusy] = useState(false);
+  const [extra, setExtra] = useState<{ id: string; status: LibraryPlayStatus } | null>(null);
   const sidebarLibrary = useRef<HTMLDivElement>(null);
 
   const revision = useRef(0);
@@ -48,23 +47,48 @@ export function useLibrary(
   }, [refresh, report]);
   const libraryItems = useMemo(() => buildLibrary(library, options, assets), [library, options, assets]);
   const plain = libraryItems.find((item) => item.id === plainId && !item.game);
+  const selectedId = plain?.installed ? plain.id : null;
+  const plainStatus = selectedId && extra?.id === selectedId ? extra.status : 'idle';
+  useEffect(() => {
+    if (!bridge || !selectedId || plainBusy) return;
+    let active = true;
+    let checking = false;
+    let timer: number | undefined;
+    const refreshStatus = async () => {
+      if (!active || checking) return;
+      window.clearTimeout(timer);
+      checking = true;
+      let status: LibraryPlayStatus = 'idle';
+      try {
+        status = await bridge.extraStatus(selectedId);
+      } catch {
+        // The explicit Play action reports any detection failure.
+      } finally {
+        checking = false;
+      }
+      if (!active) return;
+      setExtra({ id: selectedId, status });
+      if (status !== 'idle')
+        timer = window.setTimeout(refreshStatus, status === 'opening' ? 1000 : 4000);
+    };
+    void refreshStatus();
+    window.addEventListener('focus', refreshStatus);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', refreshStatus);
+    };
+  }, [selectedId, plainBusy]);
   const currentGame = plain || libraryItems.find((item) => item.game === game)!;
   const { favorites, others } = useMemo(() => sidebarGroups(libraryItems, options), [libraryItems, options]);
   const launchPlain = async (item: LibraryGame) => {
-    if (plainBusy) return;
+    if (plainBusy || plainStatus !== 'idle') return;
     setPlainBusy(true);
     try {
       if (!item.installed) await bridge.openStore(item.id, 'steam');
       else {
-        await bridge.playExtra(item.id);
-        showNotice({
-          heading: item.title,
-          message:
-            item.id === 'bsg_eft'
-              ? 'Battlestate Games 런처에서 게임을 시작하세요.'
-              : item.source + '에 실행을 요청했습니다.',
-          error: false,
-        });
+        const status = await bridge.playExtra(item.id);
+        setExtra({ id: item.id, status });
       }
     } catch (e) {
       report(e);
@@ -106,6 +130,7 @@ export function useLibrary(
     plain,
     setPlainId,
     plainBusy,
+    plainStatus,
     currentGame,
     sidebarLibrary,
     favorites,

@@ -1,4 +1,5 @@
 import { Icon } from '../Icon';
+import { connectionStatus } from '../play/labels';
 import { RecordStatus } from '../recording/RecordStatus';
 import type { Workspace } from './useWorkspace';
 import './TitleBar.css';
@@ -15,6 +16,7 @@ type Props = Pick<
   | 'searchLabel'
   | 'video'
   | 'snapshot'
+  | 'progress'
   | 'setSection'
   | 'events'
 >;
@@ -29,9 +31,11 @@ export function TitleBar({
   searchLabel,
   video,
   snapshot,
+  progress,
   setSection,
   events,
 }: Props) {
+  const connection = connectionStatus(snapshot, progress);
   return (
     <header className="titlebar">
       <div className="wordmark">
@@ -68,8 +72,8 @@ export function TitleBar({
       </label>
       {video && (video.phase === 'recording' || video.phase === 'saving') && <RecordStatus video={video} />}
       <div className="titlebar-status">
-        <span className={snapshot?.connected ? 'status-dot connected' : 'status-dot'} />
-        {snapshot?.connected ? '연결됨' : '개인 라이브러리'}
+        <span className={connection.ready ? 'status-dot connected' : 'status-dot'} />
+        {connection.label || '개인 라이브러리'}
         <button
           className="icon-button"
           aria-label="알림 기록"

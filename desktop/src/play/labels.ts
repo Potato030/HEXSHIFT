@@ -1,21 +1,43 @@
 import type { Snapshot, PlayProgress } from '../../shared/types';
+export function playReady(state: Snapshot | null) {
+  return !!state?.connected && state.processRunning && state.processId > 0 && state.offline && !state.scanning &&
+    state.features.some((row) =>
+      row.game === state.game && row.mode === 'external' &&
+      row.status !== 'experimental-validation-hold' && row.ready
+    );
+}
+
+export function connectionStatus(state: Snapshot | null, progress: PlayProgress | null) {
+  if (progress) return { ready: false, label: playLabel(state, progress) };
+  if (playReady(state)) return { ready: true, label: '연결됨' };
+  return { ready: false, label: state?.connected || state?.scanning ? '연결 중' : '' };
+}
+
+export function endPlayLabel(state: Snapshot | null, progress: PlayProgress | null) {
+  if (state?.connected) return '치트 연결 해제';
+  return progress?.auto === false ? '실행 대기 취소' : '연결 대기 취소';
+}
+
 export function playLabel(state: Snapshot | null, progress: PlayProgress | null) {
   if (progress)
     return {
+      checking: '로딩 중',
       opening: '실행 중',
-      launcher: '실행 대기',
+      launcher: '실행 중',
       confirm: '확인 대기',
       loading: '로딩 중',
-      connecting: '연결 중',
+      connecting: '로딩 중',
       canceling: '취소 중',
     }[progress.phase];
-  if (state?.scanning) return '연결 취소';
-  if (state?.connected) return '연결됨';
-  return state?.processRunning ? '연결' : '플레이';
+  if (playReady(state)) return '플레이 중';
+  if (state?.scanning || state?.connected) return '로딩 중';
+  return '플레이';
 }
 export function playHint(progress: PlayProgress) {
   const source = progress.source === 'steam' ? 'Steam' : '등록된 실행 파일';
   switch (progress.phase) {
+    case 'checking':
+      return '게임 실행 상태 확인 중';
     case 'opening':
       return source + '에서 실행 중';
     case 'launcher':
@@ -25,7 +47,7 @@ export function playHint(progress: PlayProgress) {
     case 'loading':
       return '로딩 후 자동 연결';
     case 'connecting':
-      return '게임 버전과 국가 확인 중';
+      return '치트 연결 중';
     case 'canceling':
       return '자동 연결 취소 중';
   }

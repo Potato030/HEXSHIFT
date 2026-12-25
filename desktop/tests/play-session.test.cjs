@@ -4,20 +4,22 @@ const {createPlaySession}=require('../electron/play-session.cjs');
 
 function fixture(change={},handlers={}){
   const state={game:'eu5',offline:true,processId:0,processRunning:false,busy:false,connected:false,scanning:false,...change};
-  const events=[],errors=[],requests=[],launches=[];
+  const events=[],errors=[],requests=[],launches=[],checks=[];
   let time=1000;
   const session=createPlaySession({
     state:()=>state,progress:value=>events.push(value),notice:e=>errors.push(e),now:()=>time,
-    launch:async(g,s,active)=>{if(active())launches.push([g,s]);},
+    checkProcess:async game=>{checks.push(game);return {...state};},
+    prepareLaunch:async(g,s)=>async()=>{launches.push([g,s]);},
     request:async(method,params)=>{requests.push({method,...params});return {waiting:true};},
     ...handlers
   });
   async function tick(ms=750,patch={}){time+=ms;Object.assign(state,patch);await session.tick();}
-  return {session,state,events,errors,requests,launches,tick};
+  return {session,state,events,errors,requests,launches,checks,tick};
 }
 test('Steam starts once and waits through launcher and save load before attachment',async()=>{
-  const {session,errors,requests,launches,tick}=fixture();
+  const {session,errors,requests,launches,tick,checks}=fixture();
   await session.start('eu5','steam',true);
+  assert.deepEqual(checks,['eu5','eu5']);
   await assert.rejects(session.start('eu5','steam',true));
   await tick(60000);
   assert.equal(session.status().phase,'launcher');
@@ -34,6 +36,107 @@ test('Steam starts once and waits through launcher and save load before attachme
   assert.equal(requests.length,2);
   assert.deepEqual(launches,[['eu5','steam']]);
   assert.deepEqual(errors,[]);
+});
+test('every trainer uses the live process, never a cached launcher decision',async()=>{
+  const {games,isTrainer}=require('../electron/game-catalog.cjs');
+  for(const game of Object.keys(games).filter(isTrainer))for(const source of ['steam','local']){
+    const {session,requests,events}=fixture({game},{
+      checkProcess:async()=>({game,processRunning:true,processId:42,offline:true}),
+      prepareLaunch:assert.fail
+    });
+    await session.start(game,source,true);
+    assert.deepEqual(requests,[{method:'connectWhenReady',game,processId:42}]);
+    assert.ok(!events.some(e=>e?.phase==='opening'||e?.phase==='launcher'));
+  }
+});
+test('a game starting during launcher lookup is attached without opening it twice',async()=>{
+  for(const source of ['steam','local']){
+    let running=false;
+    const {session,requests}=fixture({},{
+      checkProcess:async()=>({game:'eu5',offline:true,processRunning:running,processId:running?73:0}),
+      prepareLaunch:async()=>{running=true;return assert.fail;}
+    });
+    await session.start('eu5',source,true);
+    assert.deepEqual(requests,[{method:'connectWhenReady',game:'eu5',processId:73}]);
+  }
+});
+test('a stale running snapshot does not suppress a real launch',async()=>{
+  const {session,requests,launches}=fixture({processRunning:true,processId:17},{
+    checkProcess:async()=>({game:'eu5',processRunning:false,processId:0,offline:true}),
+  });
+  await session.start('eu5','steam',true);
+  assert.equal(session.status().phase,'launcher');
+  assert.deepEqual(launches,[['eu5','steam']]);
+  assert.equal(requests.length,0);
+});
+test('heartbeat during the final launch check cannot connect after cancellation or a game switch',async()=>{
+  for(const action of ['cancel','switch','timeout']){
+    let checked=0,resume;
+    const {session,state,tick,requests,launches}=fixture({},{
+      checkProcess:async()=>++checked===1?{...state}:new Promise(resolve=>resume=resolve)
+    });
+    const started=session.start('eu5','steam',true);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(checked,2);
+    await tick(1,{processRunning:true,processId:77});
+    assert.equal(session.status().phase,'checking');
+    if(action==='cancel')await session.cancel();
+    if(action==='switch')await tick(1,{game:'eu4'});
+    if(action==='timeout')await tick(610000);
+    resume({...state,game:'eu5'});
+    await started;
+    assert.equal(session.status(),null);
+    assert.equal(requests.length+launches.length,0,action);
+  }
+});
+test('a live game needs no launch source and a failed recheck never opens a path',async()=>{
+  for(const failure of [false,true]){
+    let checked=0;
+    const {session,state,requests}=fixture({},{
+      checkProcess:async()=>{
+        if(++checked===1)return {...state};
+        if(failure)throw Error('cannot verify process');
+        return {...state,processRunning:true,processId:94};
+      },
+      prepareLaunch:async()=>failure?assert.fail:null
+    });
+    const start=session.start('eu5','local',true);
+    if(failure){
+      await assert.rejects(start,/cannot verify process/);
+      assert.equal(session.status(),null);
+      assert.deepEqual(requests,[]);
+    }else{
+      assert.equal(await start,undefined);
+      assert.deepEqual(requests,[{method:'connectWhenReady',game:'eu5',processId:94}]);
+    }
+  }
+});
+test('a canceled, ambiguous or failed process check can never launch or attach',async()=>{
+  let release;
+  const held=fixture({},{checkProcess:()=>new Promise(r=>release=r)});
+  const start=held.session.start('eu5','steam',true);
+  assert.equal(held.session.status().phase,'checking');
+  await assert.rejects(held.session.start('eu5','steam',true));
+  await held.session.cancel();
+  release(held.state);await start;
+  assert.equal(held.session.status(),null);
+  assert.equal(held.launches.length+held.requests.length,0);
+  for(const checkProcess of [async()=>{throw Error('ambiguous');},async()=>null,
+    async()=>({game:'eu5',processRunning:true,processId:0}),async()=>({game:'eu4',processRunning:false,processId:0})]){
+    const t=fixture({},{checkProcess});
+    await assert.rejects(t.session.start('eu5','steam',true));
+    assert.equal(t.session.status(),null);
+    assert.equal(t.launches.length+t.requests.length,0);
+  }
+});
+test('source selection and launch-only requests never attach to an existing game',async()=>{
+  const missing=fixture({},{prepareLaunch:async()=>null});
+  assert.equal(await missing.session.start('eu5','steam',true),'source');
+  assert.equal(missing.session.status(),null);
+  const plain=fixture({processRunning:true,processId:21});
+  await plain.session.start('eu5','local',false);
+  assert.equal(plain.launches.length+plain.requests.length,0);
+  assert.equal(plain.session.status(),null);
 });
 test('EU4 requires a confirmed single-player session even when already running',async()=>{
   const {session,tick,requests,launches}=fixture({game:'eu4',processId:8,processRunning:true,offline:false});
@@ -76,9 +179,10 @@ test('never attach after timeout, cancellation, selection change or process repl
 test('cancelling while resolving Steam paths prevents late launch',async()=>{
   let release,opened=false;
   const {session}=fixture({},{
-    launch:async(_g,_s,active)=>{await new Promise(resolve=>release=resolve);if(active())opened=true;}
+    prepareLaunch:async()=>{await new Promise(resolve=>release=resolve);return async()=>{opened=true;};}
   });
   const job=session.start('eu5','steam',true);
+  await new Promise(resolve=>setImmediate(resolve));
   await session.cancel();
   release();await job;
   assert.equal(opened,false);
@@ -91,7 +195,7 @@ test('do not retry access, version or launch failures',async()=>{
   await tick(5000);await tick(10000);
   assert.deepEqual(errors,['unsupported build']);
   assert.equal(session.status(),null);
-  const bad=fixture({},{launch:async()=>{throw Error('no steam');}});
+  const bad=fixture({},{prepareLaunch:async()=>{throw Error('no steam');}});
   await assert.rejects(bad.session.start('eu5','steam',true),/no steam/);
   assert.equal(bad.session.status(),null);
 });

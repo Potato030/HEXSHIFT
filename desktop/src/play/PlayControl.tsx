@@ -3,7 +3,8 @@ import { definition, executableName, isTrainer } from '../catalog';
 import type { Store } from '../../shared/types';
 import { Icon } from '../Icon';
 import { SteamMark } from '../library/Library';
-import { playHint, playLabel, type Context } from '../controlModel';
+import type { Context } from '../controlModel';
+import { endPlayLabel, playLabel, playReady } from './labels';
 
 export function PlayControl({ ctx }: { ctx: Context }) {
   const { game, state, source, working, progress } = ctx;
@@ -16,27 +17,28 @@ export function PlayControl({ ctx }: { ctx: Context }) {
   const running = !!state?.processRunning;
   const locked = working || !!progress || running || !state;
   const plainOnly = ctx.incompatible || !isTrainer(game);
+  const active = !!(progress || state?.scanning || state?.connected);
+  const ready = !progress && playReady(state);
   const label =
-    running && plainOnly && !progress && !state?.connected
+    running && plainOnly && !active
       ? '실행 중'
-      : ctx.incompatible && !progress && !state?.connected && canLaunch
+      : ctx.incompatible && !active && canLaunch
         ? '게임만 실행'
         : playLabel(state, progress);
-  const text = progress
-    ? '대기 또는 연결 취소'
-    : state?.connected
-      ? '게임 연결 해제'
-      : state?.scanning
-        ? '연결 취소'
-        : plainOnly && canLaunch
-          ? '모드 없이 실행'
-          : running
-            ? '실행 중인 게임에 연결'
-            : canLaunch
-              ? (source === 'steam' ? 'Steam' : '등록된 실행 파일') + '에서 실행 후 자동 연결'
-              : '게임 출처 선택';
+  const text = plainOnly && canLaunch
+    ? '모드 없이 실행'
+    : running
+      ? '실행 중인 게임에 연결'
+      : canLaunch
+        ? (source === 'steam' ? 'Steam' : '등록된 실행 파일') + '에서 실행 후 자동 연결'
+        : '게임 출처 선택';
+  const endLabel = endPlayLabel(state, progress);
   useEffect(() => {
     if (!open) return;
+    if (active) {
+      setOpen(false);
+      return;
+    }
     const dismiss = (event: Event) => {
       if (!ref.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -54,14 +56,10 @@ export function PlayControl({ ctx }: { ctx: Context }) {
       document.removeEventListener('focusin', dismiss);
       document.removeEventListener('keydown', key);
     };
-  }, [open]);
+  }, [open, active]);
   function start() {
-    if (!progress && !running && !state?.connected && !state?.scanning && !canLaunch) {
-      setOpen(true);
-      return;
-    }
     setOpen(false);
-    ctx.play();
+    ctx.play(true, () => setOpen(true));
   }
   function store(id: Store) {
     setOpen(false);
@@ -78,45 +76,50 @@ export function PlayControl({ ctx }: { ctx: Context }) {
   const stores: Store[] = ['steam', ...(Object.keys(definition(game).stores || {}) as Store[])];
   return (
     <div className="play-control toolbar" ref={ref}>
-      <div className="connect-pill">
-        <button
-          className="connect-button"
-          aria-label={label}
-          onClick={start}
-          data-tip={text}
-          disabled={
-            !state ||
-            progress?.phase === 'canceling' ||
-            (!progress && working && !state.scanning) ||
-            (running && plainOnly && !progress && !state.connected)
-          }
-        >
-          {progress ? (
-            <>
-              <span className="spinner small" />
-              <span className="play-stage">{label}</span>
-              <span className="cancel-word">취소</span>
-            </>
-          ) : (
-            <>
-              <Icon name={state?.connected ? 'check' : state?.scanning ? 'stop' : 'play'} size={17} />
+      <div className="connect-pill" data-play-state={ready ? 'playing' : active ? 'loading' : 'idle'}>
+        {active ? (
+          <>
+            <span className="connect-button play-stage" role="status" aria-atomic="true">
+              {!ready && <span aria-hidden="true" className="spinner small" />}
               {label}
-            </>
-          )}
-        </button>
-        <button
-          ref={dropdown}
-          className="connect-dropdown"
-          aria-label="게임 연결 메뉴"
-          data-trigger="connect"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <Icon name="chevron" size={16} />
-        </button>
+            </span>
+            <button
+              className="connect-dropdown play-disconnect"
+              aria-label={endLabel}
+              data-tip={endLabel}
+              disabled={progress?.phase === 'canceling' || (!progress && working && !state?.scanning)}
+              onClick={ctx.endPlay}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              className="connect-button"
+              aria-label={label}
+              onClick={start}
+              data-tip={text}
+              disabled={!state || working || (running && plainOnly)}
+            >
+              <Icon name="play" size={17} />
+              {label}
+            </button>
+            <button
+              ref={dropdown}
+              className="connect-dropdown"
+              aria-label="게임 연결 메뉴"
+              data-trigger="connect"
+              aria-haspopup="menu"
+              aria-expanded={open}
+              onClick={() => setOpen((v) => !v)}
+            >
+              <Icon name="chevron" size={16} />
+            </button>
+          </>
+        )}
       </div>
-      {open && (
+      {open && !active && (
         <div className="menu-surface game-pop pop-connect" role="menu" aria-label="게임 출처 선택">
           <button
             className="menu-action plain-launch"
@@ -130,20 +133,7 @@ export function PlayControl({ ctx }: { ctx: Context }) {
             <Icon name="play" size={17} />
             모드 없이 실행
           </button>
-          {progress && (
-            <button
-              className="menu-action"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                ctx.cancelPlay();
-              }}
-            >
-              <Icon name="stop" size={16} />
-              대기 취소
-            </button>
-          )}
-          {running && (!plainOnly || state?.connected) && !progress && (
+          {running && !plainOnly && (
             <button
               className="menu-action"
               role="menuitem"
@@ -154,7 +144,7 @@ export function PlayControl({ ctx }: { ctx: Context }) {
               }}
             >
               <Icon name="link" size={17} />
-              {state?.connected ? '연결 해제' : '실행 중인 게임에 직접 연결'}
+              실행 중인 게임에 직접 연결
             </button>
           )}
           <div className="fly-divider" />
@@ -234,9 +224,7 @@ export function PlayControl({ ctx }: { ctx: Context }) {
               <small>또는 여기에 파일 끌어 놓기</small>
             </button>
           )}
-          {progress ? (
-            <p className="fly-note">{playHint(progress)}</p>
-          ) : running && isTrainer(game) ? (
+          {running && isTrainer(game) ? (
             <p className="fly-note">게임을 종료한 뒤 변경하세요.</p>
           ) : !canLaunch && isTrainer(game) ? (
             <p className="fly-note">{executableName(game)} 파일을 선택하세요.</p>
