@@ -3,7 +3,7 @@ import type { Workspace } from '../app/useWorkspace';
 import { isTrainer } from '../catalog';
 import type { Feature } from '../model';
 import { featureGroups } from './featureGroups';
-import { playHint } from '../play/labels';
+import { connectionStatus, playHint } from '../play/labels';
 import { PlayControl } from '../play/PlayControl';
 import { GameToolbar } from './GameToolbar';
 import { GameFacts } from './GameFacts';
@@ -20,8 +20,6 @@ type Props = Pick<
   | 'setReview'
   | 'sessionId'
   | 'progress'
-  | 'setPlayConfirm'
-  | 'cancelPlay'
   | 'navigate'
   | 'working'
   | 'run'
@@ -43,8 +41,6 @@ export function GameScreen({
   setReview,
   sessionId,
   progress,
-  setPlayConfirm,
-  cancelPlay,
   navigate,
   working,
   run,
@@ -56,6 +52,7 @@ export function GameScreen({
   setCollapsed,
   setKeyFeature,
 }: Props) {
+  const connection = connectionStatus(snapshot, progress);
   const groups = useMemo(
     () => featureGroups(displayState?.features ?? [], game, search),
     [displayState?.features, game, search]
@@ -111,16 +108,6 @@ export function GameScreen({
           </>
         )}
       </header>
-      {progress && (
-        <div className="play-progress" role="status">
-          <span className="spinner small" />
-          <span>{playHint(progress)}</span>
-          {progress.phase === 'confirm' && <button onClick={() => setPlayConfirm(true)}>확인</button>}
-          <button disabled={progress.phase === 'canceling'} onClick={cancelPlay}>
-            대기 취소
-          </button>
-        </div>
-      )}
       {startupError && (
         <div className="inline-banner error">
           <Icon name="info" size={16} />
@@ -220,7 +207,8 @@ export function GameScreen({
           {progress ? playHint(progress) : snapshot?.message || snapshot?.status || '연결 대기'}
         </span>
         <span className="statusbar-end">
-          {snapshot?.connected ? '연결됨 · ' + snapshot.country : progress ? '실행 대기' : '연결 대기'}
+          {connection.label || '연결 대기'}
+          {connection.ready && snapshot?.country ? ' · ' + snapshot.country : ''}
         </span>
       </footer>
     </>

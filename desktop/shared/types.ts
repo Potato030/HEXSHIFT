@@ -77,10 +77,11 @@ export type DesktopOptions = {
   librarySort: 'recent' | 'title';
 };
 export type GameSource = 'steam' | 'local';
+export type LibraryPlayStatus = 'idle' | 'opening' | 'running';
 export type Store = 'steam' | 'epic' | 'gog';
 export type PlayProgress = {
   game: GameId;
-  phase: 'opening' | 'launcher' | 'confirm' | 'loading' | 'connecting' | 'canceling';
+  phase: 'checking' | 'opening' | 'launcher' | 'confirm' | 'loading' | 'connecting' | 'canceling';
   auto: boolean;
   source: GameSource;
 };
@@ -109,8 +110,9 @@ export type SteamEntry = GameInfo & {
 export type LibraryInfo = { games: Partial<Record<GameId, GameInfo>>; extra: SteamEntry[] };
 export interface HEXSHIFTBridge {
   libraryInfo(): Promise<LibraryInfo>;
-  playExtra(id: string): Promise<void>;
-  play(game: GameId, source: GameSource, auto: boolean): Promise<void>;
+  playExtra(id: string): Promise<LibraryPlayStatus>;
+  extraStatus(id: string): Promise<LibraryPlayStatus>;
+  play(game: GameId, source: GameSource, auto: boolean): Promise<'source' | void>;
   cancelPlay(): Promise<void>;
   playStatus(): Promise<PlayProgress | null>;
   openStore(game: string, store: Store): Promise<void>;

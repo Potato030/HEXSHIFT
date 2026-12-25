@@ -7,21 +7,20 @@ const { steamExecutable, gameInfo, steamUri } = require('./game-info.cjs');
 function registerPlay({ handle, state, closing, broadcast, engine, preferences, dialog, shell, mainWindow }) {
   const playSession = require('./play-session.cjs').createPlaySession({
     state,
+    checkProcess: (game) => engine.request('checkGameProcess', { game }),
     request: (method, params) => engine.request(method, params),
     progress: (data) => broadcast({ event: 'play', data }),
     notice: (message) =>
       broadcast({ event: 'notice', data: { heading: '자동 연결 중지', message, error: true } }),
-    async launch(game, source, valid) {
-      const active = () =>
-        valid() && !closing() && state()?.game === game && !state().connected && !state().processRunning;
+    async prepareLaunch(game, source, valid) {
       const opts = preferences.get();
       const local = source === 'local';
       const target = local ? opts.customFiles[game] : await steamExecutable(game);
       const installed = await gameInfo();
-      if (local && (!target || (!opts.localGames.includes(game) && installed[game]?.installed)))
-        throw Error('먼저 게임 실행 파일을 등록하세요.');
+      if (!valid() || closing()) return;
+      if (local ? !target || (!opts.localGames.includes(game) && installed[game]?.installed)
+                : !installed[game]?.installed) return;
       const url = local ? null : steamUri(game, installed);
-      if (!active()) return;
       if (target) {
         gameExecutable(game, target);
         if (!fs.statSync(target).isFile()) throw Error('게임 실행 파일을 다시 선택하세요.');
@@ -29,11 +28,13 @@ function registerPlay({ handle, state, closing, broadcast, engine, preferences, 
           await engine.request('setGamePath', { game, path: target });
         }
       }
-      if (!active()) return;
-      if (local) {
-        const error = await shell.openPath(target);
-        if (error) throw Error(error);
-      } else await shell.openExternal(url);
+      return async () => {
+        if (!valid() || closing()) return;
+        if (local) {
+          const error = await shell.openPath(target);
+          if (error) throw Error(error);
+        } else await shell.openExternal(url);
+      };
     },
   });
   handle('game:play', (game, source, auto) => {

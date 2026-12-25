@@ -1,5 +1,6 @@
 import { Icon, type IconName } from '../Icon';
 import { isTrainer } from '../catalog';
+import { endPlayLabel, playReady } from '../play/labels';
 import { GameArt } from '../library/Library';
 import type { LibraryGame } from '../libraryModel';
 import type { Workspace } from './useWorkspace';
@@ -31,6 +32,7 @@ type Props = Pick<
   | 'progress'
   | 'opening'
   | 'plainBusy'
+  | 'plainStatus'
   | 'openGame'
   | 'report'
   | 'game'
@@ -42,6 +44,7 @@ type Props = Pick<
   | 'navigate'
   | 'launchPlain'
   | 'play'
+  | 'endPlay'
   | 'settingsOpen'
   | 'sidebarLibrary'
   | 'favorites'
@@ -58,6 +61,7 @@ export function Sidebar({
   progress,
   opening,
   plainBusy,
+  plainStatus,
   openGame,
   report,
   game,
@@ -69,6 +73,7 @@ export function Sidebar({
   navigate,
   launchPlain,
   play,
+  endPlay,
   settingsOpen,
   sidebarLibrary,
   favorites,
@@ -76,6 +81,8 @@ export function Sidebar({
   update,
   asset,
 }: Props) {
+  const attached = !progress && playReady(snapshot);
+  const plainOnly = !isTrainer(game) || currentGame.incompatible;
   const sidebar = (items: LibraryGame[], favorite: boolean) => (
     <section className={favorite ? 'sidebar-favorites' : 'sidebar-others'}>
       <div className="library-label">
@@ -104,7 +111,7 @@ export function Sidebar({
           >
             <GameArt item={item} kind="icon" />
             <span>{item.title}</span>
-            {item.game === game && snapshot?.connected && <i className="status-dot connected" />}
+            {item.game === game && attached && <i className="status-dot connected" />}
           </button>
         ))}
       </nav>
@@ -122,42 +129,42 @@ export function Sidebar({
           className="mini-connect"
           aria-label={
             plain
-              ? plain.id === 'bsg_eft'
-                ? '런처 열기'
-                : plain.installed
-                  ? '모드 없이 실행'
-                  : '상점 열기'
-              : progress
-                ? '실행 대기 취소'
-                : snapshot?.connected
-                  ? '연결 해제'
-                  : snapshot?.processRunning
-                    ? '실행 중인 게임에 연결'
-                    : source === 'local'
-                      ? '등록된 게임 실행'
-                      : canLaunch
-                        ? 'Steam에서 플레이'
-                        : '게임 출처 확인'
+              ? plainStatus === 'running'
+                ? '실행 중'
+                : plainStatus === 'opening'
+                  ? '실행 대기'
+                  : plain.id === 'bsg_eft'
+                    ? '런처 열기'
+                    : plain.installed
+                      ? '모드 없이 실행'
+                      : '상점 열기'
+              : progress || snapshot?.scanning || snapshot?.connected
+                ? endPlayLabel(snapshot, progress)
+                : snapshot?.processRunning
+                  ? plainOnly ? '실행 중' : '실행 중인 게임에 연결'
+                  : source === 'local'
+                    ? '등록된 게임 실행'
+                    : canLaunch
+                      ? 'Steam에서 플레이'
+                      : '게임 출처 확인'
           }
           disabled={
             plain
-              ? plainBusy
+              ? plainBusy || plainStatus !== 'idle'
               : !snapshot ||
-                opening ||
+                (opening && !progress) ||
                 progress?.phase === 'canceling' ||
                 (!progress && working && !snapshot.scanning) ||
-                ((!isTrainer(game) || currentGame.incompatible) &&
-                  snapshot.processRunning &&
-                  !snapshot.connected &&
-                  !progress)
+                (plainOnly && snapshot.processRunning && !snapshot.connected && !progress)
           }
           onClick={() => {
             navigate('custom');
             if (plain) void launchPlain(plain);
+            else if (progress || snapshot?.connected || snapshot?.scanning) endPlay();
             else play();
           }}
         >
-          <Icon name={progress ? 'stop' : snapshot?.connected ? 'check' : 'play'} size={15} />
+          <Icon name={!plain && (progress || snapshot?.connected || snapshot?.scanning) ? 'close' : 'play'} size={15} />
         </button>
       </div>
       <nav className="main-nav" aria-label="현재 게임 메뉴">

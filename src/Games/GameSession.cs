@@ -86,18 +86,21 @@ namespace HEXSHIFT.Engine
             Save();
         }
 
-        void RefreshProcess()
+        // A Play request needs to distinguish "not running" from an ambiguous
+        // or inaccessible process. Only the former is safe to launch.
+        string RefreshProcess()
         {
             if (fixture)
             {
                 status = "테스트 모드 · 게임 프로세스 접근 안 함";
-                return;
+                return null;
             }
 
             try
             {
                 string path = settings.PathFor(game, Spec);
                 var matches = new List<Process>();
+                bool unverified = false;
                 var name = Path.GetFileNameWithoutExtension(Spec.executable);
                 foreach (var candidate in Process.GetProcessesByName(name))
                 {
@@ -106,10 +109,14 @@ namespace HEXSHIFT.Engine
                         if (String.Equals(candidate.MainModule.FileName, path, StringComparison.OrdinalIgnoreCase))
                             matches.Add(candidate);
                         else
+                        {
+                            unverified = true;
                             candidate.Dispose();
+                        }
                     }
                     catch
                     {
+                        unverified = true;
                         candidate.Dispose();
                     }
                 }
@@ -123,9 +130,11 @@ namespace HEXSHIFT.Engine
                     if (selected != null)
                         selected.Dispose();
                     selected = null;
-                    status = matches.Count > 1 ? "여러 게임 프로세스 감지 · 하나만 실행하세요" : File.Exists(path) ? "설치 확인 · 게임 꺼짐" : "설치되지 않음 / 경로 미등록";
+                    string problem = matches.Count > 1 ? "여러 게임 프로세스 감지 · 하나만 실행하세요" :
+                        unverified ? "실행 중인 게임의 경로와 권한을 확인하세요." : null;
+                    status = problem ?? (File.Exists(path) ? "설치 확인 · 게임 꺼짐" : "설치되지 않음 / 경로 미등록");
                     UnregisterKeys();
-                    return;
+                    return problem;
                 }
 
                 var found = matches[0];
@@ -149,8 +158,9 @@ namespace HEXSHIFT.Engine
                         }
                 }
 
-                status = scanning ? "국가 데이터 확인 중…" : Active.Status;
+                status = scanning ? "게임 연결 중…" : Active.Status;
                 RegisterKeys();
+                return null;
             }
             catch (Exception e)
             {
@@ -158,6 +168,7 @@ namespace HEXSHIFT.Engine
                     Detach();
                 status = "프로세스 확인 실패";
                 message = e.Message;
+                return status;
             }
         }
 
@@ -206,7 +217,7 @@ namespace HEXSHIFT.Engine
 
             if (!Active.Connected)
                 throw new InvalidOperationException("게임이 변경되었습니다. 다시 연결하세요.");
-            message = Active.Country + " · 직접 연결";
+            message = String.IsNullOrWhiteSpace(Active.Country) ? "" : Active.Country + " · 직접 연결";
         }
 
         void Detach()
@@ -215,6 +226,7 @@ namespace HEXSHIFT.Engine
             if (connectCancellation != null)
                 connectCancellation.Cancel();
             Active.Disconnect();
+            message = "";
             sessionPid = 0;
             sessionTicks = 0;
         }

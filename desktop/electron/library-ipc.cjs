@@ -4,6 +4,7 @@ const { games } = require('./game-catalog.cjs');
 const { libraryInfo, storeUri, extraSteamUri, steamExecutable } = require('./game-info.cjs');
 const { fileBuild } = require('./build-compatibility.cjs');
 const { jigsawInstalled, battlestateLauncher } = require('./other-launchers.cjs');
+const { createLibraryPlay } = require('./library-play.cjs');
 
 async function loadLibrary(engineRoot, preferences) {
   const data = await libraryInfo();
@@ -23,20 +24,18 @@ async function loadLibrary(engineRoot, preferences) {
   }
   return data;
 }
-function registerLibrary({ handle, engineRoot, preferences, shell, locked }) {
-  handle('game:library', () => loadLibrary(engineRoot, preferences));
-  handle('game:store', (game, store) => shell.openExternal(storeUri(game, store)));
-  handle('game:play-extra', async (id) => {
-    if (locked()) throw Error('진행 중인 실행 요청을 먼저 확인하세요.');
-    if (id === 'bsg_eft') {
-      const launcher = await battlestateLauncher();
-      if (!launcher) throw Error('Battlestate Games 런처 설치를 확인하세요.');
+async function prepareExtra(id, shell) {
+  if (id === 'bsg_eft') {
+    const launcher = await battlestateLauncher();
+    if (!launcher) throw Error('Battlestate Games 런처 설치를 확인하세요.');
+    return async () => {
       const error = await shell.openPath(launcher);
       if (error) throw Error(error);
-      return;
-    }
-    if (id === 'ms_jigsaw' && jigsawInstalled()) {
-      return new Promise((resolve, reject) =>
+    };
+  }
+  if (id === 'ms_jigsaw' && jigsawInstalled()) {
+    return () =>
+      new Promise((resolve, reject) =>
         require('node:child_process').execFile(
           path.join(process.env.SystemRoot, 'explorer.exe'),
           ['shell:AppsFolder\\Microsoft.MicrosoftJigsaw_8wekyb3d8bbwe!App'],
@@ -44,8 +43,24 @@ function registerLibrary({ handle, engineRoot, preferences, shell, locked }) {
           (error) => (error && error.code !== 1 ? reject(error) : resolve())
         )
       );
-    }
-    await shell.openExternal(await extraSteamUri(id));
+  }
+  const url = await extraSteamUri(id);
+  return () => shell.openExternal(url);
+}
+function registerLibrary({ handle, engineRoot, preferences, shell, locked }) {
+  let installed = new Set();
+  const selected = (id) => {
+    if (!installed.has(id)) throw Error('라이브러리의 설치된 게임을 선택하세요.');
+    return id;
+  };
+  const play = createLibraryPlay({ prepare: (id) => prepareExtra(id, shell), locked });
+  handle('game:library', async () => {
+    const library = await loadLibrary(engineRoot, preferences);
+    installed = new Set(library.extra.filter((game) => game.installed).map((game) => game.id));
+    return library;
   });
+  handle('game:store', (game, store) => shell.openExternal(storeUri(game, store)));
+  handle('game:extra-status', (id) => play.status(selected(id)));
+  handle('game:play-extra', (id) => play.start(selected(id)));
 }
 module.exports = { registerLibrary, loadLibrary };

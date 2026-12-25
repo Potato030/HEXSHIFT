@@ -66,6 +66,9 @@ def run():
             for key, spec in catalog['games'].items():
                 snapshot = request('selectGame', {'game': key})
                 assert snapshot['game'] == key and not snapshot['connected']
+                checked = request('checkGameProcess', {'game': key})
+                assert checked['game'] == key and not checked['processRunning'] and not checked['connected']
+                request('checkGameProcess', {'game': 'not-selected'}, False)
                 assert not any(f['ready'] for f in snapshot['features'])
                 if spec['kind'] == 'preview':
                     request('connect', {'offline': True}, False)

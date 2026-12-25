@@ -1,7 +1,7 @@
 // A single explicit Play request follows the selected game through the store launcher.
 // Progress is driven by the existing engine heartbeat, even with the window minimized.
 const { knownGame, isTrainer } = require('./game-catalog.cjs');
-function createPlaySession({ state, launch, request, progress, notice, now = Date.now }) {
+function createPlaySession({ state, checkProcess, prepareLaunch, request, progress, notice, now = Date.now }) {
   let current = null;
   const status = () =>
     current ? { game: current.game, phase: current.phase, auto: current.auto, source: current.source } : null;
@@ -30,10 +30,9 @@ function createPlaySession({ state, launch, request, progress, notice, now = Dat
       .finally(() => finish(job));
     return job.canceling;
   }
-  async function tick() {
+  async function tick(s = state()) {
     const job = current;
     if (!job || job.phase === 'canceling') return;
-    const s = state();
     if (!s || s.game !== job.game || s.connected) {
       finish(job);
       return;
@@ -48,7 +47,7 @@ function createPlaySession({ state, launch, request, progress, notice, now = Dat
       );
       return;
     }
-    if (job.opening) return;
+    if (job.preparing) return;
     if (job.auto && job.confirmed && !s.offline) {
       finish(job);
       return;
@@ -115,14 +114,13 @@ function createPlaySession({ state, launch, request, progress, notice, now = Dat
     )
       throw Error('현재 게임과 실행 상태를 확인하세요.');
     if (!isTrainer(game)) auto = false;
-    if (s.processRunning && !auto) throw Error('게임이 이미 실행 중입니다.');
     const job = {
       game,
       source,
       auto,
       confirmed: s.offline,
-      wasRunning: s.processRunning,
-      opening: !s.processRunning,
+      wasRunning: false,
+      preparing: true,
       until: now() + 10 * 60_000,
       pid: 0,
       next: 0,
@@ -130,12 +128,42 @@ function createPlaySession({ state, launch, request, progress, notice, now = Dat
       attempt: false,
     };
     current = job;
-    phase(job, 'opening');
+    // Reserve the request before awaiting anything. An engine heartbeat can
+    // arrive during either check, including the one sent by the check itself.
+    const active = () => current === job && state()?.game === game;
+    const inspect = async () => {
+      const latest = await checkProcess(game);
+      if (!active()) return null;
+      if (!latest || latest.game !== game || latest.connected || latest.busy || latest.scanning ||
+          typeof latest.processRunning !== 'boolean' || !Number.isSafeInteger(latest.processId) ||
+          (latest.processRunning ? latest.processId <= 0 : latest.processId !== 0))
+        throw Error('게임 실행 상태를 확인할 수 없습니다.');
+      return latest;
+    };
+    phase(job, 'checking');
     try {
-      if (job.opening) await launch(game, source, () => job === current);
-      if (current !== job) return;
-      job.opening = false;
-      void tick();
+      let latest = await inspect(), launch;
+      if (!latest || !active()) return finish(job);
+      if (!latest.processRunning) {
+        launch = await prepareLaunch(game, source, active);
+        if (!active()) return finish(job);
+        // Steam discovery and changing the selected executable are asynchronous.
+        // Check again immediately before opening the URL or the local file.
+        latest = await inspect();
+        if (!latest || !active()) return finish(job);
+      }
+      job.wasRunning = latest.processRunning;
+      if (!job.wasRunning) {
+        if (!launch) {
+          finish(job);
+          return 'source';
+        }
+        phase(job, 'opening');
+        await launch();
+        if (!active()) return finish(job);
+      }
+      job.preparing = false;
+      void tick(latest);
     } catch (error) {
       if (current === job) {
         finish(job);

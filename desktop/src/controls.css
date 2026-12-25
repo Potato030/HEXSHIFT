@@ -32,7 +32,7 @@
 .save-pill[data-enabled=true] small{color:var(--accent);background:#18202570}
 .toolbar .connect-pill{padding:1px;gap:0}
 .toolbar .connect-button{color:#343a43;background:#fff;font-size:18px;min-width:114px;height:42px;gap:7px;border-radius:22px;padding:0 17px;font-weight:550;white-space:nowrap}
-.toolbar .connect-button:not(:disabled):hover{color:#11171c;box-shadow:0 0 0 2px #ffffff69}
+.toolbar .connect-button:enabled:hover{color:#11171c;box-shadow:0 0 0 2px #ffffff69}
 .toolbar .connect-button svg{fill:currentColor}
 .toolbar .connect-dropdown{height:40px;width:37px;padding:0;color:white}
 .toolbar .connect-dropdown svg{stroke-width:2.5}
