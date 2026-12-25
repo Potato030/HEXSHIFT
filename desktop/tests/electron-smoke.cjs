@@ -1,6 +1,8 @@
 // Hidden integration fixture: never discovers or opens a game process.
 const {app,BrowserWindow,ipcMain}=require('electron');
 const fs=require('node:fs');const path=require('node:path');const {pathToFileURL}=require('node:url');
+const {createPreferences}=require('../electron/preferences.cjs');
+const {validateRequest}=require('../electron/protocol.cjs');
 const {EngineClient}=require('../electron/engine-client.cjs');
 const {execFile}=require('node:child_process');const {promisify}=require('node:util');
 const root=path.resolve(__dirname,'..');const engineRoot=path.resolve(root,'../build/desktop');
@@ -8,17 +10,103 @@ const output=path.join(root,'test-output','electron-'+Date.now());fs.mkdirSync(o
 app.setPath('userData',path.join(output,'chromium'));
 let window,engine;const errors=[];
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const games = require('../shared/games.json');
+async function saveScreen(name) {
+  // A hidden Chromium window may still hold the frame from the previous view.
+  await window.webContents.executeJavaScript("document.getAnimations().forEach(a=>{if(Number.isFinite(a.effect?.getComputedTiming().endTime))a.finish();})");
+  await window.webContents.capturePage();
+  await pause(180);
+  const shot = await window.webContents.capturePage();
+  fs.writeFileSync(path.join(output, name + '.png'), shot.toPNG());
+}
+async function checkArtwork(game) {
+  const base = pathToFileURL(path.join(engineRoot, 'resources', 'games', game + '-')).href;
+  await window.webContents.executeJavaScript(`(async () => {
+    const base = ${JSON.stringify(base)};
+    const hero = getComputedStyle(document.querySelector('.main-content'), '::before');
+    const image = new Image();
+    image.src = base + 'hero.jpg';
+    if (hero.display === 'none' || !hero.backgroundImage.includes(image.src))
+      throw Error('Game background missing: ' + image.src);
+    const cover = document.querySelector('.game-cover');
+    const icon = document.querySelector('.selected-game img');
+    if (cover.src !== base + 'cover.jpg' || icon.src !== base + 'icon.jpg')
+      throw Error('Wrong game cover or icon: ' + base);
+    await Promise.all([image, cover, icon].map(item => item.decode()));
+  })()`);
+  await saveScreen(game);
+}
 app.whenReady().then(async()=>{
   engine=new EngineClient(path.join(engineRoot,'HEXSHIFT.Engine.exe'),['--root',engineRoot,'--data',path.join(output,'data'),'--no-process-access'],{cwd:engineRoot});
-  ipcMain.handle('engine:request',(_e,method,params)=>engine.request(method,params));
+  let projected=null;
+  const restored=[];
+  const videoParts=[];
+  ipcMain.handle('video:write',(_e,chunk)=>{videoParts.push(Buffer.from(chunk));});
+  ipcMain.handle('video:finish',()=>videoParts.length?'test.webm':null);
+  const preferences=createPreferences(path.join(output,'data'));
+  ipcMain.handle('engine:request',(_e,method,params)=>{
+    validateRequest(method,params);
+    if(method==='restoreSavedMode'){
+      if(!projected || params.processId!==projected.processId || params.country!==projected.country ||
+         !['A10','A11','A12'].includes(params.id)) throw Error('Unexpected restore request');
+      restored.push(params.id);
+      projected.features.find(f=>f.id===params.id).enabled=true;
+      return projected;
+    }
+    return engine.request(method,params);
+  });
+  ipcMain.handle('preferences:get',()=>preferences.get());
+  ipcMain.handle('preferences:patch',(_e,delta)=>preferences.patch(delta));
+  ipcMain.handle('preferences:preview',()=>{});
+  const catalog=require('../electron/library-catalog.cjs');
+  const cache=process.env.HEXSHIFT_PREVIEW_LOCAL_ART==='1'?await require('../electron/game-info.cjs').libraryInfo():null;
+  const extra=Object.entries(catalog).map(([id,[title,initials,genres]],i)=>{
+    const image=cache?.extra.find(row=>row.id==='steam_'+id);
+    return {id:'steam_'+id,title,initials,genres,installed:!['949230','3551340'].includes(id),minutes:null,lastPlayed:1737800000-i*100,
+      header:image?.header,cover:image?.cover,hero:image?.hero};
+  });
+  extra.push({id:'ms_jigsaw',title:'Microsoft Jigsaw',initials:'MJ',genres:'퍼즐',source:'Microsoft Store',installed:true,minutes:null,lastPlayed:null});
+  extra.push({id:'bsg_eft',title:'Escape from Tarkov',initials:'EFT',genres:'슈팅, 생존',source:'Battlestate Games',installed:true,minutes:null,lastPlayed:null});
+  let eu5Compatible=true,eu5Profile;
+  ipcMain.handle('game:library',()=>({games:{
+    eu5:{installed:true,compatible:eu5Compatible,profile:eu5Profile,minutes:630,lastPlayed:1737985200},
+    eu4:{installed:true,minutes:null,lastPlayed:1737913200},
+    elden:{installed:false,minutes:null,lastPlayed:null}
+  },extra}));
+  const launched=[],attempts=[],bareGames=[],stores=[];
+  let time=1,observed=null;
+  const play=require('../electron/play-session.cjs').createPlaySession({
+    state:()=>observed,now:()=>time,
+    launch:async(id,source)=>{launched.push([id,source]);},
+    request:async(method,params)=>{
+      if(method!=='connectWhenReady')throw Error('Unexpected automatic action');
+      attempts.push(params);
+      if(attempts.length===1)return {waiting:true};
+      observed={...observed,connected:true,processRunning:true,country:'KOR'};
+      window.webContents.send('engine:event',{event:'state',data:observed});
+      return observed;
+    },
+    notice:message=>errors.push(message),
+    progress:data=>window.webContents.send('engine:event',{event:'play',data})
+  });
+  ipcMain.handle('game:play',async(_e,id,source,auto)=>{
+    observed=await engine.request('snapshot');
+    return play.start(id,source,auto);
+  });
+  ipcMain.handle('game:cancel-play',()=>play.cancel());
+  ipcMain.handle('game:play-status',()=>play.status());
+  ipcMain.handle('game:play-extra',(_e,id)=>{bareGames.push(id);});
+  ipcMain.handle('game:store',(_e,id,store)=>{stores.push([id,store]);});
   const status={current:require('../package.json').version,latest:null,status:'idle',description:'확인 대기'};
   ipcMain.handle('update:status',()=>status);
   ipcMain.handle('update:check',()=>({...status,description:'확인 완료'}));
   ipcMain.handle('assets:root',()=>pathToFileURL(path.join(engineRoot,'resources')+path.sep).href);
   ipcMain.handle('window:action',()=>{});ipcMain.handle('game:pick-path',()=>null);ipcMain.handle('folder:internal',()=>{});
   window=new BrowserWindow({show:false,width:1440,height:900,titleBarStyle:'hidden',titleBarOverlay:{color:'#11171b',symbolColor:'#cbd3d9',height:40},webPreferences:{preload:path.join(root,'electron/preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false}});
-  engine.on('event',message=>{if(!window.isDestroyed())window.webContents.send('engine:event',message);});
-  window.webContents.on('console-message',(_e,level,message)=>{if(level>=3)errors.push(message);});
+  engine.on('event',message=>{if(!window.isDestroyed() && !projected)window.webContents.send('engine:event',message);});
+  window.webContents.on('console-message',event=>{
+    if(event.level==='error'||event.level===3){errors.push(event.message);console.error(event.message);}
+  });
   window.webContents.on('render-process-gone',(_e,details)=>errors.push(JSON.stringify(details)));
   await window.loadFile(path.join(root,'dist/index.html'));await pause(500);
   const unlocked=await engine.request('snapshot').then(state=>state.features.filter(f=>f.game==='eu5'&&/^A(1[2-9]|20)$/.test(f.id)));
@@ -56,31 +144,270 @@ app.whenReady().then(async()=>{
     delete state.text;results.push(state);
   }
   const screenshot=await window.webContents.capturePage();fs.writeFileSync(path.join(output,'desktop.png'),screenshot.toPNG());
+  window.setSize(1440,900);await pause(200);
+  await checkArtwork('eu5');
+  const evaluate=code=>window.webContents.executeJavaScript(code).catch(error=>{throw Error(code+' '+error.message);});
+  async function click(selector) {
+    await evaluate("document.querySelector("+JSON.stringify(selector)+").click()");await pause(95);
+  }
+  async function verify(code,reason) {if(!await evaluate(code)) throw Error(reason);}
+  await verify("document.querySelector('.game-facts').innerText.includes('10.5시간') && document.querySelector('.connect-button').innerText==='플레이'","Game facts or play missing");
+  await click('[data-trigger=options]');
+  await click('.quick-wrap>button:nth-child(2)');
+  await saveScreen('quick-settings');
+  await click('.sub-fly [aria-label="단축키 표시"]');
+  await verify("getComputedStyle(document.querySelector('.hotkey-button')).display==='none' && document.querySelector('.subtle-check input').checked","Keyboard visibility changed game settings");
+  await click('.sub-fly [aria-label="단축키 표시"]');
+  await click('.sub-fly [aria-label="게임 배경 표시"]');
+  await verify("!getComputedStyle(document.querySelector('.main-content'),'::before').backgroundImage.includes('hero.jpg')","Background did not hide");
+  await click('.sub-fly [aria-label="게임 배경 표시"]');
+  await click('.quick-wrap>button:nth-child(3)');
+  await click('.sub-fly [aria-label="이 게임의 단축키"]');
+  await verify("!document.querySelector('.subtle-check input').checked","Per-game hotkey switch ignored");
+  await click('.sub-fly [aria-label="이 게임의 단축키"]');
+  await click('[data-trigger=save]');
+  await click('.pop-save [role=switch]');
+  await verify("document.querySelector('.save-pill').dataset.enabled==='true' && document.querySelector('.pop-save').innerText.includes('0개')","Save mode was not enabled");
+  await saveScreen('mode-save');
+  await click('.pop-save [role=switch]');
+  await verify("document.querySelector('.save-pill').dataset.enabled==='false'","Save mode was not disabled");
+  await click('[data-trigger=camera]');
+  await verify("document.querySelector('.pop-camera .menu-action').disabled","Do not capture without a running game");
+  await saveScreen('camera');
+  await click('[data-trigger=gameHelp]');
+  await click('.pop-gameHelp .menu-action');
+  await verify("document.querySelector('.modal-heading').innerText.includes('사용법')","Help popup failed");
+  await click('.modal-heading button');
+  // Virtual state only. Never forward a restore or capture a game window in this test.
+  const original=await engine.request('snapshot');
+  projected=structuredClone(original);
+  Object.assign(projected,{country:'KOR',connected:true,processRunning:true,processId:17,offline:true,status:'테스트 연결'});
+  projected.settings.savedModes={A1:900,A5:0,A10:0,A11:30,A12:70,A13:99999};
+  for(const feature of projected.features)if(feature.game==='eu5')feature.ready=true;
+  async function emit(data){window.webContents.send('engine:event',{event:'state',data});await pause(110);}
+  await emit(projected);
+  await verify("document.querySelectorAll('.saved-review input:checked').length===3","One-time effects included or saved modes missing");
+  if(restored.length)throw Error('No automatic restoration');
+  await saveScreen('restore');
+  await click('.review-actions button:first-child');
+  await emit(projected);
+  await verify("!document.querySelector('.saved-review')","Dismissed prompt repeated");
+  await click('[data-trigger=save]');
+  await click('.pop-save .menu-action');
+  await click('.saved-review input');
+  await click('.review-actions .primary');
+  if(restored.join(',')!=='A12,A10')throw Error('Only selected persistent rows should be restored: '+restored);
+  await verify("!document.querySelector('.saved-review')","Completed review stayed open");
+  await click('.notice button');
+  // Test MediaRecorder + IPC with a blank in-memory canvas, without desktop capture.
+  await evaluate(`(()=>{
+    const canvas=document.createElement('canvas');canvas.width=240;canvas.height=120;
+    const g=canvas.getContext('2d');
+    window.fakeTimer=setInterval(()=>{g.fillStyle='#23272b';g.fillRect(0,0,240,120);g.fillStyle='#ffffff';g.fillRect(10,10,5,5);},50);
+    Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{value:async options=>{
+      if(options.audio!==false)throw Error('Unexpected audio');
+      return canvas.captureStream(15);
+    }});
+  })()`);
+  await click('[data-trigger=camera]');
+  await click('.pop-camera .menu-action');
+  await pause(1150);
+  await click('.rec-stop');
+  await pause(300);
+  await evaluate('clearInterval(window.fakeTimer)');
+  if(!videoParts.length || Buffer.concat(videoParts).subarray(0,4).toString('hex')!=='1a45dfa3')throw Error('Failed to record synthetic video');
+  await verify("!document.querySelector('.rec-stop') && document.querySelector('.notice').innerText.includes('test.webm')","Recording did not finish");
+  await click('.notice button');
+  await emit(original);
+  projected=null;
+  await click('.play-control .connect-button');
+  if(launched.length!==1||launched[0].join(':')!=='eu5:steam')throw Error('Steam action not scoped to selected game');
+  if(play.status()?.phase!=='launcher')throw Error('Steam launch did not arm auto-connect');
+  projected={...original,processRunning:true,processId:38};
+  observed=projected;
+  await emit(projected);
+  time+=32000;
+  await play.tick();
+  time+=3000;
+  await play.tick();
+  await pause(100);
+  await verify("document.querySelector('.play-progress').innerText.includes('자동 연결')","Progress banner missing");
+  await saveScreen('waiting');
+  time+=9000;
+  await play.tick();
+  await pause(100);
+  if(attempts.length!==2||attempts.some(p=>p.processId!==38||p.game!=='eu5')||play.status())throw Error('Timed auto-connect failed');
+  await verify("document.querySelector('.play-control .connect-button').innerText==='연결됨'","Successful connection missing");
+  await emit(original);
+  projected=null;
+  await click('.mini-connect');
+  if(launched.length!==2 || !play.status()?.auto)throw Error('Sidebar play did not arm auto-connect');
+  await click('.play-progress button:last-child');
+  if(play.status())throw Error('Could not cancel connection');
+  await click('.play-control .connect-dropdown');
+  await click('.plain-launch');
+  if(launched.length!==3||play.status()?.auto!==false)throw Error('Play without mods missing');
+  observed={...original,processRunning:true,processId:39};await play.tick();
+  if(play.status()||attempts.length!==2)throw Error('Bare play activated a connection');
+  await click('.favorite-alert .favorite-btn');
+  await verify("document.querySelectorAll('.sidebar-favorites [data-game=eu5]').length===1&&!document.querySelector('.sidebar-others [data-game=eu5]')","Favorite was duplicated");
+  if(!createPreferences(path.join(output,'data')).get().favorites.includes('eu5'))throw Error('Favorites not saved');
+  window.setSize(960,620);await pause(200);
+  await saveScreen('header-small');
+  await click('[data-trigger=options]');
+  await click('.quick-wrap>button:nth-child(3)');
+  await verify("['.game-pop','.sub-fly','.game-facts','.game-actions'].every(selector=>{const r=document.querySelector(selector).getBoundingClientRect();return r.left>=document.querySelector('.main-content').getBoundingClientRect().left && r.right<=innerWidth && r.bottom<=innerHeight;})","Minimum window overflow");
+  await saveScreen('quick-small');
+  await click('[data-trigger=options]');
+  window.setSize(1440,900);await pause(200);
   for(const top of [400,800,0,1200,300,0]){
     await window.webContents.executeJavaScript(`document.querySelector('.feature-scroll').scrollTop=${top}`);await pause(35);
     const ids=await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('[data-feature]'),e=>e.dataset.feature)`);
     if(new Set(ids).size!==ids.length||ids.length!==27)throw new Error('Scroll duplicated or lost feature rows');
   }
   await window.webContents.executeJavaScript(`document.querySelector('[aria-label="게임 연결 메뉴"]').click()`);await pause(30);
+  await saveScreen('play-menu');
   if(!await window.webContents.executeJavaScript(`!!document.querySelector('[role=menu]')`))throw new Error('Menu failed to open');
   await window.webContents.executeJavaScript(`document.querySelector('.game-heading').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))`);await pause(30);
   if(await window.webContents.executeJavaScript(`!!document.querySelector('[role=menu]')`))throw new Error('Menu failed to dismiss');
   await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.utility-nav button')).find(b=>b.textContent.includes('라이브러리')).click()`);await pause(50);
-  if(await window.webContents.executeJavaScript(`document.querySelectorAll('.game-card').length`)!==3)throw new Error('Library cards missing');
+  await verify("document.querySelectorAll('.collection-item').length==="+(extra.length+Object.keys(games).length),"Library entries missing");
+  await evaluate("Promise.all(Array.from(document.querySelectorAll('.collection-item img'),img=>img.decode()))");
+  await saveScreen('library');
+  await click('.library-filters .library-group button:nth-child(2)');
+  await verify("document.querySelectorAll('.collection-item').length===1 && !!document.querySelector('.collection-item[data-game=eu5]')","Favorite filter failed");
+  await click('.collection-item .favorite-btn');
+  await verify("!!document.querySelector('.library-empty')&&!document.querySelector('.sidebar-favorites')&&!!document.querySelector('.sidebar-others [data-game=eu5]')","Favorite removal failed");
+  await click('.library-empty button');
+  await click('.collection-item[data-game=eu4] .favorite-btn');
+  await click('.layout-group button:first-child');
+  await verify("!!document.querySelector('.collection-grid')","Grid option failed");
+  await saveScreen('library-grid');
+  await click('.layout-group button:last-child');
+  await click('.library-filters .library-group:nth-of-type(2) button:last-child');
+  if(createPreferences(path.join(output,'data')).get().librarySort!=='title')throw Error('Library sort not retained');
+  await evaluate(`(()=>{
+    const input=document.querySelector('.library-search input');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'RimWorld');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  })()`);await pause(130);
+  await verify("document.querySelectorAll('.collection-item').length===1 && !!document.querySelector('[data-game=steam_294100]')","Search mismatch");
+  await verify("document.querySelector('.global-search input').value==='RimWorld'","The title bar must search games in library view");
+  await click('.collection-item .open-game');
+  await verify("document.querySelector('.unimplemented')?.innerText.includes('미구현')&&!document.querySelector('[data-feature]')","Plain game exposed controls");
+  await saveScreen('unimplemented');
+  await click('.plain-header .favorite-btn');
+  await click('.plain-header .connect-button');
+  if(bareGames.join(',')!=='steam_294100'||attempts.length!==2)throw Error('Plain game started an engine session');
+  await click('.notice button');
+  await click('.sidebar-favorites [data-game=steam_294100]');
+  await click('.plain-header .favorite-btn');
+  await click('.sidebar-others [data-game=bsg_eft]');
+  await verify("document.querySelector('.plain-header .connect-button').innerText.includes('런처 열기') && !!document.querySelector('.initials-backdrop')&& !document.querySelector('[data-feature]')","Non-Steam entry must remain launch-only");
+  await click('.plain-header .connect-button');
+  if(bareGames.at(-1)!=='bsg_eft'||attempts.length!==2)throw Error('Vendor launcher accessed the engine');
+  await click('.notice button');
+  await click('.sidebar-others [data-game=ms_jigsaw]');
+  await verify("document.querySelector('.game-facts').innerText.includes('Microsoft Store') && !!document.querySelector('.unimplemented')","Microsoft Store entry missing");
+  await click('.sidebar-others [data-game=eu5]');
+  await click('.utility-nav button:first-child');
+  window.setSize(1000,650);await pause(200);
+  if (await window.webContents.executeJavaScript(`document.querySelector('.library-view').scrollWidth > document.querySelector('.library-view').clientWidth`))
+    throw Error('Library artwork exceeds available width');
+  await saveScreen('library-small');
+  window.setSize(1440,900);await pause(200);
   await window.webContents.executeJavaScript(`document.querySelector('.back-button').click()`);await pause(50);
   if(await window.webContents.executeJavaScript(`document.querySelectorAll('[data-feature]').length`)!==27)throw new Error('Library navigation lost rows');
   await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.utility-nav button')).find(b=>b.textContent.includes('설정')).click()`);await pause(70);
   if(!await window.webContents.executeJavaScript(`document.querySelector('.update-info')?.innerText.includes('설치 버전 ${status.current}')`))throw new Error('Version box missing');
+  await saveScreen('settings');
+  await click('.settings-rail nav button:nth-child(2)');
+  await saveScreen('custom');
+  await click('.theme-choices button:nth-child(2)');
+  await verify("document.querySelector('.app-shell').classList.contains('tone-violet')","Theme preference ignored");
+  if(createPreferences(path.join(output,'data')).get().theme!=='violet')throw Error('Theme persistence');
+  await click('.theme-choices button:first-child');
+  for(const n of [3,4,5,6,1]){
+    await click('.settings-rail nav button:nth-child('+n+')');
+    await verify("document.querySelector('.settings-rail [aria-current]').innerText===document.querySelector('.settings-heading h1').innerText","Settings page not reachable");
+  }
   await window.webContents.executeJavaScript(`document.querySelector('.update-info button').click()`);await pause(70);
   if(!await window.webContents.executeJavaScript(`document.querySelector('.update-info').innerText.includes('확인 완료')`))throw new Error('Manual update check failed');
   await window.webContents.executeJavaScript(`document.querySelector('.modal-heading button').click()`);
   await engine.request('selectGame',{game:'eu4'});await pause(150);
+  await checkArtwork('eu4');
+  await click('.play-control .connect-dropdown');
+  await verify("document.querySelectorAll('.store-choice').length===3&&document.querySelector('[data-store=steam]').getAttribute('aria-checked')==='true'","EU4 source choices missing");
+  await saveScreen('eu4-play');
+  await click('[data-store=epic]');
+  if(stores[0]?.join(':')!=='eu4:epic')throw Error('Wrong external store');
+  await click('.play-control .connect-button');
+  if(play.status()?.phase!=='confirm'||launched.at(-1)[0]!=='eu4')throw Error('EU4 must launch and wait for offline confirmation');
+  await click('.remember-solo input');
+  await click('.eu4-confirm-actions button:last-child');
+  observed=await engine.request('snapshot');
+  await play.tick();await pause(80);
+  if(!observed.offline||play.status()?.phase!=='launcher')throw Error('EU4 confirmation did not arm auto-connect');
+  await click('.mini-connect');
+  if(!preferences.get().rememberSolo.includes('eu4'))throw Error('Explicit single-player consent was not remembered');
+  await engine.request('selectGame',{game:'eu5'});await pause(140);
+  await engine.request('selectGame',{game:'eu4'});await pause(140);
+  await click('.mini-connect');await pause(100);
+  if(play.status()?.phase!=='launcher'||await evaluate("!!document.querySelector('.remember-solo')"))throw Error('Remembered EU4 play required another click');
+  await click('.mini-connect');
+  await click('.inline-banner input');
+  if(preferences.get().rememberSolo.includes('eu4'))throw Error('Single-player consent not cleared');
+  await click('[data-trigger=save]');
+  await verify("document.querySelector('.pop-save').innerText.includes('일회성') && !document.querySelector('.pop-save [role=switch]')","EU4 must not replay one-time effects");
+  await click('[data-trigger=save]');
   if(!await window.webContents.executeJavaScript(`document.querySelectorAll('[data-feature]').length===15 && document.body.innerText.includes('제독 무료 모집')`))throw new Error('EU4 feature list missing');
   await engine.request('selectGame',{game:'elden'});await pause(150);
+  await checkArtwork('elden');
+  await verify("document.querySelectorAll('[data-feature] .pending-tag').length===32","Missing unimplemented labels");
   const elden=await window.webContents.executeJavaScript(`document.body.innerText`);if(!elden.includes('ELDEN RING'))throw new Error('Elden list unavailable');
+  await engine.request('selectGame',{game:'eu5'});await pause(130);
+  const profiles=JSON.parse(fs.readFileSync(path.join(engineRoot,'resources','eu5-profile.json'),'utf8'));
+  const build=profiles.profiles.find(item=>item.steamBuild==='27086590');
+  if(build?.support!=='resources'||profiles.fields.length!==13)throw Error('EU5 profile missing');
+  eu5Profile={steamBuild:build.steamBuild,resourceIds:profiles.fields.map(f=>f.id)};
+  await evaluate("window.dispatchEvent(new Event('focus'))");await pause(200);
+  await verify("document.querySelector('.build-support')?.innerText.includes('27086590') && document.querySelectorAll('[data-feature] .pending-tag').length===14 && !document.querySelector('[data-feature=A1] .pending-tag')","Resource scope preview mismatch");
+  await evaluate("document.querySelector('.feature-scroll').scrollTop=0");
+  await saveScreen('eu5-27086590');
+  await click('.view-supported');
+  await verify("document.querySelectorAll('[data-feature]').length===13 && !!document.querySelector('[data-feature=A5]') && !document.querySelector('[data-feature=A11]')","Supported filter must include the separate reset action");
+  await saveScreen('eu5-supported');
+  await click('.view-tabs button:first-child');
+  await click('[data-trigger=save]');
+  await verify("document.querySelector('.pop-save')?.innerText.includes('이전에 저장한 값')&&!document.querySelector('.pop-save [role=switch]')","Build hold must retain saved values");
+  await click('[data-trigger=save]');
+  await click('.play-control .connect-button');
+  if(!play.status()?.auto||launched.at(-1).join(':')!=='eu5:steam')throw Error('Current EU5 build did not arm automatic connection');
+  await click('.mini-connect');
+  projected=structuredClone(original);
+  Object.assign(projected,{country:'KOR',connected:true,processRunning:true,processId:41,offline:true,eu5Profile});
+  projected.settings.savedModes={A10:0,A11:20,A12:210};
+  for(const f of projected.features.filter(f=>f.game==='eu5')){
+    f.ready=eu5Profile.resourceIds.includes(f.id);
+    if(!f.ready)f.status='experimental-validation-hold';
+  }
+  await emit(projected);
+  await verify("document.querySelectorAll('[data-feature] .apply-button:enabled').length===13 && !document.querySelector('.saved-review') && !document.querySelector('[data-feature=A11] .toggle-segment')","EU5 connection should allow only 13 one-shot controls");
+  await verify("document.querySelector('.save-pill small').textContent==='대기'","Saved values must not appear active");
+  await evaluate("document.querySelector('[data-feature=A11]').scrollIntoView({block:'center'})");await pause(140);
+  await saveScreen('eu5-held');
+  await emit(original);
+  projected=null;eu5Profile=undefined;
+  eu5Compatible=false;
+  await evaluate("window.dispatchEvent(new Event('focus'))");await pause(200);
+  await verify("document.querySelector('.modifier-session-notice').innerText.includes('지원하지')","Unverified game build lacks warning");
+  await saveScreen('version-mismatch');
+  await click('.play-control .connect-button');
+  if(play.status()?.auto!==false||launched.at(-1)[0]!=='eu5')throw Error('Unsupported build should launch without auto-connect');
+  await click('.mini-connect');
   window.webContents.send('engine:event',{event:'engineError',data:{message:'Fixture engine disconnect'}});await pause(50);
   if(!await window.webContents.executeJavaScript(`document.body.innerText.includes('Fixture engine disconnect')`))throw new Error('Engine disconnect message missing');
   if(errors.length)throw new Error(errors.join('\n'));
-  await engine.shutdown();fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,results,errors,gameProcessAccess:false,scrollPasses:6,menuDismissal:true,libraryRoundTrip:true},null,2));
+  await engine.shutdown();fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,results,errors,gameProcessAccess:false,scrollPasses:6,menuDismissal:true,libraryRoundTrip:true,gameMenus:true,gameFacts:true,settingsScreens:6,localModes:true,favorites:true,libraryItems:extra.length+Object.keys(games).length,autoConnect:true,eu5Build:build.steamBuild,resourceFields:profiles.fields.length,heldFeatures:14,bareGames,restored,syntheticVideoBytes:Buffer.concat(videoParts).length},null,2));
   console.log('PASS Electron renderer/bridge/resize smoke '+output);window.destroy();app.exit(0);
 }).catch(async error=>{console.error(error);fs.writeFileSync(path.join(output,'error.txt'),String(error.stack||error));try{await engine?.shutdown();}catch{}if(window&&!window.isDestroyed())window.destroy();app.exit(1);});

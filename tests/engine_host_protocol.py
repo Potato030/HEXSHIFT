@@ -58,7 +58,27 @@ def run():
                 if held:
                     assert not actual['ready'] and '재검증 대기' in actual['hint']
             assert not state['connected'] and not state['processRunning']
+            request('connectWhenReady',{'game':'eu5','processId':123},False)
+            request('connectWhenReady',{'game':'eu4','processId':123},False)
+            assert not request('snapshot')['connected']
             assert not any(f['ready'] for f in state['features'])
+            assert state['settings']['savedModes'] is None
+            assert state['settings']['gameHotkeys'] is True
+            request('setModeSave', {'game': 'eu4', 'enabled': True}, False)
+            request('setModeSave', {'game': 'eu5', 'enabled': 1}, False)
+            state = request('setModeSave', {'game': 'eu5', 'enabled': True})
+            assert state['settings']['savedModes'] == {}
+            request('setValue', {'id': 'A12', 'value': 70})
+            request('setEnabled', {'id': 'A12', 'enabled': True}, False)
+            assert request('snapshot')['settings']['savedModes'] == {}
+            state = request('setModeSave', {'game': 'eu5', 'enabled': False})
+            assert state['settings']['savedModes'] is None
+            request('setModeSave', {'game': 'eu5', 'enabled': True})
+            request('setGameHotkeys', {'game': 'eu4', 'enabled': False}, False)
+            state = request('setGameHotkeys', {'game': 'eu5', 'enabled': False})
+            assert not state['settings']['gameHotkeys'] and state['settings']['hotkeys']
+            request('resetGameSettings', {'game': 'eu4', 'section': 'values'}, False)
+            request('resetGameSettings', {'game': 'eu5', 'section': 'all'}, False)
             a1 = next(f for f in state['features'] if f['game'] == 'eu5' and f['id'] == 'A1')
             assert a1['hotkey']['vk'] == 104
             state = request('setValue', {'id': 'A1', 'value': -20000})
@@ -87,6 +107,8 @@ def run():
             request('diagnostics', ok=False)
             state = request('selectGame', {'game':'eu4'})
             assert not state['connected'] and not state['offline']
+            assert state['settings']['savedModes'] is None and state['settings']['gameHotkeys']
+            request('setModeSave', {'game': 'eu4', 'enabled': True}, False)
             assert len([f for f in state['features'] if f['game']=='eu4']) == 15
             eu4 = [f for f in state['features'] if f['game']=='eu4']
             assert [f['label'] for f in eu4] == '두캇 인력 선원 행정력 외교력 군사력 위신 안정도 정통성 부패도 인플레이션'.split() + ['전쟁 피로도', '세력 투사', '장군 무료 모집', '제독 무료 모집']
@@ -115,8 +137,17 @@ def run():
             request('apply', {'id':'EU4_cash'}, False)
             request('apply', {'id':'A1'}, False)
             request('connect', {'offline':True}, False)
+            request('setPinned', {'id':'EU4_cash','pinned':True})
+            for section in ('pins','hotkeys','values'):
+                state = request('resetGameSettings', {'game':'eu4','section':section})
+            assert state['settings']['pins']==['eu5:A1']
+            cash = next(f for f in state['features'] if f['id']=='EU4_cash')
+            assert cash['value']==next(f['value'] for f in source if f['id']=='EU4_cash')
+            assert not cash['hotkey']
+            assert next(f for f in state['features'] if f['id']=='EU4_general')['hotkey']['label']=='F7'
             state = request('selectGame', {'game': 'elden'})
             assert state['game'] == 'elden' and not state['connected']
+            request('setModeSave', {'game': 'elden', 'enabled': True}, False)
             request('apply', {'id': 'god'}, False)
             request('setEnabled', {'id': 'god', 'enabled': True}, False)
             request('setHotkey', {'id': 'god', 'vk': 105, 'mod': 0}, False)
@@ -134,6 +165,12 @@ def run():
             assert proc.returncode == 0, proc.stderr.read()
             saved = json.loads((Path(temp) / 'settings.json').read_text(encoding='utf-8'))
             assert saved['Values']['eu5:A1'] == -20000
+            assert saved['SavedModes']=={'eu5': {}}
+            # A separately applied value, invalid rows, a one-off, and an unsupported game.
+            saved['SavedModes'] = {
+                'eu5': {'A12': 45, 'A10': 0, 'A13': 9999, 'A1': 10, 'A5': 0, 'missing': 1},
+                'eu4': {'EU4_cash': 123}, 'other': {'A12': 80}}
+            (Path(temp)/'settings.json').write_text(json.dumps(saved), encoding='utf-8')
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -144,8 +181,17 @@ def run():
              '--data', temp, '--no-process-access'],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding='utf-8', creationflags=subprocess.CREATE_NO_WINDOW)
-        output, errors = restarted.communicate(
-            json.dumps({'id': 99, 'method': 'snapshot', 'params': {}}) + '\n', timeout=12)
+        calls = [
+            ('snapshot', {}),
+            ('restoreSavedMode', {'game':'eu5','id':'A1','country':'FRA','processId':123}),
+            ('restoreSavedMode', {'game':'eu5','id':'A12','country':'FRA','processId':123}),
+            ('setValue', {'id':'A12','value':90}),
+            ('disconnect', {}),
+            ('setModeSave', {'game':'eu5','enabled':False}),
+        ]
+        output, errors = restarted.communicate(''.join(
+            json.dumps({'id': 99+i, 'method': method, 'params': params})+'\n'
+            for i,(method,params) in enumerate(calls)),timeout=12)
         assert restarted.returncode == 0, errors
         persisted = next(json.loads(line)['result'] for line in output.splitlines()
                          if json.loads(line).get('id') == 99)
@@ -153,7 +199,17 @@ def run():
         assert a1['value'] == -20000 and a1['hotkey']['vk'] == 65
         assert persisted['settings']['sound'] is False
         assert 'eu5:A1' in persisted['settings']['pins']
-        count += 1
+        assert not persisted['settings']['gameHotkeys']
+        assert persisted['settings']['savedModes']=={'A12':45,'A10':0}
+        assert next(f for f in persisted['features'] if f['id']=='A12')['value']==70
+        assert not any(f['enabled'] for f in persisted['features'])
+        results={item['id']:item for item in map(json.loads,output.splitlines()) if 'id' in item}
+        assert not results[100]['ok'] and not results[101]['ok']
+        assert results[102]['result']['settings']['savedModes']=={'A12':45,'A10':0}
+        assert results[103]['result']['settings']['savedModes']=={'A12':45,'A10':0}
+        assert results[104]['result']['settings']['savedModes'] is None
+        assert json.loads((Path(temp)/'settings.json').read_text(encoding='utf-8'))['SavedModes']=={}
+        count += len(calls)
         print(f'Engine host protocol: {count} requests passed; no game process access.')
 
 

@@ -1,10 +1,16 @@
-const METHODS = new Set(['snapshot','selectGame','connect','disconnect','setValue','apply','setEnabled','setHotkey','setPreferences','setPinned','setGamePath','diagnostics','shutdown']);
+const METHODS = new Set(['snapshot','selectGame','connect','disconnect','setValue','apply','setEnabled','setHotkey','setPreferences','setPinned','setGamePath','diagnostics','shutdown','setGameHotkeys','resetGameSettings','setModeSave','restoreSavedMode']);
 const PUBLIC_METHODS = new Set([...METHODS].filter(x => !['setGamePath','shutdown'].includes(x)));
 function validateRequest(method, params = {}) {
   if (!PUBLIC_METHODS.has(method)) throw new Error('허용되지 않은 요청입니다.');
   if (!params || typeof params !== 'object' || Array.isArray(params)) throw new Error('요청 형식이 올바르지 않습니다.');
   if (JSON.stringify(params).length > 16384) throw new Error('요청이 너무 큽니다.');
   if (params.game !== undefined && !['eu5','eu4','elden'].includes(params.game)) throw new Error('지원하지 않는 게임입니다.');
+  if (method==='restoreSavedMode' && (!params.game || typeof params.id!=='string' || !params.id ||
+      !Number.isSafeInteger(params.processId) || params.processId<=0 || typeof params.country!=='string' || !params.country ||
+      Object.keys(params).some(name=>!['game','id','country','processId'].includes(name))))
+    throw new Error('저장된 연결을 확인하세요.');
+  if ((method==='setGameHotkeys'||method==='setModeSave') && (!params.game || typeof params.enabled!=='boolean')) throw new Error('게임 설정을 확인하세요.');
+  if (method==='resetGameSettings' && (!params.game || !['hotkeys','values','pins'].includes(params.section))) throw new Error('초기화할 항목을 확인하세요.');
   return {method, params};
 }
 module.exports = {METHODS,PUBLIC_METHODS,validateRequest};

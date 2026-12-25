@@ -23,7 +23,7 @@ $libs=Get-ChildItem tools\zig-cache\o -Recurse -File |Where-Object { $_.Name -in
 if ($LASTEXITCODE -ne 0) { throw 'Native action build failed' }
 & $compiler /nologo /codepage:65001 /unsafe /optimize+ /target:library /platform:x64 "/out:$trainer" src\Trainer.cs src\MoraleHook.cs src\ExternalDiagnostics.cs src\GoodsSupply.cs src\NativeActionClient.cs src\NativeModifiers.cs
 if ($LASTEXITCODE -ne 0) { throw 'Trainer build failed' }
-& $compiler /nologo /codepage:65001 /optimize+ /target:exe /platform:x64 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll "/r:$trainer" "/out:$output\HEXSHIFT.Engine.exe" src\EngineHost.cs src\Eu4Direct.cs src\Eu4Leader.cs src\Eu4Roster.cs src\Eu4Recruit.cs src\Eu4Data.cs src\PadChords.cs src\HeldHotkey.cs
+& $compiler /nologo /codepage:65001 /optimize+ /target:exe /platform:x64 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll "/r:$trainer" "/out:$output\HEXSHIFT.Engine.exe" src\EngineHost.cs src\Eu5Profiles.cs src\Eu4Direct.cs src\Eu4Leader.cs src\Eu4Roster.cs src\Eu4Recruit.cs src\Eu4Data.cs src\PadChords.cs src\HeldHotkey.cs
 if ($LASTEXITCODE -ne 0) { throw 'Engine host build failed' }
 Write-Output "Engine host built: $output\HEXSHIFT.Engine.exe"
 } finally { Pop-Location }
