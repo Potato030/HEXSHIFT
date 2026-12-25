@@ -1,10 +1,10 @@
-import type { GameId, Feature, Snapshot, BuildProfile } from '../shared/types';
+import type { Snapshot, BuildProfile } from '../shared/types';
 import { definition } from './catalog';
 export type { GameId, Feature, Snapshot, Notice } from '../shared/types';
 export { games } from './catalog';
 export { hotkeyFromEvent } from './hotkeys/bindings';
 export { formatValue, precision, steppedValue, boundedValue } from './game/values';
-export type View = 'custom' | 'supported' | 'pinned' | 'experimental' | 'library';
+export type View = 'custom' | 'library';
 // While the game is closed, preview the selected installation's capabilities.
 // A running session always takes precedence over the last library refresh.
 export function previewBuild(state: Snapshot | null, installed?: BuildProfile): Snapshot | null {
@@ -47,15 +47,4 @@ export function disconnectedSnapshot(snapshot: Snapshot, message: string): Snaps
     message,
     features: snapshot.features.map((feature) => ({ ...feature, ready: false })),
   };
-}
-export function visibleFeatures(features: Feature[], game: GameId, view: View, search: string): Feature[] {
-  const query = search.trim().toLocaleLowerCase();
-  return features.filter(
-    (f) =>
-      f.game === game &&
-      (view !== 'pinned' || f.pinned) &&
-      (view !== 'supported' || f.status !== 'experimental-validation-hold') &&
-      (view !== 'experimental' || f.status.startsWith('experimental-')) &&
-      (!query || `${f.label} ${f.group}`.toLocaleLowerCase().includes(query))
-  );
 }

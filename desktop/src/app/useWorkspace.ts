@@ -18,7 +18,7 @@ const bridge = window.hexshift;
 export type Workspace = ReturnType<typeof useWorkspace>;
 
 export function useWorkspace() {
-  const [requestedView, setView] = useState<View>('custom');
+  const [view, setView] = useState<View>('custom');
   const [search, setSearch] = useState('');
   const [section, setSection] = useState<Section | null>(null);
   const settingsOpen = section !== null;
@@ -58,8 +58,6 @@ export function useWorkspace() {
     () => previewBuild(snapshot, currentGame.profile),
     [snapshot, currentGame.profile]
   );
-  const view =
-    requestedView === 'supported' && !displayState?.buildProfile?.resourceIds ? 'custom' : requestedView;
   const searchGames = view === 'library' || !!plain;
   const searchLabel = searchGames ? '게임 검색' : '기능 검색';
 
@@ -131,7 +129,7 @@ export function useWorkspace() {
   };
   const openGame = async (item: LibraryGame) => {
     if (item.id === currentGame.id) {
-      navigate('custom');
+      if (view === 'library') navigate('custom');
       return;
     }
     if (progress) await bridge.cancelPlay();

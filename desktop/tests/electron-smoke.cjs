@@ -41,8 +41,10 @@ app.whenReady().then(async()=>{
   let projected=null;
   const restored=[];
   const preferences=createPreferences(path.join(output,'data'));
-  ipcMain.handle('engine:request',(_e,method,params)=>{
+  let selectionGate;
+  ipcMain.handle('engine:request',async(_e,method,params)=>{
     validateRequest(method,params);
+    if(method==='selectGame'&&selectionGate)await selectionGate;
     if(method==='restoreSavedMode'){
       if(!projected || params.processId!==projected.processId || params.country!==projected.country ||
          !['A10','A11','A12'].includes(params.id)) throw Error('Unexpected restore request');
@@ -154,7 +156,12 @@ app.whenReady().then(async()=>{
   }
   async function verify(code,reason) {if(!await evaluate(code)) throw Error(reason);}
   await verify("document.querySelector('.game-facts').innerText.includes('10.5시간') && document.querySelector('.connect-button').innerText==='플레이'","Game facts or play missing");
+  async function checkSingleList(){
+    await verify("document.querySelectorAll('.main-nav button').length===1 && document.querySelector('.main-nav button span').textContent==='맞춤설정'", "Keep one stable game menu");
+    await verify("!document.querySelector('.view-tabs,.view-supported,.list-toolbar') && !/고정한 기능|테스트 기능|전체 기능|지원 기능/.test(document.querySelector('.main-content').innerText)", "Feature tabs should not reappear");
+  }
   async function checkCleanView(){
+    await checkSingleList();
     await verify("![document.body.innerText,...Array.from(document.querySelectorAll('[title]'),el=>el.title)].some(text=>/비철인|오프라인 싱글플레이|싱글플레이에서만|싱글플레이 전용/.test(text))","Repeated play-mode copy in the UI or a tooltip");
     await verify("!document.querySelector('.pad-tip') && !/숨겨도 지정한 키|끌어 놓아도 됩니다|최근 20건을 표시/.test(document.body.innerText)","Unnecessary static tips");
     await verify("!document.querySelector('.modifier-session-notice,.build-support,.inline-banner:not(.error),[data-trigger=camera],.rec-stop')","Unwanted banner or recording action");
@@ -316,6 +323,7 @@ app.whenReady().then(async()=>{
   await verify("document.querySelector('.global-search input').value==='RimWorld'","The title bar must search games in library view");
   await click('.collection-item .open-game');
   await verify("document.querySelector('.unimplemented')?.innerText.includes('미구현')&&!document.querySelector('[data-feature]')","Plain game exposed controls");
+  await checkSingleList();
   await saveScreen('unimplemented');
   await click('.plain-header .favorite-btn');
   await click('.plain-header .connect-button');
@@ -458,10 +466,64 @@ app.whenReady().then(async()=>{
   await verify("document.querySelectorAll('[data-feature] .pending-tag').length===14 && !document.querySelector('[data-feature=A1] .pending-tag')","Resource scope preview mismatch");
   await evaluate("document.querySelector('.feature-scroll').scrollTop=0");
   await saveScreen('eu5-27086590');
-  await click('.view-supported');
-  await verify("document.querySelectorAll('[data-feature]').length===13 && !!document.querySelector('[data-feature=A5]') && !document.querySelector('[data-feature=A11]')","Supported filter must include the separate reset action");
-  await saveScreen('eu5-supported');
-  await click('.view-tabs button:first-child');
+  const featureOrder=()=>evaluate("Array.from(document.querySelectorAll('[data-feature]'),row=>row.dataset.feature)");
+  const beforePins=await featureOrder();
+  if(beforePins.length!==27||new Set(beforePins).size!==27)throw Error('Expected all EU5 features together');
+  const pin=id=>click('[data-feature="'+id+'"] .pin-button');
+  await pin('A5');
+  await verify("document.querySelector('.feature-group:first-child').dataset.section==='pinned' && document.querySelector('.feature-group:first-child .group-heading span').textContent==='고정됨' && document.querySelector('[data-feature]').dataset.feature==='A5'","Pinned features must appear before categories");
+  await verify("document.activeElement.matches('[data-feature=A5] .pin-button') && document.querySelectorAll('.feature-heading-row .subtle-check').length===1","Keyboard focus or hotkey toggle lost");
+  await click('[data-section=pinned] .group-heading');
+  await verify("!document.querySelector('[data-feature=A5]')","Collapsed pinned row leaked into regular categories");
+  await pin('A11');
+  await verify("document.querySelectorAll('[data-section=pinned] [data-feature]').length===2 && !!document.querySelector('[data-section=pinned] [data-feature=A11] .pending-tag') && document.querySelectorAll('[data-feature] .pending-tag').length===14","Pinning must preserve held status and reopen the group");
+  const afterPins=await featureOrder();
+  if(afterPins.length!==27||new Set(afterPins).size!==27)throw Error('Pinning duplicated or lost rows');
+  await saveScreen('eu5-pinned');
+  const barTop=await evaluate("document.querySelector('.sidebar-library').getBoundingClientRect().top");
+  const switchGame=async id=>{
+    await click('.game-list [data-game="'+id+'"]');
+    await checkSingleList();
+    await verify("document.querySelector('.sidebar-library').getBoundingClientRect().top==="+barTop,"Sidebar shifted on "+id);
+    await verify("Array.from(document.querySelectorAll('.game-link')).every(link=>getComputedStyle(link).opacity==='1')","Sidebar list faded");
+  };
+  await switchGame('steam_294100');
+  await verify("!!document.querySelector('.unimplemented')","Plain screen missing");
+  // Hold the selection IPC so the check observes the transition, not only the final layout.
+  let releaseSelection;
+  selectionGate=new Promise(resolve=>{releaseSelection=resolve;});
+  const listScroll=await evaluate("(()=>{const list=document.querySelector('.sidebar-library');list.scrollTop=68;return list.scrollTop})()");
+  try {
+    await click('.game-list [data-game=eu4]');
+    await verify("!!document.querySelector('.game-link:disabled') && Array.from(document.querySelectorAll('.game-link')).every(link=>getComputedStyle(link).opacity==='1')","Game list flashed while selection was pending");
+  } finally {
+    selectionGate=undefined;
+    releaseSelection();
+  }
+  for(let i=0;i<40 && !(await evaluate("!!document.querySelector('[data-feature=EU4_adm]')"));i++)await pause(50);
+  await checkSingleList();
+  await verify("document.querySelector('.sidebar-library').getBoundingClientRect().top==="+barTop+" && document.querySelector('.sidebar-library').scrollTop==="+listScroll,"Game selection shifted the menu or scroll position");
+  await evaluate("document.querySelector('.sidebar-library').scrollTop=0");
+  await verify("!document.querySelector('[data-section=pinned]') && document.querySelectorAll('[data-feature]').length===15","Pins crossed games");
+  await pin('EU4_adm');
+  await verify("document.querySelector('[data-feature]').dataset.feature==='EU4_adm' && document.querySelectorAll('[data-feature]').length===15","EU4 pin missing or duplicated");
+  await saveScreen('eu4-pinned');
+  await pin('EU4_adm');
+  await switchGame('eu5');
+  await verify("document.querySelectorAll('[data-section=pinned] [data-feature]').length===2","Switch dropped the saved pins");
+  await pin('A11');
+  const searchFeatures=async query=>{
+    await evaluate("(()=>{const input=document.querySelector('.global-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,"+JSON.stringify(query)+");input.dispatchEvent(new Event('input',{bubbles:true}));})()");
+    await pause(100);
+  };
+  await searchFeatures('전쟁 피로도');
+  await verify("document.querySelectorAll('[data-feature]').length===1 && !!document.querySelector('[data-section=pinned] [data-feature=A5]')","Search missed pinned row");
+  await pin('A5');
+  await verify("!document.querySelector('[data-section=pinned]') && !!document.querySelector('[data-feature=A5]')","Unpin lost search result");
+  await searchFeatures('');
+  if(JSON.stringify(await featureOrder())!==JSON.stringify(beforePins))throw Error('Unpin did not restore original order');
+  await verify("!document.querySelector('[data-section=pinned]') && document.querySelectorAll('.subtle-check input').length===1","Empty group or duplicate shortcut control");
+  await evaluate("document.querySelector('.feature-scroll').scrollTop=0");
   await click('[data-trigger=save]');
   await verify("document.querySelector('.pop-save')?.innerText.includes('이전에 저장한 값')&&!document.querySelector('.pop-save [role=switch]')","Build hold must retain saved values");
   await click('[data-trigger=save]');
@@ -496,6 +558,6 @@ app.whenReady().then(async()=>{
   window.webContents.send('engine:event',{event:'engineError',data:{message:'Fixture engine disconnect'}});await pause(50);
   if(!await window.webContents.executeJavaScript(`document.body.innerText.includes('Fixture engine disconnect')`))throw new Error('Engine disconnect message missing');
   if(errors.length)throw new Error(errors.join('\n'));
-  await engine.shutdown();fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,results,errors,gameProcessAccess:false,scrollPasses:6,menuDismissal:true,libraryRoundTrip:true,gameMenus:true,gameFacts:true,settingsScreens:6,localModes:true,favorites:true,libraryItems:extra.length+Object.keys(games).length,autoConnect:true,eu5Build:build.steamBuild,resourceFields:profiles.fields.length,heldFeatures:14,bareGames,restored,mutedVolume:37,recordingDisabled:true,staticBanners:false,tools},null,2));
+  await engine.shutdown();fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,results,errors,gameProcessAccess:false,scrollPasses:6,unifiedFeatureList:true,pinnedRoundTrip:true,sidebarStable:true,menuDismissal:true,libraryRoundTrip:true,gameMenus:true,gameFacts:true,settingsScreens:6,localModes:true,favorites:true,libraryItems:extra.length+Object.keys(games).length,autoConnect:true,eu5Build:build.steamBuild,resourceFields:profiles.fields.length,heldFeatures:14,bareGames,restored,mutedVolume:37,recordingDisabled:true,staticBanners:false,tools},null,2));
   console.log('PASS Electron renderer/bridge/resize smoke '+output);window.destroy();app.exit(0);
 }).catch(async error=>{console.error(error);fs.writeFileSync(path.join(output,'error.txt'),String(error.stack||error));try{await engine?.shutdown();}catch{}if(window&&!window.isDestroyed())window.destroy();app.exit(1);});

@@ -12,7 +12,7 @@
 .mini-options:hover{background:#ffffff2b}
 .mini-options svg{transform:rotate(90deg)}
 .utility-nav{margin-top:12px;margin-bottom:12px;padding-top:10px}
-.sidebar-library{flex:1 1 0;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#555b60 transparent;padding:2px 0 12px}
+.sidebar-library{scrollbar-gutter:stable;flex:1 1 0;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#555b60 transparent;padding:2px 0 12px}
 .sidebar-library .library-label{display:flex;align-items:center;padding:0 11px 5px;min-height:28px;letter-spacing:0;color:#b2b6bb}
 .sidebar-library .library-label>svg{margin-right:10px;fill:#ffffff21}
 .sidebar-favorites .library-label>svg{fill:currentColor}
@@ -21,6 +21,8 @@
 .sidebar-library .library-label button:hover{background:#ffffff13}
 .sidebar-favorites{margin-bottom:18px}
 .sidebar-library .game-link{min-height:34px;gap:10px;color:#c9cdd1;padding:4px 9px}
+/* A short game switch locks input without fading the entire list. */
+.sidebar-library .game-link:disabled{opacity:1;cursor:progress}
 .sidebar-library .game-link.selected{background:#ffffff21;color:white}
 .sidebar-library .game-link img,.sidebar-library .game-link .game-initials{border-radius:5px;width:20px;height:20px;object-fit:cover;flex:none}
 .sidebar-library .game-link>span:not(.game-initials){font-size:13px;font-weight:550}
