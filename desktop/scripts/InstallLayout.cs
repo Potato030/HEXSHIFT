@@ -10,9 +10,17 @@ using System.Web.Script.Serialization;
 // never owns the user profile, and no operation accepts a deletion pattern.
 internal static class InstallLayout
 {
-    sealed class Manifest { public string version { get; set; } public string[] runtimeFiles { get; set; } }
+    sealed class Manifest {
+        public string version { get; set; }
+        public string layout { get; set; }
+        public string appSha256 { get; set; }
+        public string[] runtimeFiles { get; set; }
+        public string[] legacyFiles { get; set; }
+    }
     sealed class Package { public string name { get; set; } public string main { get; set; } public string version { get; set; } }
-    const string ManifestFile = "BUILD-MANIFEST.json";
+    const string ManifestFile = "resources/BUILD-MANIFEST.json";
+    const string OldManifest = "BUILD-MANIFEST.json";
+    const string Archive = "resources/app.asar";
     const string PackageFile = "resources/app/package.json";
     const string Marker = "current.version";
     const string Number = @"(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}";
@@ -20,8 +28,8 @@ internal static class InstallLayout
     static readonly string Temp = AppDomain.CurrentDomain.BaseDirectory;
     static readonly string Ticket = Path.Combine(Temp, "layout-transaction.txt");
     static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 524288, RecursionLimit = 16 };
-    static string Root, Bin, Incoming;
-    static HashSet<string> Expected;
+    static string Root, Bin, Incoming, ExpectedHash;
+    static HashSet<string> Expected, Legacy;
 
     static void Require(bool value, string message)
     {
@@ -73,7 +81,7 @@ internal static class InstallLayout
 
     static Manifest Identify(string directory, string version)
     {
-        var manifest = Json.Deserialize<Manifest>(Read(At(directory, ManifestFile)));
+        var manifest = Json.Deserialize<Manifest>(Read(At(directory, OldManifest)));
         var package = Json.Deserialize<Package>(Read(At(directory, PackageFile), 65536));
         Require(manifest != null && manifest.version == version && package != null &&
                 package.name == "hexshift-desktop" && package.main == "electron/main.cjs" &&
@@ -82,13 +90,24 @@ internal static class InstallLayout
         return manifest;
     }
 
-    static HashSet<string> Inventory(Manifest manifest)
+    static Manifest IdentifyRoot(string version)
+    {
+        var manifest = Json.Deserialize<Manifest>(Read(At(Root, ManifestFile)));
+        Require(manifest != null && manifest.layout == "root-asar" && manifest.version == version &&
+                Product(At(Root, "HEXSHIFT.exe"), version, "HEXSHIFT"),
+                "Unrecognized HEXSHIFT installation.");
+        return manifest;
+    }
+
+    static HashSet<string> Inventory(Manifest manifest, bool bin)
     {
         var files = new HashSet<string>(manifest.runtimeFiles ?? new string[0], StringComparer.OrdinalIgnoreCase);
-        Require(files.Contains("HEXSHIFT.exe") && files.Contains(PackageFile) &&
-                files.Contains("resources/engine/HEXSHIFT.Engine.exe") && files.Contains("resources/ExtractUpdate.exe"),
+        Require(files.Contains("HEXSHIFT.exe") && files.Contains(bin ? PackageFile : Archive) &&
+                files.Contains(bin ? "resources/engine/HEXSHIFT.Engine.exe" : "resources/bin/HEXSHIFT.Engine.exe") &&
+                files.Contains(bin ? "resources/ExtractUpdate.exe" : "resources/bin/ExtractUpdate.exe") &&
+                (bin || (files.Contains("locales/ko.pak") && files.Contains("resources/app.asar.unpacked/assets/icons/hexshift.ico"))),
                 "Incomplete file inventory.");
-        files.Add(ManifestFile);
+        files.Add(bin ? OldManifest : ManifestFile);
         return files;
     }
 
@@ -112,10 +131,29 @@ internal static class InstallLayout
 
     static string Snapshot()
     {
-        string[] data = Read(Ticket, 4096).Split('\n');
-        Require(data.Length == 3 && data[0] == Root && data[1] == Incoming &&
+        string[] data = Read(Ticket).Split('\n');
+        Require(data.Length >= 3 && data[0] == Root && data[1] == Incoming &&
                 Regex.IsMatch(data[2], @"\A[0-9a-f]{32}\z"), "Wrong install transaction.");
         return At(Root, ".hexshift-replace-" + data[2]);
+    }
+
+    // Only inspect the two Electron subtrees and managed top-level files. A
+    // profile, unrelated bin, uninstaller or active setup may share the root.
+    static IEnumerable<string> RootFiles()
+    {
+        if (!Directory.Exists(Root)) yield break;
+        foreach (var dir in new[] { "locales", "resources" }) {
+            var folder = At(Root, dir);
+            Require(!File.Exists(folder), "File blocks folder: " + dir);
+            if (Directory.Exists(folder))
+                foreach (var name in Files(folder, dir + "/")) yield return name;
+        }
+        foreach (var file in new DirectoryInfo(Root).EnumerateFiles()) {
+            if (!Expected.Contains(file.Name) && !RuntimeFiles.Root.Contains(file.Name) &&
+                !Outer.Contains(file.Name, StringComparer.OrdinalIgnoreCase)) continue;
+            Plain(file.FullName);
+            yield return file.Name;
+        }
     }
 
     static void Begin()
@@ -128,45 +166,53 @@ internal static class InstallLayout
         Require((previous == "" && !File.Exists(marker) && !File.Exists(At(Root, "HEXSHIFT.exe"))) ||
                 (Regex.IsMatch(version, @"\A" + Number + @"\z") &&
                 new Version(version) <= new Version(Incoming)), "Invalid installed version.");
-        foreach (var name in Outer) {
-            string file = At(Root, name);
-            if (File.Exists(file)) Plain(file);
-        }
-        Require(!File.Exists(Bin), "A file occupies the runtime directory.");
-        var existing = Directory.Exists(Bin) ? Files(Bin).ToArray() : new string[0];
-        var owned = new List<string>();
-        if (legacy || previous == "") {
-            Require(existing.Length == 0, "This bin folder belongs to another application.");
-            if (legacy) {
-                string old = At(Root, previous);
-                Plain(old);
-                Unlocked(At(old, "HEXSHIFT.exe"));
+
+        var existing = RootFiles().ToArray();
+        var owned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (legacy) {
+            string old = At(Root, previous);
+            Plain(old);
+            Unlocked(At(old, "HEXSHIFT.exe"));
+        } else if (previous != "") {
+            if (File.Exists(At(Root, ManifestFile))) {
+                var prior = Inventory(IdentifyRoot(version), false);
+                foreach (var name in existing)
+                    if (prior.Contains(name)) owned.Add(name);
+            } else {
+                // 2.0.21 has a launcher and a separately inventoried bin.
+                var files = Files(Bin).ToArray();
+                var prior = Inventory(Identify(Bin, version), true);
+                foreach (var name in files)
+                    if (prior.Contains(name)) owned.Add("bin/" + name);
             }
-        } else {
-            var prior = Inventory(Identify(Bin, version));
-            foreach (var file in existing) {
-                if (prior.Contains(file)) owned.Add(file);
-                else Require(!Expected.Contains(file), "A non-application file occupies " + file);
-            }
-            foreach (var name in owned) Unlocked(At(Bin, name));
         }
+        if (previous != "") {
+            foreach (var name in Outer)
+                if (File.Exists(At(Root, name))) owned.Add(name);
+        }
+        foreach (var name in Expected.Concat(Outer)) {
+            var target = At(Root, name);
+            Require(!Directory.Exists(target) && (!File.Exists(target) || owned.Contains(name)),
+                    "A non-application file occupies " + name);
+        }
+        foreach (var name in owned) Unlocked(At(Root, name));
 
         string id = Guid.NewGuid().ToString("N");
-        File.WriteAllText(Ticket, Root + "\n" + Incoming + "\n" + id);
-        if (previous == "") return;
-        string save = Snapshot();
+        string save = At(Root, ".hexshift-replace-" + id);
         Require(!Directory.Exists(save) && !File.Exists(save), "Snapshot already exists.");
-        Directory.CreateDirectory(save);
+        File.WriteAllText(Ticket, Root + "\n" + Incoming + "\n" + id + "\n" + String.Join("\n", owned));
+        if (previous == "") return;
         try {
-            foreach (var name in Outer) {
-                string file = At(Root, name);
-                if (File.Exists(file)) File.Copy(file, At(save, name));
-            }
-            // Rename on the same volume. No second copy of the entire runtime.
+            // Move only known files, on the same volume. Keep the old marker
+            // readable until the verified candidate can replace it.
             foreach (var name in owned) {
-                string target = At(save, "bin/" + name);
+                string source = At(Root, name), target = At(save, name);
                 Directory.CreateDirectory(Path.GetDirectoryName(target));
-                File.Move(At(Bin, name), target);
+                if (name == Marker) File.Copy(source, target);
+                else {
+                    File.Move(source, target);
+                    EmptyParents(source, Root);
+                }
             }
         } catch {
             EndSnapshot(true);
@@ -178,10 +224,15 @@ internal static class InstallLayout
     {
         string save = Snapshot();
         if (Directory.Exists(save)) {
+            var owned = new HashSet<string>(Read(Ticket).Split('\n').Skip(3), StringComparer.OrdinalIgnoreCase);
             var saved = Files(save).OrderBy(name => name == Marker ? 1 : 0).ToArray();
-            if (restore && Directory.Exists(Bin)) Files(Bin).ToArray();
+            Require(owned.IsSupersetOf(saved), "Unexpected backup entry.");
+            if (restore) {
+                RootFiles().ToArray();
+                if (saved.Any(n => n.StartsWith("bin/", StringComparison.Ordinal)) && Directory.Exists(Bin))
+                    Files(Bin).ToArray();
+            }
             foreach (var name in saved) {
-                Require(Outer.Contains(name) || name.StartsWith("bin/", StringComparison.Ordinal), "Unexpected backup entry.");
                 string file = At(save, name);
                 if (restore) {
                     string original = At(Root, name);
@@ -201,17 +252,23 @@ internal static class InstallLayout
     static void Verify()
     {
         Snapshot();
-        Require(File.Exists(At(Root, "HEXSHIFT.exe")), "The new launcher is incomplete.");
-        var installed = new HashSet<string>(Files(Bin), StringComparer.OrdinalIgnoreCase);
-        Require(Expected.IsSubsetOf(installed) && Expected.SetEquals(Inventory(Identify(Bin, Incoming))),
+        var installed = new HashSet<string>(RootFiles(), StringComparer.OrdinalIgnoreCase);
+        Require(Expected.IsSubsetOf(installed), "Missing runtime files.");
+        var manifest = IdentifyRoot(Incoming);
+        Require(Expected.SetEquals(Inventory(manifest, false)) && manifest.appSha256 == ExpectedHash,
                 "The installed runtime differs from the incoming package.");
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+        using (var stream = File.OpenRead(At(Root, Archive))) {
+            string hash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+            Require(hash == ExpectedHash, "Invalid application archive.");
+        }
     }
 
     // Older releases did not list all runtime files. Match against the trusted
     // incoming package and the retired filenames used by these builds.
     static bool LegacyFile(string name)
     {
-        return Expected.Contains(name) || name == "resources/app/shared/games.json" ||
+        return Legacy.Contains(name) || name == OldManifest || name == "resources/app/shared/games.json" ||
             name == "resources/app/electron/library-catalog.cjs" ||
             Regex.IsMatch(name, @"\Aresources/app/dist/assets/index-[\w-]{8}\.(css|js)\z");
     }
@@ -268,7 +325,11 @@ internal static class InstallLayout
             Incoming = args[2];
             var inventory = Json.Deserialize<Manifest>(Read(At(Temp, "incoming.json")));
             Require(inventory != null && inventory.version == Incoming, "Incorrect package metadata.");
-            Expected = Inventory(inventory);
+            Require(inventory.layout == "root-asar" && inventory.appSha256 != null &&
+                    Regex.IsMatch(inventory.appSha256, @"\A[0-9a-f]{64}\z"), "Invalid archive metadata.");
+            ExpectedHash = inventory.appSha256;
+            Expected = Inventory(inventory, false);
+            Legacy = new HashSet<string>(inventory.legacyFiles ?? new string[0], StringComparer.OrdinalIgnoreCase);
             switch (args[0]) {
                 case "begin": Begin(); break;
                 case "verify": Verify(); break;

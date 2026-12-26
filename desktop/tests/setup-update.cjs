@@ -20,14 +20,27 @@ async function main() {
 
   const marker = path.join(root, 'current.version');
   const before = fs.readFileSync(marker, 'utf8');
-  assert.equal(before.trim(), 'electron-2.0.14');
-  const directory = path.join(root, before.trim());
-  const app = path.join(directory, 'resources', 'app');
-  const {version: installed, updateRepository: repo} = require(path.join(app, 'package.json'));
+  const installed = before.trim();
   assert.equal(installed, '2.0.14');
+  const directory = root;
+  const resources = path.join(root, 'resources');
+  const {repack} = require('../scripts/app-archive.cjs');
+  const manifest = path.join(resources, 'BUILD-MANIFEST.json');
+  const files = JSON.parse(fs.readFileSync(manifest,'utf8'));
+  const {createUpdater} = require('../electron/updates.cjs');
+  let repo;
+  files.appSha256 = await repack(resources,resources,app => {
+    const json = path.join(app,'package.json');
+    const meta = JSON.parse(fs.readFileSync(json,'utf8'));
+    repo = meta.updateRepository;
+    assert.equal(meta.version, latest);
+    assert.deepEqual(fs.readFileSync(path.join(app,'electron','updates.cjs')),
+      fs.readFileSync(require.resolve('../electron/updates.cjs')));
+    fs.writeFileSync(json,JSON.stringify({...meta, version:installed}));
+  });
+  fs.writeFileSync(manifest,JSON.stringify({...files, version:installed}));
   const {rcedit} = await import('rcedit');
   await rcedit(path.join(directory, 'HEXSHIFT.exe'), {'file-version':installed, 'product-version':installed});
-  const {createUpdater} = require(path.join(app, 'electron', 'updates.cjs'));
   // Give the restarted desktop process its own profile, separate from the preservation fixture.
   process.env.LOCALAPPDATA = path.join(root, 'isolated-update-profile');
   fs.mkdirSync(process.env.LOCALAPPDATA);

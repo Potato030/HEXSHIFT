@@ -4,43 +4,45 @@ const crypto = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 const {name, version, main} = require('../package.json');
 const {games, resources: gameResources} = require('../shared/catalog.generated.json');
-const {validVersion, validRepo, checkBundle} = require('../electron/updates.cjs');
+const {pack, checkBundle} = require('./app-archive.cjs');
+const {validVersion, validRepo} = require('../electron/updates.cjs');
 
 const product = 'HEXSHIFT';
 const root = path.resolve(__dirname, '..');
 const source = path.resolve(root, '../build/desktop');
 const release = path.join(root, 'release');
 const label = product + '-' + version;
-const runtimeFolder = 'bin';
 const repository = (process.env.HEXSHIFT_REPOSITORY || process.env.GITHUB_REPOSITORY || 'Potato030/HEXSHIFT').trim();
 
 // Include only the release inputs, even when build/desktop contains earlier build artifacts.
 const engineFiles = [
-  product + '.Engine.exe', 'runtime/' + product + '.Trainer.dll', 'runtime/' + product + '.Native.dll',
+  'ExtractUpdate.exe', product + '.Engine.exe', 'runtime/' + product + '.Trainer.dll', 'runtime/' + product + '.Native.dll',
   'resources/features.json', 'resources/catalog.json', ...gameResources.map(name=>'resources/'+name),
-  'resources/icons/hexshift.png', 'resources/icons/hexshift.ico',
-  'resources/sounds/execute.wav', 'resources/sounds/error.wav',
+];
+const assets = [
+  'icons/hexshift.png', 'icons/hexshift.ico', 'sounds/execute.wav', 'sounds/error.wav',
   ...Object.keys(games).flatMap(game => ['icon', 'cover', 'hero'].map(
-    kind => 'resources/games/' + game + '-' + kind + '.jpg'))
+    kind => 'games/' + game + '-' + kind + '.jpg'))
 ];
 
 function notices() {
   const licenses = ['react', 'react-dom', 'scheduler'].map(dep => dep + '\n' +
     fs.readFileSync(path.join(root, 'node_modules', dep, 'LICENSE'), 'utf8'));
-  licenses.push('Electron and Chromium licenses are in LICENSE and LICENSES.chromium.html.');
+  licenses.push('Electron and Chromium licenses are in LICENSE.electron.txt and LICENSES.chromium.html.');
   return licenses.join('\n\n') + '\n';
 }
 
-async function bundle(output) {
-  const runtime = path.join(output, runtimeFolder);
+async function bundle(runtime) {
   const resources = path.join(runtime, 'resources');
-  const app = path.join(resources, 'app');
+  const app = path.join(path.dirname(runtime), 'app');
   const electron = require('electron');
   fs.cpSync(path.dirname(electron), runtime, {
     recursive: true, filter: filename => path.basename(filename) !== 'default_app.asar'
   });
   const binary = path.join(runtime, product + '.exe');
   fs.renameSync(path.join(runtime, 'electron.exe'), binary);
+  fs.renameSync(path.join(runtime, 'electron_wer.dll'), path.join(runtime, product + '_wer.dll'));
+  fs.renameSync(path.join(runtime, 'LICENSE'), path.join(runtime, 'LICENSE.electron.txt'));
   const {rcedit} = await import('rcedit');
   await rcedit(binary, {
     icon: path.join(source, 'resources/icons/hexshift.ico'),
@@ -58,11 +60,16 @@ async function bundle(output) {
   fs.cpSync(path.join(root, 'dist'), path.join(app, 'dist'), {recursive: true});
   fs.writeFileSync(path.join(app, 'package.json'), JSON.stringify({name, version, main, updateRepository: repository}));
   fs.writeFileSync(path.join(runtime, 'THIRD-PARTY-NOTICES.txt'), notices());
-  fs.copyFileSync(path.join(source, 'ExtractUpdate.exe'), path.join(resources, 'ExtractUpdate.exe'));
+  for (const file of assets) {
+    const target = path.join(app, 'assets', file);
+    fs.mkdirSync(path.dirname(target), {recursive:true});
+    fs.copyFileSync(path.join(source, 'resources', file), target);
+  }
+  const appSha256 = await pack(app, resources);
 
   const hashes = {};
   for (const file of engineFiles) {
-    const target = path.join(resources, 'engine', file);
+    const target = path.join(resources, 'bin', file);
     fs.mkdirSync(path.dirname(target), {recursive: true});
     fs.copyFileSync(path.join(source, file), target);
     hashes[file] = crypto.createHash('sha256').update(fs.readFileSync(target)).digest('hex');
@@ -73,13 +80,25 @@ async function bundle(output) {
     .filter(entry => entry.isFile())
     .map(entry => path.relative(runtime, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
     .sort();
-  const manifest = {version, created: new Date().toISOString(), runtimeFiles,
+  // Pre-2.0.21 builds had no file inventory. Map known release inputs to the
+  // historical names so setup can retire them without deleting user additions.
+  const legacyFiles = [
+    ...runtimeFiles.filter(name => !name.startsWith('resources/') &&
+      !['HEXSHIFT_wer.dll', 'LICENSE.electron.txt'].includes(name)),
+    'electron_wer.dll', 'LICENSE', 'resources/ExtractUpdate.exe',
+    ...engineFiles.filter(name=>name!=='ExtractUpdate.exe').map(name=>'resources/engine/'+name),
+    ...assets.map(name=>'resources/engine/resources/'+name),
+    ...fs.readdirSync(app, {recursive:true, withFileTypes:true})
+      .filter(entry=>entry.isFile())
+      .map(entry=>path.relative(app, path.join(entry.parentPath,entry.name)).split(path.sep).join('/'))
+      .filter(name=>!name.startsWith('assets/')).map(name=>'resources/app/'+name)
+  ].sort();
+  const manifest = {version, layout:'root-asar', appSha256, created: new Date().toISOString(), runtimeFiles, legacyFiles,
     electron: require('electron/package.json').version, engineFiles: hashes};
-  fs.writeFileSync(path.join(runtime, 'BUILD-MANIFEST.json'), JSON.stringify(manifest, null, 2));
+  fs.writeFileSync(path.join(resources, 'BUILD-MANIFEST.json'), JSON.stringify(manifest, null, 2));
 
-  fs.copyFileSync(path.join(source, 'DesktopLauncher.exe'), path.join(output, product + '.exe'));
-  fs.writeFileSync(path.join(output, 'current.version'), version + '\r\n');
-  fs.writeFileSync(path.join(output, 'README.txt'), [
+  fs.writeFileSync(path.join(runtime, 'current.version'), version + '\r\n');
+  fs.writeFileSync(path.join(runtime, 'README.txt'), [
     product + ' ' + version + ' | Windows x64',
     '시작 메뉴에서 HEXSHIFT 또는 설치 폴더의 ' + product + '.exe를 실행하세요.',
     '오프라인 싱글플레이에서만 사용하세요. 게임을 일시정지하고 저장 파일을 먼저 백업하세요.',
@@ -108,7 +127,7 @@ async function run() {
   const archive = stage + '-win-x64.zip';
   try {
     await bundle(stage);
-    checkBundle(path.join(stage, runtimeFolder), version, repository);
+    checkBundle(stage, version, repository);
     const options = {cwd: root, stdio: 'inherit'};
     execFileSync('python', ['scripts/zip-release.py', stage], options);
     execFileSync('python', ['tests/release-smoke.py', archive, ...(repository ? [repository] : [])], options);

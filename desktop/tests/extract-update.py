@@ -13,16 +13,20 @@ import zipfile
 
 
 VERSION = "2.0.14"
-ROOT = "bin"
-APP = ROOT + "/HEXSHIFT.exe"
-ENGINE = ROOT + "/resources/engine/HEXSHIFT.Engine.exe"
-MANIFEST = ROOT + "/resources/app/package.json"
+ROOT = "resources"
+APP = "HEXSHIFT.exe"
+ENGINE = "resources/bin/HEXSHIFT.Engine.exe"
+MANIFEST = "resources/BUILD-MANIFEST.json"
+ARCHIVE = "resources/app.asar"
+ASAR = b"application archive"
 FILES = {
-    "HEXSHIFT.exe": b"outer launcher",
     "current.version": (VERSION + "\r\n").encode(),
-    APP: b"inner executable",
+    APP: b"desktop application",
+    "locales/ko.pak": b"Korean",
     ENGINE: b"engine",
-    MANIFEST: json.dumps({"version": VERSION}).encode(),
+    ARCHIVE: ASAR,
+    MANIFEST: json.dumps({"version": VERSION, "layout": "root-asar",
+                          "appSha256": hashlib.sha256(ASAR).hexdigest()}).encode(),
 }
 
 
@@ -143,9 +147,10 @@ def main(binary):
                 destination.rmdir()
             elif success:
                 assert (destination / "HEXSHIFT.exe").read_bytes() == FILES[APP]
-                assert (destination / "resources/engine/HEXSHIFT.Engine.exe").read_bytes() == FILES[ENGINE]
+                assert (destination / ENGINE).read_bytes() == FILES[ENGINE]
                 assert not (destination / "current.version").exists()
-                assert not (destination / ROOT).exists()
+                assert (destination / ARCHIVE).read_bytes() == ASAR
+                assert not (destination / "bin").exists()
                 assert not (destination / "README.txt").exists()
                 destination.rename(root / ("good-" + str(count)))
             else:
@@ -154,8 +159,8 @@ def main(binary):
 
         check("minimal release", success=True)
         check("folder records, optional readme and Unicode", success=True,
-              extra=[(ROOT + "/", b""), (ROOT + "/resources/", b""),
-                     (ROOT + "/resources/한글.txt", b"example"), ("README.txt", b"outside")])
+              extra=[(ROOT + "/", b""), ("locales/", b""),
+                     (ROOT + "/한글.txt", b"example"), ("README.txt", b"outside")])
         check("wrong SHA", digest="0" * 64)
         check("bad SHA syntax", digest="z" * 64)
         check("corrupt archive", mutate=lambda blob: blob[:-12])
@@ -168,21 +173,23 @@ def main(binary):
         check("folder name is not a version", replace={"current.version": b"bin"})
         check("wrong application version", replace={MANIFEST: b'{"version":"2.0.12"}'})
         check("bad application manifest", replace={MANIFEST: b'{"version":'})
-        check("oversized manifest", replace={MANIFEST: b" " * 65537})
+        check("oversized manifest", replace={MANIFEST: b" " * 524289})
+        check("tampered app.asar", replace={ARCHIVE: b"edited"})
         check("oversized total", mutate=lambda blob: bad_size(blob, 1024**3 + 1))
         check("lying size", mutate=lambda blob: bad_size(blob, 1))
         for key in FILES:
             check("missing " + key, omit=key)
             check("duplicate " + key, extra=[(key, FILES[key])])
-        for key in ("HEXSHIFT.exe", APP, ENGINE):
+        for key in (APP, ENGINE, ARCHIVE):
             check("empty " + key, replace={key: b""})
-        for path in ("unrelated", "../escape", "electron-2.0.15/other", "C:/escape",
+        for path in ("unrelated", "../escape", "bin/HEXSHIFT.exe", "resources/HEXSHIFT.exe",
+                     "HexShift.EXE", "HEXSHIFT.exe/file", "electron-2.0.15/other", "C:/escape",
                      "/absolute", "README.txt/inner", "current.version/"):
             check(path, extra=[(path, b"")])
         for part in ("../escape", "../current.version", "./hidden", "data/../../escape",
                      "data//notes", "C:/other", r"..\escape", "NUL.txt", "AUX", "CONIN$",
                      "LPT1", "com¹.log", "PRN .txt", "dots./x", "space /x", "notes:ads",
-                     "bad?name", "HexShift.EXE", "RESOUR~1/other", "HEXSHIFT.exe/file"):
+                     "bad?name", "APP.ASAR", "RESOUR~1/other", "app.asar/file"):
             check(part, extra=[(ROOT + "/" + part, b"unsafe")])
         for label, flags in (("link", (stat.S_IFLNK | 0o777) << 16), ("reparse", 0x400),
                              ("special file", stat.S_IFIFO << 16)):

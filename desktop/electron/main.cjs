@@ -6,8 +6,11 @@ const { EngineClient } = require('./engine-client.cjs');
 let updater;
 const appRoot = path.resolve(__dirname, '..');
 const engineRoot = app.isPackaged
-  ? path.join(process.resourcesPath, 'engine')
+  ? path.join(process.resourcesPath, 'bin')
   : path.resolve(appRoot, '../build/desktop');
+const assetsRoot = app.isPackaged
+  ? path.join(process.resourcesPath, 'app.asar.unpacked', 'assets')
+  : path.join(engineRoot, 'resources');
 const { appIdentity, migrateSettings } = require('./app-identity.cjs');
 const testBuild = app.isPackaged && !!require('../package.json').developmentVersion;
 const identity = appIdentity(process.env.LOCALAPPDATA || app.getPath('appData'), testBuild);
@@ -59,7 +62,7 @@ function handle(name, callback) {
 
 const state = () => lastState;
 const isClosing = () => closing;
-const showNotice = createNotices({ preferences, BrowserWindow, screen, engineRoot, state });
+const showNotice = createNotices({ preferences, BrowserWindow, screen, assetsRoot, state });
 
 async function safeClose() {
   if (closing) return;
@@ -121,7 +124,7 @@ if (!app.requestSingleInstanceLock()) {
       mainWindow = createWindow({
         BrowserWindow,
         dataRoot,
-        engineRoot,
+        assetsRoot,
         appRoot,
         identity,
         preferences,
@@ -180,7 +183,7 @@ if (!app.requestSingleInstanceLock()) {
           lastState = value;
         },
       });
-      handle('assets:root', () => pathToFileURL(path.join(engineRoot, 'resources') + path.sep).href);
+      handle('assets:root', () => pathToFileURL(assetsRoot + path.sep).href);
     })
     .catch((error) => {
       log(error.stack || error.message);

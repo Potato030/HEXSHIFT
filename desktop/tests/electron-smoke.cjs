@@ -1,16 +1,24 @@
 // Hidden integration fixture: never discovers or opens a game process.
 const {app,BrowserWindow,ipcMain}=require('electron');
 const fs=require('node:fs');const path=require('node:path');const {pathToFileURL}=require('node:url');
-const {createPreferences}=require('../electron/preferences.cjs');
-const {validateRequest}=require('../electron/protocol.cjs');
-const {EngineClient}=require('../electron/engine-client.cjs');
+// On release builds exercise the exact ASAR, unpacked assets and native binaries we ship.
+const desktop=path.resolve(__dirname,'..');
+const version=process.env.RELEASE_VERSION;
+if(version && version!==require('../package.json').version) throw Error('Incorrect release test version');
+const resources=version && path.join(desktop,'release','HEXSHIFT-'+version,'resources');
+const root=resources ? path.join(resources,'app.asar') : desktop;
+const engineRoot=resources ? path.join(resources,'bin') : path.resolve(desktop,'../build/desktop');
+const assetsRoot=resources ? path.join(resources,'app.asar.unpacked','assets') : path.join(engineRoot,'resources');
+const fromApp=name=>require(path.join(root,name));
+const {createPreferences}=fromApp('electron/preferences.cjs');
+const {validateRequest}=fromApp('electron/protocol.cjs');
+const {EngineClient}=fromApp('electron/engine-client.cjs');
 const {execFile}=require('node:child_process');const {promisify}=require('node:util');
-const root=path.resolve(__dirname,'..');const engineRoot=path.resolve(root,'../build/desktop');
-const output=path.join(root,'test-output','electron-'+Date.now());fs.mkdirSync(output,{recursive:true});
+const output=path.join(desktop,'test-output','electron-'+Date.now());fs.mkdirSync(output,{recursive:true});
 app.setPath('userData',path.join(output,'chromium'));
 let window,engine;const errors=[];
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const games = require('../shared/catalog.generated.json').games;
+const games = fromApp('shared/catalog.generated.json').games;
 async function saveScreen(name) {
   // A hidden Chromium window may still hold the frame from the previous view.
   await window.webContents.executeJavaScript("document.getAnimations().forEach(a=>{if(Number.isFinite(a.effect?.getComputedTiming().endTime))a.finish();})");
@@ -20,7 +28,7 @@ async function saveScreen(name) {
   fs.writeFileSync(path.join(output, name + '.png'), shot.toPNG());
 }
 async function checkArtwork(game) {
-  const base = pathToFileURL(path.join(engineRoot, 'resources', 'games', game + '-')).href;
+  const base = pathToFileURL(path.join(assetsRoot, 'games', game + '-')).href;
   await window.webContents.executeJavaScript(`(async () => {
     const base = ${JSON.stringify(base)};
     const hero = getComputedStyle(document.querySelector('.main-content'), '::before');
@@ -65,8 +73,8 @@ app.whenReady().then(async()=>{
   ipcMain.handle('preferences:get',()=>preferences.get());
   ipcMain.handle('preferences:patch',(_e,delta)=>preferences.patch(delta));
   ipcMain.handle('preferences:preview',()=>{});
-  const {library:catalog}=require('../electron/game-catalog.cjs');
-  const cache=process.env.HEXSHIFT_PREVIEW_LOCAL_ART==='1'?await require('../electron/game-info.cjs').libraryInfo():null;
+  const {library:catalog}=fromApp('electron/game-catalog.cjs');
+  const cache=process.env.HEXSHIFT_PREVIEW_LOCAL_ART==='1'?await fromApp('electron/game-info.cjs').libraryInfo():null;
   const extra=Object.entries(catalog).map(([id,[title,initials,genres]],i)=>{
     const image=cache?.extra.find(row=>row.id==='steam_'+id);
     return {id:'steam_'+id,title,initials,genres,installed:!['949230','3551340'].includes(id),minutes:null,lastPlayed:1737800000-i*100,
@@ -86,7 +94,7 @@ app.whenReady().then(async()=>{
   },extra}));
   const launched=[],attempts=[],bareGames=[],stores=[];
   let time=1,observed=null;
-  const play=require('../electron/play-session.cjs').createPlaySession({
+  const play=fromApp('electron/play-session.cjs').createPlaySession({
     state:()=>observed,now:()=>time,
     checkProcess:async()=>({...observed}),
     prepareLaunch:async(id,source)=>async()=>{launched.push([id,source]);},
@@ -117,7 +125,7 @@ app.whenReady().then(async()=>{
   ipcMain.handle('game:play-extra',(_e,id)=>{bareGames.push(id);runningExtras.add(id);return 'running';});
   ipcMain.handle('game:extra-status',(_e,id)=>runningExtras.has(id)?'running':'idle');
   ipcMain.handle('game:store',(_e,id,store)=>{stores.push([id,store]);});
-  const status={current:require('../package.json').version,latest:null,status:'idle',description:'확인 대기'};
+  const status={current:fromApp('package.json').version,latest:null,status:'idle',description:'확인 대기'};
   ipcMain.handle('update:status',()=>status);
   ipcMain.handle('update:check',()=>({...status,description:'확인 완료'}));
   const decisions=[];
@@ -129,7 +137,7 @@ app.whenReady().then(async()=>{
     window.webContents.send('engine:event',{event:'update',data:next});
     return next;
   });
-  ipcMain.handle('assets:root',()=>pathToFileURL(path.join(engineRoot,'resources')+path.sep).href);
+  ipcMain.handle('assets:root',()=>pathToFileURL(assetsRoot+path.sep).href);
   ipcMain.handle('window:action',()=>{});ipcMain.handle('game:pick-path',()=>null);const tools=[];
   ipcMain.handle('game:tool',(_e,id,tool)=>{tools.push([id,tool]);});
   window=new BrowserWindow({show:false,width:1440,height:900,titleBarStyle:'hidden',titleBarOverlay:{color:'#11171b',symbolColor:'#cbd3d9',height:40},webPreferences:{preload:path.join(root,'electron/preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false}});
