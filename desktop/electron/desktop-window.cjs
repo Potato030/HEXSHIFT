@@ -55,7 +55,7 @@ function createWindow({
   mainWindow.on('close', (event) => {
     if (quitting()) return;
     event.preventDefault();
-    if (preferences.get().minimizeOnClose && updater?.status().status !== 'ready' && !closing()) {
+    if (preferences.get().minimizeOnClose && updater?.status().status !== 'installing' && !closing()) {
       mainWindow.minimize();
       return;
     }

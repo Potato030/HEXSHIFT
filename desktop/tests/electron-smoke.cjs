@@ -120,6 +120,15 @@ app.whenReady().then(async()=>{
   const status={current:require('../package.json').version,latest:null,status:'idle',description:'확인 대기'};
   ipcMain.handle('update:status',()=>status);
   ipcMain.handle('update:check',()=>({...status,description:'확인 완료'}));
+  const decisions=[];
+  const nextVersion=status.current.replace(/\d+$/,part=>String(Number(part)+1));
+  ipcMain.handle('update:respond',(_event,id,accept)=>{
+    decisions.push([id,accept]);
+    const next=accept ? {...status,latest:nextVersion,status:'downloading',offerId:id,received:43500000,
+      total:145000000,percent:30,description:'업데이트 다운로드 중'} : status;
+    window.webContents.send('engine:event',{event:'update',data:next});
+    return next;
+  });
   ipcMain.handle('assets:root',()=>pathToFileURL(path.join(engineRoot,'resources')+path.sep).href);
   ipcMain.handle('window:action',()=>{});ipcMain.handle('game:pick-path',()=>null);const tools=[];
   ipcMain.handle('game:tool',(_e,id,tool)=>{tools.push([id,tool]);});
@@ -422,6 +431,20 @@ app.whenReady().then(async()=>{
   if(!await window.webContents.executeJavaScript(`document.querySelector('.update-info')?.innerText.includes('설치 버전 ${status.current}')`))throw new Error('Version box missing');
   await verify("document.querySelectorAll('.settings-screen .update-info').length===1 && !document.querySelector('.settings-foot')", "Duplicate update information");
   await saveScreen('settings');
+  await verify("getComputedStyle(document.querySelector('.wordmark')).color==='rgb(255, 255, 255)' && getComputedStyle(document.querySelector('.wordmark span')).backgroundImage.includes('linear-gradient')","Wordmark gradient missing");
+  const offer={...status,latest:nextVersion,status:'available',offerId:'verified-offer'};
+  window.webContents.send('engine:event',{event:'update',data:offer});await pause(140);
+  await verify(`document.querySelector('.update-dialog:modal') && document.querySelector('.update-versions strong').innerText==='v${nextVersion}'`,"Update dialog or release missing");
+  await saveScreen('update-offer');
+  await click('.update-quiet');
+  await verify("!document.querySelector('.update-dialog') && !!document.querySelector('.settings-screen')","Deferring closed settings");
+  window.webContents.send('engine:event',{event:'update',data:offer});await pause(120);
+  await click('.update-primary');
+  await verify("document.querySelector('.update-progress [role=progressbar]').getAttribute('aria-valuenow')==='30'","Approval did not show download progress");
+  await saveScreen('update-progress');
+  await click('.update-stats button');
+  if(JSON.stringify(decisions)!==JSON.stringify([[offer.offerId,false],[offer.offerId,true],[offer.offerId,false]]))throw Error('Incorrect consent or cancel handling');
+  await verify("!document.querySelector('.update-dialog')","Transfer cancel did not dismiss");
   await click('.settings-rail nav button:nth-child(2)');
   await verify("document.querySelector('.settings-heading h1').textContent==='커스터마이징' && document.querySelector('.settings-rail [aria-current]').textContent==='커스터마이징'", "Customization heading and menu must agree");
   const soundSwitch='[role=switch][aria-label="효과음"]';

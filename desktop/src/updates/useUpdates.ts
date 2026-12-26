@@ -26,5 +26,9 @@ export function useUpdates(report: Report) {
       unsubscribe();
     };
   }, [report]);
-  return { update, check: () => void window.hexshift.checkUpdates().then(setUpdate).catch(report) };
+  return {
+    update,
+    check: () => void window.hexshift.checkUpdates().then(setUpdate).catch(report),
+    respond: (id: string, accept: boolean) => void window.hexshift.respondToUpdate(id, accept).catch(report),
+  };
 }

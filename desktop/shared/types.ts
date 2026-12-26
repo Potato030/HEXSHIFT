@@ -87,7 +87,17 @@ export type PlayProgress = {
   auto: boolean;
   source: GameSource;
 };
-export type UpdateState = { current: string; latest: string | null; status: string; description: string };
+export type UpdateState = {
+  current: string;
+  latest: string | null;
+  status: string;
+  description: string;
+  offerId?: string;
+  received?: number;
+  total?: number;
+  percent?: number;
+  showError?: boolean;
+};
 export type BuildProfile = { steamBuild: string | null; resourceIds: string[] | null };
 export type GameInfo = {
   art?: { cover?: string; header?: string; hero?: string };
@@ -125,6 +135,7 @@ export interface HEXSHIFTBridge {
   dropGamePath(game: GameId, file: File): Promise<Snapshot>;
   updateStatus(): Promise<UpdateState>;
   checkUpdates(): Promise<UpdateState>;
+  respondToUpdate(id: string, accept: boolean): Promise<UpdateState>;
   runGameTool(game: GameId, tool: 'leaders' | 'mods' | 'import-save'): Promise<void>;
   request(method: string, params?: Record<string, unknown>): Promise<any>;
   subscribe(listener: (event: HostEvent) => void): () => void;

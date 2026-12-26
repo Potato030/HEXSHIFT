@@ -10,7 +10,7 @@ async function packageTest(label) {
   if (!match || !validVersion(match[1])) throw Error('Expected a development version like 2.0.19a');
   const base = match[1];
   const release = path.resolve(__dirname,'../release');
-  const source = path.join(release, 'HEXSHIFT-' + version, 'electron-' + version);
+  const source = path.join(release, 'HEXSHIFT-' + version, 'bin');
   const dir = path.join(release, 'HEXSHIFT TEST-' + label);
   const app = path.join(dir, 'resources/app');
   const productName = 'HEXSHIFT TEST';
@@ -30,6 +30,7 @@ async function packageTest(label) {
   fs.writeFileSync(path.join(app,'package.json'), JSON.stringify(meta));
   const manifest = path.join(dir, 'BUILD-MANIFEST.json');
   const data = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  delete data.runtimeFiles; // This portable build has its own layout and no installer.
   fs.writeFileSync(manifest, JSON.stringify({...data, version:label}, null, 2));
   const index = path.join(app,'dist/index.html');
   const html = fs.readFileSync(index,'utf8');

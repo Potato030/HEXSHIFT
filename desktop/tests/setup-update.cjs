@@ -25,7 +25,12 @@ async function main() {
   const app = path.join(directory, 'resources', 'app');
   const {version: installed, updateRepository: repo} = require(path.join(app, 'package.json'));
   assert.equal(installed, '2.0.14');
-  const {createUpdater, updatePrompt} = require(path.join(app, 'electron', 'updates.cjs'));
+  const {rcedit} = await import('rcedit');
+  await rcedit(path.join(directory, 'HEXSHIFT.exe'), {'file-version':installed, 'product-version':installed});
+  const {createUpdater} = require(path.join(app, 'electron', 'updates.cjs'));
+  // Give the restarted desktop process its own profile, separate from the preservation fixture.
+  process.env.LOCALAPPDATA = path.join(root, 'isolated-update-profile');
+  fs.mkdirSync(process.env.LOCALAPPDATA);
 
   const sha = crypto.createHash('sha256');
   let size = 0;
@@ -36,15 +41,12 @@ async function main() {
   const asset = {id: 123, name: 'HEXSHIFT-Setup.exe', state: 'uploaded',
     size, digest: 'sha256:' + sha.digest('hex')};
   const api = 'https://api.github.com/repos/' + repo + '/releases/';
-  const requests = [], dialogs = [], errors = [];
+  const requests = [], errors = [];
+  let exits = 0;
   const updater = createUpdater({
     directory, repo, installed, enabled: true,
     log: message => errors.push(message),
-    async ask(options) {
-      dialogs.push(options);
-      requests.push('consent');
-      return true;
-    },
+    onLaunched() { exits++; },
     async get(url) {
       requests.push(url);
       if (url === api + 'latest') {
@@ -55,17 +57,18 @@ async function main() {
     }
   });
 
-  const state = await updater.check();
-  assert.equal(state.status, 'ready', errors.join('\n') || state.description);
+  const offer = await updater.check();
+  assert.equal(offer.status, 'available', errors.join('\n') || offer.description);
+  assert.deepEqual(requests, [api + 'latest']);
+  const state = await updater.respond(offer.offerId, true);
+  assert.equal(state.status, 'installing', errors.join('\n') || state.description);
   assert.equal(state.current, installed);
   assert.equal(state.latest, latest);
-  assert.deepEqual(dialogs, [updatePrompt(installed, latest)]);
-  assert.equal(dialogs[0].defaultId, 1);
-  assert.equal(dialogs[0].cancelId, 1);
-  assert.deepEqual(requests, [api + 'latest', 'consent', api + 'assets/' + asset.id]);
+  assert.equal(exits, 1);
+  assert.deepEqual(requests, [api + 'latest', api + 'assets/' + asset.id]);
   assert.equal(fs.readFileSync(marker, 'utf8'), before);
-  assert.ok(!fs.existsSync(path.join(root, 'electron-' + latest)));
-  assert.equal(await updater.close(), true);
+  assert.ok(!fs.existsSync(path.join(root, 'bin')));
+  updater.close();
   // Exit naturally to release /WAITPID. PowerShell verifies the completed installation.
 }
 

@@ -34,7 +34,11 @@
 
 .wordmark{gap:0;letter-spacing:.4px}
 .wordmark img{height:25px;width:25px;margin-right:8px}
-.wordmark span{color:#91cbff;font-weight:750;letter-spacing:.4px}
+.wordmark span{font-weight:750;letter-spacing:.4px}
+.wordmark,.update-brand{color:#fff}
+.wordmark span,.update-brand span{background:var(--shift-gradient);background-clip:text;-webkit-background-clip:text;color:transparent}
+@media(forced-colors:active){.wordmark span,.update-brand span{color:CanvasText;background:none}}
+:root{--shift-gradient:linear-gradient(118deg,#da35fd 2%,#c349fc 20%,#9671fa 40%,#718ef3 57%,#35d2f5 81%,#14ecf7 99%)}
 .wordmark:has(.build-tag){width:auto;min-width:158px;margin-right:12px;white-space:nowrap}
 .wordmark .build-tag{display:inline-flex;margin-left:8px;padding:2px 6px 3px;border:1px solid #f8be6059;border-radius:5px;line-height:1.1;color:#ffd793;background:#382e21;letter-spacing:.6px;font-size:10px;font-weight:800}
 .tiny-emblem{display:block;width:32px;height:32px;padding:0;border:0;border-radius:0}

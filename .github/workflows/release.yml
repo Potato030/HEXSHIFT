@@ -193,4 +193,6 @@ jobs:
         run: bash .github/scripts/publish.sh
       - name: Confirm the public update feed and installer download
         if: needs.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/verify-update.cjs

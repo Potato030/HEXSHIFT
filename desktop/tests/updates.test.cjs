@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const {newer,validRepo,selectRelease,createUpdater,updatePrompt} = require('../electron/updates.cjs');
+const {newer,validRepo,selectRelease,createUpdater} = require('../electron/updates.cjs');
 const repo='example/example-app';
 const expected=Buffer.alloc(4096,65);
 const digest='sha256:'+crypto.createHash('sha256').update(expected).digest('hex');
@@ -15,11 +15,11 @@ function metadata() {
 function fixture(t,opts={}){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'update-test-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:5}));
-  const directory=path.join(root,'electron-2.0.13');
+  const directory=path.join(root,opts.legacy?'electron-2.0.13':'bin');
   fs.mkdirSync(directory);
-  fs.writeFileSync(path.join(root,'current.version'),'electron-2.0.13\r\n');
+  fs.writeFileSync(path.join(root,'current.version'),(opts.legacy?'electron-':'')+'2.0.13\r\n');
   fs.writeFileSync(path.join(root,'HEXSHIFT.exe'),'launcher');
-  const requests=[],events=[],dialogs=[];
+  const requests=[],events=[],exits=[];
   async function get(url,params){
     requests.push(url);
     if(url.endsWith('/latest'))return opts.meta ? opts.meta() : Response.json(metadata());
@@ -38,10 +38,10 @@ function fixture(t,opts={}){
   }
   async function launch(file,args){launches.push({file,args});}
   const updater=createUpdater({directory,installed:'2.0.13',repo,enabled:true,get,verify,launch,
-    ask:async dialog=>{dialogs.push(dialog);return opts.consent===true;},
+    onLaunched:()=>exits.push(launches.length),
     notify:s=>events.push(s.status),...opts.overrides});
   const read=(name='current.version')=>fs.readFileSync(path.join(root,name),'utf8').trim();
-  return {updater,launches,checks,requests,events,dialogs,root,read,directory};
+  return {updater,launches,checks,requests,events,exits,root,read,directory};
 }
 test('stable numeric versions, trusted repository and asset format',()=>{
   assert.ok(newer('2.0.10','2.0.9'));
@@ -55,45 +55,65 @@ test('stable numeric versions, trusted repository and asset format',()=>{
   }
   const dup=metadata();dup.assets.push(dup.assets[0]);assert.throws(()=>selectRelease(dup,'1.0.0'));
 });
-test('no automatic downloads, warning and cancel default',async t=>{
-  const {updater,requests,dialogs,read}=fixture(t);
-  assert.equal((await updater.check()).status,'deferred');
-  assert.deepEqual(dialogs,[updatePrompt('2.0.13','2.0.14')]);
-  assert.match(dialogs[0].detail,/정상적으로 작동하지 않을 수 있습니다/);
-  assert.equal(dialogs[0].defaultId,1);assert.equal(dialogs[0].cancelId,1);
-  assert.deepEqual(requests,['https://api.github.com/repos/'+repo+'/releases/latest']);
-  assert.equal(await updater.close(),false);assert.equal(read(),'electron-2.0.13');
-});
-test('approved installer is downloaded once, verified twice and launched only on shutdown',async t=>{
-  const {updater,requests,dialogs,read,events,directory,root,launches,checks}=fixture(t,{consent:true});
+test('a fresh offer requires explicit approval and can be declined without a download',async t=>{
+  const {updater,requests,exits,read}=fixture(t);
   const [a,b]=await Promise.all([updater.check(),updater.check()]);
-  assert.equal(a.status,'ready');assert.equal(b.status,'ready');
-  assert.equal(read(),'electron-2.0.13');assert.equal(dialogs.length,1);
+  assert.equal(a.status,'available');
+  assert.equal(a.offerId,b.offerId);
+  assert.equal(a.total,expected.length);
+  assert.equal(typeof a.offerId,'string');
+  assert.equal((await updater.respond('unrelated',true)).status,'available');
+  assert.equal((await updater.respond(a.offerId,1)).status,'available');
+  assert.equal((await updater.respond(a.offerId,false)).status,'deferred');
+  assert.deepEqual(requests,['https://api.github.com/repos/'+repo+'/releases/latest']);
+  const next=await updater.check();
+  assert.notEqual(next.offerId,a.offerId);
+  assert.equal((await updater.respond(a.offerId,true)).status,'available');
+  updater.close();
+  await updater.respond(next.offerId,true);
+  assert.equal(requests.length,2);
+  assert.deepEqual(exits,[]);
+  assert.equal(read(),'2.0.13');
+});
+
+test('one click verifies twice, starts setup once and requests automatic close without a second action',async t=>{
+  const {updater,requests,read,events,directory,root,launches,checks,exits}=fixture(t);
+  const {offerId}=await updater.check();
+  assert.equal(launches.length,0);
+  const [a]=await Promise.all([updater.respond(offerId,true),updater.respond(offerId,true)]);
+  assert.equal(a.status,'installing');
+  assert.equal(read(),'2.0.13');
   assert.equal(requests.length,3);
-  assert.deepEqual(events,['checking','available','downloading','ready']);
-  await updater.check(); assert.equal(dialogs.length,1);
-  assert.equal(launches.length,0);assert.equal(checks.length,1);
-  assert.equal(await updater.close(),true);
-  assert.equal(read(),'electron-2.0.13');assert.ok(fs.existsSync(directory));
+  assert.deepEqual(events,['checking','available','downloading','downloading','verifying','installing']);
+  assert.deepEqual(exits,[1]);
+  assert.ok(fs.existsSync(directory));
   assert.deepEqual(checks,[checks[0],checks[0]]);
   assert.deepEqual(launches,[{file:checks[0],args:['/SILENT','/SP-','/NORESTART','/DIR='+root,'/WAITPID='+process.pid]}]);
-  assert.equal(await updater.close(),false);
+  await updater.check();
+  updater.close();
+  assert.equal(launches.length,1);
+  assert.ok(fs.existsSync(checks[0]));
 });
-test('network, identity, hash, length and redirect errors leave the install unchanged',async t=>{
+
+test('network, identity, hash, length and redirect errors leave the app running',async t=>{
   for(const bad of [{wrongProduct:true},{bytes:Buffer.alloc(4096)},{bytes:Buffer.alloc(3)},{bytes:Buffer.alloc(4097)},
     {location:'http://release-assets.githubusercontent.com/x'},{location:'https://evil.example.org/x'},
     {meta:()=>new Response(null,{status:403})},{meta:()=>{throw Error('offline');}}]){
-    const {updater,read,root}=fixture(t,{...bad,consent:true});
-    assert.equal((await updater.check()).status,'error');
-    assert.equal(await updater.close(),false); assert.equal(read(),'electron-2.0.13');
+    const {updater,read,root,exits,launches}=fixture(t,bad);
+    const state=await updater.check();
+    if(state.offerId) await updater.respond(state.offerId,true);
+    assert.equal(updater.status().status,'error');
+    assert.equal(read(),'2.0.13');
     assert.equal(fs.readdirSync(root).length,3);
+    assert.deepEqual(exits,[]);assert.deepEqual(launches,[]);
   }
 });
+
 test('missing release, equal or older install candidate never prompts',async t=>{
   for(const tag of ['v2.0.12','v2.0.13',null]){
-    const {updater,dialogs}=fixture(t,{meta:()=>tag?Response.json({...metadata(),tag_name:tag}):new Response(null,{status:404})});
+    const {updater,exits}=fixture(t,{meta:()=>tag?Response.json({...metadata(),tag_name:tag}):new Response(null,{status:404})});
     assert.equal((await updater.check()).status,tag?'current':'unavailable');
-    assert.equal(dialogs.length,0);
+    assert.equal(exits.length,0);
   }
 });
 test('development build, unset repo and invalid launch marker skip the network',async t=>{
@@ -103,30 +123,66 @@ test('development build, unset repo and invalid launch marker skip the network',
     await updater.check();assert.equal(requests.length,0);
   }
 });
-test('changed marker or tampered installer blocks activation',async t=>{
+test('changed install marker or tampered installer blocks activation before closing',async t=>{
   for(const moved of [true,false]){
-    const {updater,root,read,checks,launches}=fixture(t,{consent:true});
-    assert.equal((await updater.check()).status,'ready');
-    if(moved) fs.writeFileSync(path.join(root,'current.version'),'new-install');
-    else fs.writeFileSync(checks[0],'changed');
-    await assert.rejects(updater.close());
-    assert.equal(launches.length,0);assert.ok(!fs.existsSync(checks[0]));
-    assert.equal(read(),moved?'new-install':'electron-2.0.13');
+    let checks=0;
+    const {updater,root,read,launches,exits}=fixture(t,{overrides:{verify:async(exe,file)=>{
+      assert.deepEqual(fs.readFileSync(file),expected);
+      if(++checks===1) {
+        if(moved) fs.writeFileSync(path.join(root,'current.version'),'new-install');
+        else fs.writeFileSync(file,'changed');
+      }
+    }}});
+    const {offerId}=await updater.check();
+    assert.equal((await updater.respond(offerId,true)).status,'error');
+    assert.equal(launches.length,0);assert.equal(exits.length,0);
+    assert.equal(fs.readdirSync(root).length,3);
+    assert.equal(read(),moved?'new-install':'2.0.13');
   }
 });
-test('closing during confirmation cannot trigger download',async t=>{
-  let resume;
-  const {updater,requests,read}=fixture(t,{overrides:{ask:()=>new Promise(resolve=>{resume=resolve;})}});
-  const result=updater.check();
-  await new Promise(resolve=>setImmediate(resolve));
-  await updater.close();resume(true);await result;
-  assert.equal(requests.length,1);assert.equal(read(),'electron-2.0.13');
+test('cancel only the active download, remove partial files and allow a new check',async t=>{
+  let cancel=false;
+  const {updater,root,launches,exits}=fixture(t,{overrides:{notify:s=>{
+    if(s.status==='downloading' && !cancel){
+      cancel=true;
+      void updater.respond('wrong-id',false);
+      void updater.respond(s.offerId,false);
+    }
+  }}});
+  const {offerId}=await updater.check();
+  assert.equal((await updater.respond(offerId,true)).status,'deferred');
+  assert.equal(fs.readdirSync(root).length,3);
+  assert.equal(launches.length,0);assert.equal(exits.length,0);
+  const retry=await updater.check();
+  assert.notEqual(retry.offerId,offerId);
+  assert.equal((await updater.respond(retry.offerId,true)).status,'installing');
 });
-test('failed launch keeps current version usable and removes staged installer',async t=>{
-  const {updater,checks,read}=fixture(t,{consent:true,overrides:{launch:async()=>{throw Error('launch failed');}}});
-  assert.equal((await updater.check()).status,'ready');
-  await assert.rejects(updater.close(),/launch failed/);
-  assert.equal(read(),'electron-2.0.13');assert.ok(!fs.existsSync(checks[0]));
+test('closing during verification cannot trigger an install',async t=>{
+  const {updater,root,launches,exits}=fixture(t,{overrides:{verify:async()=>updater.close()}});
+  const {offerId}=await updater.check();
+  await updater.respond(offerId,true);
+  assert.equal(fs.readdirSync(root).length,3);
+  assert.equal(launches.length,0);assert.equal(exits.length,0);
+});
+test('failed launch keeps the app usable and removes the staged installer',async t=>{
+  const {updater,checks,read,exits}=fixture(t,{overrides:{launch:async()=>{throw Error('launch failed');}}});
+  const {offerId}=await updater.check();
+  const state=await updater.respond(offerId,true);
+  assert.equal(state.status,'error');assert.equal(state.showError,true);
+  assert.equal(read(),'2.0.13');assert.ok(!fs.existsSync(checks[0]));
+  assert.equal(exits.length,0);
+  assert.equal((await updater.check()).status,'available');
+});
+test('migration accepts a matching legacy marker but rejects cross-layout or stale versions',async t=>{
+  const {updater}=fixture(t,{legacy:true});
+  const offer=await updater.check();
+  assert.equal((await updater.respond(offer.offerId,true)).status,'installing');
+  for(const [legacy,marker] of [[true,'2.0.13'],[false,'electron-2.0.13'],[false,'2.0.12'],[false,'bin']]){
+    const {updater,root,requests}=fixture(t,{legacy});
+    fs.writeFileSync(path.join(root,'current.version'),marker);
+    assert.equal((await updater.check()).status,'error');
+    assert.deepEqual(requests,[]);
+  }
 });
 test('clean up only the completed installer, retaining other files and pending updates',async t=>{
   const {updater,root}=fixture(t);

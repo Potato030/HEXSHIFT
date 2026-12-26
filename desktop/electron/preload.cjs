@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('hexshift', {
   },
   updateStatus: () => ipcRenderer.invoke('update:status'),
   checkUpdates: () => ipcRenderer.invoke('update:check'),
+  respondToUpdate: (id, accept) => ipcRenderer.invoke('update:respond', id, accept),
   getOptions: () => ipcRenderer.invoke('preferences:get'),
   libraryInfo: () => ipcRenderer.invoke('game:library'),
   playExtra: (id) => ipcRenderer.invoke('game:play-extra', id),

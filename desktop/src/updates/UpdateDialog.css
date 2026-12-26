@@ -1,0 +1,54 @@
+.update-dialog {
+  position: fixed;
+  margin: auto;
+  width: min(488px, 90vw);
+  padding: 30px 32px 26px;
+  color: #f6f9fb;
+  background: radial-gradient(ellipse 40% 52% at 93% 6%, #0d424e99, transparent),
+              radial-gradient(ellipse 42% 60% at 74% -8%, #49349488, transparent), #131a20;
+  border: 1px solid #37434f;
+  border-radius: 19px;
+  box-shadow: 0 28px 86px #000a, inset 0 1px 0 #ffffff09;
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+}
+.update-dialog::backdrop { background:#05080cc4; backdrop-filter:blur(6px) }
+.update-traces {
+  position:absolute;
+  pointer-events:none;
+  right:-28px;
+  top:-15px;
+  width:276px;
+  opacity:.82;
+  mask-image:linear-gradient(to bottom left,#000 20%,#000c 47%,transparent 75%);
+}
+.update-body, .update-brand { position:relative }
+.update-brand { display:flex; align-items:center; font-size:16px; font-weight:850; letter-spacing:.4px }
+.update-brand img { width:31px; height:31px; margin-right:9px }
+.update-body h2 { margin:27px 0 13px; font-size:23px; line-height:1.36; letter-spacing:-.5px; font-weight:700 }
+.update-versions {
+  display:flex; gap:12px; align-items:center; color:#9caebb; font-size:15px;
+  font-variant-numeric:tabular-nums; font-weight:500; letter-spacing:.25px;
+}
+.update-versions strong { color:#7ee7dd; font-size:16px; font-weight:650 }
+.update-body p { margin:14px 0 0; color:#bbc8d4; line-height:1.65; font-size:13px; word-break:keep-all }
+.update-actions { display:flex; gap:10px; justify-content:flex-end; margin-top:30px }
+.update-actions button {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  height:40px; padding:0 19px; border-radius:10px; font-size:14px; font-weight:650;
+}
+.update-quiet { color:#c4ced6; background:#232c34 }
+.update-quiet:hover { background:#303d48 }
+.update-primary { color:#0b2023; background:#6ee3d7 }
+.update-primary:hover { background:#92eee3 }
+.update-progress { margin-top:32px }
+.update-progress [role=progressbar] { height:6px; background:#303940; border-radius:6px; overflow:hidden }
+.update-progress [role=progressbar] div { height:100%; background:var(--shift-gradient); border-radius:inherit }
+.update-stats { display:flex; align-items:center; margin-top:10px; min-height:22px; gap:12px; font-variant-numeric:tabular-nums; color:#acbccb; font-size:12px }
+.update-stats strong { color:#82ece2; font-size:14px; min-width:34px }
+.update-stats button { margin-left:auto; padding:4px 6px; color:#cfdae0; font-size:13px }
+.update-stats button:hover { color:white; text-decoration:underline }
+.large-text .update-body p, .large-text .update-actions button { font-size:16px }
+.high-contrast .update-dialog { border-color:#b7d4de; background:#070b10 }
+.high-contrast .update-dialog p,.high-contrast .update-versions { color:#fff }
+@media(forced-colors:active) { .update-progress [role=progressbar] div { background:Highlight } }

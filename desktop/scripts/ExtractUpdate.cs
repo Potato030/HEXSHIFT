@@ -141,7 +141,7 @@ internal static class ExtractUpdate
 
     static void Unpack(ZipArchive archive, string stage, string version)
     {
-        string folder = "electron-" + version;
+        const string folder = "bin";
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var buffer = new byte[81920];
         long remaining = MaxExpanded;
@@ -165,7 +165,7 @@ internal static class ExtractUpdate
                 using (var bytes = new MemoryStream())
                 {
                     CopyEntry(entry, bytes, buffer);
-                    marker = Utf8.GetString(bytes.ToArray()).TrimStart('\uFEFF').TrimEnd('\r','\n') == folder;
+                    marker = Utf8.GetString(bytes.ToArray()).TrimStart('\uFEFF').TrimEnd('\r','\n') == version;
                 }
                 continue;
             }
