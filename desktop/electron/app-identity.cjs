@@ -1,10 +1,11 @@
 const path = require('node:path');
-function appIdentity(localAppData) {
-  const root = path.join(localAppData, 'HEXSHIFT');
-  return { name: 'HEXSHIFT', root, dataRoot: path.join(root, 'data'), userData: path.join(root, 'chromium') };
+function appIdentity(localAppData, test = false) {
+  const root = path.join(localAppData, test ? 'HEXSHIFT-TEST' : 'HEXSHIFT');
+  return { name: test ? 'HEXSHIFT TEST' : 'HEXSHIFT', root, dataRoot: path.join(root, 'data'), userData: path.join(root, 'chromium') };
 }
 // Preserve settings from the previous desktop application on the same PC.
 function migrateSettings(identity) {
+  if (identity.name !== 'HEXSHIFT') return;
   const fs = require('node:fs');
   const previous = path.join(path.dirname(identity.root), 'YhCheat', 'data');
   if (fs.existsSync(path.join(identity.dataRoot,'settings.json'))) return;

@@ -9,10 +9,12 @@ const engineRoot = app.isPackaged
   ? path.join(process.resourcesPath, 'engine')
   : path.resolve(appRoot, '../build/desktop');
 const { appIdentity, migrateSettings } = require('./app-identity.cjs');
-const identity = appIdentity(process.env.LOCALAPPDATA || app.getPath('appData'));
+const testBuild = app.isPackaged && !!require('../package.json').developmentVersion;
+const identity = appIdentity(process.env.LOCALAPPDATA || app.getPath('appData'), testBuild);
 app.setName(identity.name);
-app.setAppUserModelId('HEXSHIFT.Desktop');
+app.setAppUserModelId(testBuild ? 'HEXSHIFT.TEST.Desktop' : 'HEXSHIFT.Desktop');
 app.setPath('userData', identity.userData);
+if (testBuild) app.setPath('sessionData', identity.userData);
 const dataRoot = identity.dataRoot;
 const { createPreferences } = require('./preferences.cjs');
 const { createNotices } = require('./notices.cjs');
