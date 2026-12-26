@@ -1,9 +1,74 @@
 # Victoria 3 scripted GUI effects run on the selected human country.
-hexshift_v3_ready = {
+hexshift_v3_ready_player = {
     scope = country
     is_shown = { is_player = yes }
     is_valid = { is_player = yes }
     effect = { }
+}
+
+# On a country switch the previous country is no longer GetPlayer. Only
+# revoke our own short-lived bonuses, including when entering observation.
+hexshift_v3_release = {
+    scope = none
+    effect = {
+        every_country = {
+            limit = {
+                OR = {
+                    has_modifier = hexshift_v3_unit_health
+                    has_modifier = hexshift_v3_fast_build
+                    has_modifier = hexshift_v3_fast_ships
+                    has_modifier = hexshift_v3_fast_enact
+                    has_modifier = hexshift_v3_fast_incorporate
+                    has_modifier = hexshift_v3_fast_institutions
+                    has_modifier = hexshift_v3_fast_movements
+                }
+            }
+            remove_modifier = hexshift_v3_unit_health
+            remove_modifier = hexshift_v3_fast_build
+            remove_modifier = hexshift_v3_fast_ships
+            remove_modifier = hexshift_v3_fast_enact
+            remove_modifier = hexshift_v3_fast_incorporate
+            remove_modifier = hexshift_v3_fast_institutions
+            remove_modifier = hexshift_v3_fast_movements
+        }
+    }
+}
+
+hexshift_v3_mobilize = {
+    scope = country
+    is_valid = { is_player = yes }
+    effect = {
+        every_military_formation = {
+            limit = { is_army = yes is_mobilized = yes is_fully_mobilized = no }
+            fully_mobilize_army = yes
+        }
+    }
+}
+
+hexshift_v3_civil_war = {
+    scope = country
+    is_valid = { is_player = yes }
+    effect = {
+        every_civil_war = {
+            limit = {
+                civil_war_progress < 1
+                OR = { is_civil_war_type = revolution is_civil_war_type = secession }
+            }
+            add_civil_war_progress = 1
+        }
+    }
+}
+
+hexshift_v3_interests = {
+    scope = country
+    saved_scopes = { hs_zone hs_delta }
+    is_valid = { is_player = yes exists = scope:hs_zone exists = scope:hs_delta }
+    effect = {
+        if = {
+            limit = { exists = scope:hs_zone exists = scope:hs_delta NOT = { scope:hs_delta = 0 } }
+            add_involvement = { strategic_region = scope:hs_zone value = scope:hs_delta }
+        }
+    }
 }
 
 hexshift_v3_reset_infamy = {
@@ -38,7 +103,7 @@ hexshift_v3_revolution = {
     is_valid = { is_player = yes }
     effect = {
         every_civil_war = {
-            limit = { is_civil_war_type = revolution }
+            limit = { is_civil_war_type = revolution civil_war_progress < 1 }
             add_civil_war_progress = 1
         }
     }

@@ -89,10 +89,15 @@ namespace HEXSHIFT.Engine.Victoria3
             }
         }
 
-        void Script(string root, string source, string subdirectory, string file)
+        void InstallScripts(string resources)
         {
-            var content = File.ReadAllText(Path.Combine(root, "resources", source));
-            Write(Path.Combine(addon, "common", subdirectory, file), content, PdxText);
+            var controls = new StringBuilder(File.ReadAllText(Path.Combine(resources, "victoria3_controls.txt")));
+            string speed = File.ReadAllText(Path.Combine(resources, "victoria3_speed.txt"));
+            foreach (string id in VictoriaActions.Speeds)
+                controls.AppendLine().AppendLine(speed.Replace("@speed@", id.Substring(3)));
+            Write(Path.Combine(addon, "common", "scripted_guis", "hexshift_v3.txt"), controls.ToString(), PdxText);
+            Write(Path.Combine(addon, "common", "static_modifiers", "hexshift_v3.txt"),
+                File.ReadAllText(Path.Combine(resources, "victoria3_units.txt")), PdxText);
         }
 
         internal string PrepareSaveFolder()
@@ -120,16 +125,21 @@ namespace HEXSHIFT.Engine.Victoria3
         {
             var json = new JavaScriptSerializer();
             Write(Path.Combine(addon, ".metadata", "metadata.json"), json.Serialize(new {
-                name = "HEXSHIFT · Victoria 3", id = WidgetName, version = "1.0",
+                name = "HEXSHIFT · Victoria 3", id = WidgetName, version = "1.1",
                 supported_game_version = "1.15.*", tags = new[] { "Utilities" },
                 short_description = "HEXSHIFT", relationships = new object[0], game_custom_data = new { }
             }), JsonText);
-            Script(root, "victoria3_controls.txt", "scripted_guis", "hexshift_v3.txt");
-            Script(root, "victoria3_units.txt", "static_modifiers", "hexshift_v3.txt");
+            InstallScripts(Path.Combine(root, "resources"));
             Write(Path.Combine(addon, "localization", "korean", "hexshift_l_korean.yml"),
-                "l_korean:\n hexshift_v3_unit_health: \"유닛 회복\"\n", PdxText);
+                "l_korean:\n hexshift_v3_unit_health: \"유닛 회복\"\n" +
+                " hexshift_v3_fast_build: \"빠른 건축\"\n hexshift_v3_fast_ships: \"빠른 함선 건조\"\n" +
+                " hexshift_v3_fast_enact: \"빠른 제정\"\n hexshift_v3_fast_incorporate: \"빠른 편입\"\n" +
+                " hexshift_v3_fast_institutions: \"빠른 제도\"\n hexshift_v3_fast_movements: \"빠른 부대 이동\"\n", PdxText);
             Write(Path.Combine(addon, "localization", "english", "hexshift_l_english.yml"),
-                "l_english:\n hexshift_v3_unit_health: \"Unit recovery\"\n", PdxText);
+                "l_english:\n hexshift_v3_unit_health: \"Unit recovery\"\n" +
+                " hexshift_v3_fast_build: \"Fast construction\"\n hexshift_v3_fast_ships: \"Fast shipbuilding\"\n" +
+                " hexshift_v3_fast_enact: \"Fast enactment\"\n hexshift_v3_fast_incorporate: \"Fast incorporation\"\n" +
+                " hexshift_v3_fast_institutions: \"Fast institutions\"\n hexshift_v3_fast_movements: \"Fast movement\"\n", PdxText);
             Write(Path.Combine(addon, "gui", "scripted_widgets", "hexshift_v3.txt"),
                 "gui/hexshift_v3.gui = hexshift_v3\n", PdxText);
             Write(Widget, VictoriaWidget.Idle, PdxText);

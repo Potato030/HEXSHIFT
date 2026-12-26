@@ -28,11 +28,10 @@ test('Victoria 3 has its own screen and retains the old Steam entry preferences'
 test('AI reach is visible by feature without changing labels, IDs or shortcuts', () => {
   const marked = (text) => features.filter((f) => f.warning === text).map((f) => f.id.slice(3)).sort();
   assert.deepEqual(marked('AI 플레이어에도 적용'), [
-    'battle', 'build', 'ships', 'civil_war', 'colonize', 'enact', 'hire', 'incorporate',
-    'institutions', 'interests', 'mobilize', 'movements', 'no_revolution', 'no_secession', 'no_shortages',
+    'battle', 'colonize', 'hire', 'no_revolution', 'no_secession', 'no_shortages',
   ].sort());
   assert.deepEqual(marked('AI 적용 가능'), ['retool', 'secret_goals', 'travels']);
-  assert.equal(features.filter((f) => f.warning).length, 18);
+  assert.equal(features.filter((f) => f.warning).length, 9);
   assert.ok(features.every((f) => !f.label.includes('[')));
 });
 

@@ -1,0 +1,18 @@
+# Expanded once per country speed when the isolated profile is prepared.
+hexshift_v3_@speed@ = {
+    scope = country
+    is_valid = { is_player = yes }
+    effect = {
+        if = {
+            limit = { NOT = { has_modifier = hexshift_v3_fast_@speed@ } }
+            add_modifier = { name = hexshift_v3_fast_@speed@ days = 2 }
+        }
+    }
+}
+
+hexshift_v3_stop_@speed@ = {
+    scope = country
+    is_shown = { has_modifier = hexshift_v3_fast_@speed@ }
+    is_valid = { is_player = yes }
+    effect = { remove_modifier = hexshift_v3_fast_@speed@ }
+}

@@ -16,11 +16,20 @@ namespace HEXSHIFT.Engine.Victoria3
             "on_start = \"[GetVariableSystem.Clear('hs_v3_session')]\" }\n}\n";
         const string Scope = "GuiScope.SetRoot(GetPlayer.MakeScope)";
         const string Protected = "GetScriptedGui('hexshift_v3_protected').IsShown(" + Scope + ".End)";
-        const string Ready = "GetScriptedGui('hexshift_v3_ready').IsShown(" + Scope + ".End)";
-        static readonly string Solo = All("InDebugMode", "IsInGame", "Not(IsPreparationLobby)",
+        const string Ready = "GetScriptedGui('hexshift_v3_ready_player').IsShown(" + Scope + ".End)";
+        const string Release = "GetScriptedGui('hexshift_v3_release').Execute(GuiScope.End)";
+        const string Today = "GetVariableSystem.Set('hs_v3_day',GetCurrentGameDate.GetString)";
+        static readonly string World = All("InDebugMode", "IsInGame", "Not(IsPreparationLobby)",
             "Not(GameIsMultiplayer)", "Not(GameHasMultiplePlayers)", "Not(IsIronmanEnabled)",
-            "Not(CanGetAchievements)", "Not(IsObserver)", "GetMetaPlayer.HasPlayable", "GetPlayer.IsValid", Ready);
+            "Not(CanGetAchievements)");
+        static readonly string Solo = All(World, "Not(IsObserver)", "GetMetaPlayer.HasPlayable", "GetPlayer.IsValid", Ready);
 
+        readonly string[] regions;
+        internal bool HasRegions { get { return regions.Length > 0; } }
+        internal VictoriaWidget(string[] landRegions)
+        {
+            regions = landRegions;
+        }
         internal readonly string Session = Nonce();
         internal string Lost { get { return Session + "lost"; } }
         internal int CountryId;
@@ -53,14 +62,14 @@ namespace HEXSHIFT.Engine.Victoria3
             return "GetVariableSystem.Set('hs_v3_" + name + "','" + value + "')";
         }
 
-        static readonly string SameCampaign = All(Solo,
+        static readonly string SameWorld = All(World,
             "GetVariableSystem.HasValue('hs_v3_seed',GetGlobalRandomSeedString)");
 
         string SameGame
         {
             get
             {
-                return All(SameCampaign,
+                return All(SameWorld, "Not(IsObserver)", "GetMetaPlayer.HasPlayable", "GetPlayer.IsValid", Ready,
                     "EqualTo_int32(GetPlayer.GetID,'(int32)" + CountryId.ToString(CultureInfo.InvariantCulture) + "')");
             }
         }
@@ -78,6 +87,24 @@ namespace HEXSHIFT.Engine.Victoria3
             return "GetScriptedGui('hexshift_v3_" + name + "').Execute(" + scope + ".End)";
         }
 
+        void AddDaily(List<string> effects, string id)
+        {
+            if (id == "V3_interests")
+            {
+                if (!HasRegions) throw new InvalidOperationException("전략 지역 정보를 찾을 수 없습니다.");
+                foreach (string region in regions)
+                {
+                    string zone = "GetStrategicRegion('" + region + "')";
+                    string delta = "Subtract_CFixedPoint(GetPlayer.GetTargetInvolvementIn(" + zone +
+                        ".Self),GetPlayer.GetCurrentInvolvementIn(" + zone + ".Self))";
+                    effects.Add("GetScriptedGui('hexshift_v3_interests').Execute(" + Scope +
+                        ".AddScope('hs_delta',MakeScopeValue(" + delta + ")).AddScope('hs_zone'," + zone + ".MakeScope).End)");
+                }
+            }
+            else if (VictoriaActions.Daily(id))
+                effects.Add(Effect(id == "V3_health" ? "protect" : id.Substring(3)));
+        }
+
         static string ReadState(string marker)
         {
             var fields = new List<string> { "'version " + marker + "_'", "ToString_int32(GetPlayer.GetID)",
@@ -91,6 +118,9 @@ namespace HEXSHIFT.Engine.Victoria3
             fields.Add("ToString_int32(GetPlayer.GetNumSupplyShips)");
             fields.Add("'_'");
             fields.Add("Select_CString(" + Protected + ",'1','0')");
+            foreach (string id in VictoriaActions.Speeds)
+                fields.Add("Select_CString(GetScriptedGui('hexshift_v3_stop_" + id.Substring(3) +
+                    "').IsShown(" + Scope + ".End),'1','0')");
             return "ExecuteConsoleCommand(" + Fold("Concatenate", fields.ToArray()) + ")";
         }
 
@@ -113,8 +143,9 @@ namespace HEXSHIFT.Engine.Victoria3
         {
             var gui = new StringBuilder(Header);
             string fresh = "Not(" + Has("seen", Session) + ")";
+            // A save made while a timed bonus was enabled can still contain it.
             State(gui, Session, All(Solo, fresh), Set("seen", Session), Set("session", Session),
-                "GetVariableSystem.Set('hs_v3_seed',GetGlobalRandomSeedString)", ReadState(Session));
+                "GetVariableSystem.Set('hs_v3_seed',GetGlobalRandomSeedString)", Release, ReadState(Session));
             State(gui, Session + "blocked", All("InDebugMode", "IsInGame", fresh,
                 "Or(GameIsMultiplayer,Or(GameHasMultiplePlayers,Or(IsIronmanEnabled,CanGetAchievements)))"),
                 Set("seen", Session), Version(Session + "_blocked"));
@@ -140,23 +171,27 @@ namespace HEXSHIFT.Engine.Victoria3
                         case "V3_gold": effects.Add(Effect("gold", value)); break;
                         case "V3_investment": effects.Add(Effect("investment", value)); break;
                         case "V3_infamy": effects.Add(Effect("reset_infamy")); break;
-                        case "V3_health": effects.Add(Effect(active.Contains(id) ? "protect" : "protected")); break;
-                        case "V3_refill": if (active.Contains(id)) effects.Add(Effect("refill")); break;
-                        case "V3_revolution": if (active.Contains(id)) effects.Add(Effect("revolution")); break;
-                        case "V3_research": if (active.Contains(id)) effects.Add(Effect("research")); break;
+                        default:
+                            if (active.Contains(id)) AddDaily(effects, id);
+                            else if (id == "V3_health") effects.Add(Effect("protected"));
+                            else if (Array.IndexOf(VictoriaActions.Speeds, id) >= 0)
+                                effects.Add(Effect("stop_" + id.Substring(3)));
+                            break;
                     }
                     effects.Add(Version(marker));
                 }
             }
-            State(gui, marker, All(valid, "Not(" + Has("seen", marker) + ")"), effects.ToArray());
+            // The explicit activation already runs once, including while paused.
+            // Never send its involvement delta a second time on that same day.
             var daily = new List<string>();
-            if (active.Contains("V3_health")) daily.Add(Effect("protect"));
-            if (active.Contains("V3_refill")) daily.Add(Effect("refill"));
-            if (active.Contains("V3_revolution")) daily.Add(Effect("revolution"));
-            if (active.Contains("V3_research")) daily.Add(Effect("research"));
+            foreach (string other in active)
+                if (other != id) AddDaily(daily, other);
+            if (daily.Count == 0 && VictoriaActions.Daily(id) && active.Contains(id))
+                effects.Insert(1, Today);
+            State(gui, marker, All(valid, "Not(" + Has("seen", marker) + ")"), effects.ToArray());
             if (daily.Count > 0)
             {
-                daily.Insert(0, "GetVariableSystem.Set('hs_v3_day',GetCurrentGameDate.GetString)");
+                daily.Insert(0, Today);
                 State(gui, "hs_daily", All(valid, "Not(GetVariableSystem.HasValue('hs_v3_day',GetCurrentGameDate.GetString))"),
                     daily.ToArray());
             }
@@ -187,17 +222,17 @@ namespace HEXSHIFT.Engine.Victoria3
                 after = "Select_CString(" + Has("seen", marker) + "," + after + "," +
                     RestoreSwitches(before, Lost) + ")";
             }
-            string finish = after == signal ? Version(Lost) :
-                "ExecuteConsoleCommandsForced(Select_CString(" + SameCampaign + "," + after + "," + signal + "))";
-            State(gui, "hs_lost", All("InDebugMode", Has("session", Session), "Not(" + SameGame + ")"),
-                "GetVariableSystem.Clear('hs_v3_session')", finish);
+            const string end = "GetVariableSystem.Clear('hs_v3_session')";
+            string lost = All("InDebugMode", Has("session", Session), "Not(" + SameGame + ")");
+            State(gui, "hs_lost", All(lost, SameWorld), end, Release,
+                after == signal ? Version(Lost) : "ExecuteConsoleCommandsForced(" + after + ")");
+            State(gui, "hs_changed", All(lost, "Not(" + SameWorld + ")"), end, Version(Lost));
         }
 
         internal string Close(string marker, ISet<string> active)
         {
             var gui = new StringBuilder(Header);
-            var effects = new List<string> { "GetVariableSystem.Clear('hs_v3_session')" };
-            if (active.Contains("V3_health")) effects.Add(Effect("protected"));
+            var effects = new List<string> { "GetVariableSystem.Clear('hs_v3_session')", Release };
             effects.Add("ExecuteConsoleCommandsForced(" + RestoreSwitches(active, marker) + ")");
             State(gui, marker, All(Has("session", Session), SameGame), effects.ToArray());
             OnChange(gui, active);

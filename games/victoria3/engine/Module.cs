@@ -60,8 +60,9 @@ namespace HEXSHIFT.Engine.Victoria3
             }
             processId = process.Id;
             stopping = false;
+            string[] regions = VictoriaRegions.ForGame(process, path);
             lease = profile.Acquire();
-            widget = new VictoriaWidget();
+            widget = new VictoriaWidget(regions);
             try
             {
                 profile.Publish(widget.Open());
@@ -149,7 +150,8 @@ namespace HEXSHIFT.Engine.Victoria3
 
         public override bool Ready(Feature f)
         {
-            return Connected && !stopping && f.game == Id && VictoriaActions.Known(f.id);
+            return Connected && !stopping && f.game == Id && VictoriaActions.Known(f.id) &&
+                (f.id != "V3_interests" || widget.HasRegions);
         }
 
         public override bool Enabled(Feature f)
@@ -165,11 +167,17 @@ namespace HEXSHIFT.Engine.Victoria3
             return null;
         }
 
-        public override string Hint(Feature f) { return VictoriaActions.Explanation(f.id); }
+        public override string Hint(Feature f)
+        {
+            if (f.id == "V3_interests" && Connected && !widget.HasRegions)
+                return "게임의 전략 지역 정보를 찾을 수 없습니다.";
+            return VictoriaActions.Explanation(f.id);
+        }
 
         static void CheckResult(string id, decimal value, bool on, VictoriaState before, VictoriaState after)
         {
             if (id == "V3_health" && after.Protected != on ||
+                Array.IndexOf(VictoriaActions.Speeds, id) >= 0 && after.Accelerated(id) != on ||
                 id == "V3_infamy" && after.Infamy != 0 ||
                 id == "V3_supply" && after.Ships < before.Ships + 10 ||
                 id == "V3_refill" && on && after.Gold < after.Limit)
@@ -244,8 +252,10 @@ namespace HEXSHIFT.Engine.Victoria3
                 if (stopping) throw new OperationCanceledException();
                 // Replace the one-shot request with a passive, guarded widget.
                 await Refresh(CancellationToken.None);
-                awaiting = false;
+                // A failed modifier readback must not leave a phantom switch on.
+                awaiting = Array.IndexOf(VictoriaActions.Speeds, f.id) >= 0;
                 CheckResult(f.id, value, on, before, current);
+                awaiting = false;
                 Notice(f.label, stateful ? (on ? "켜짐" : "꺼짐") : "적용 완료", false);
             }
             catch
@@ -283,8 +293,10 @@ namespace HEXSHIFT.Engine.Victoria3
                     string marker = VictoriaWidget.Nonce();
                     profile.Publish(widget.Close(marker, active));
                     var clock = Stopwatch.StartNew();
+                    // A weekly tick can delay the file watcher for several seconds.
+                    // Wait for this one cleanup using the normal request budget.
                     while (profile.Reply(marker) == null && profile.Reply(widget.Lost) == null &&
-                        clock.ElapsedMilliseconds < Math.Min(timeout, 1600))
+                        clock.ElapsedMilliseconds < timeout)
                         Thread.Sleep(30);
                     if (profile.Reply(marker) == null && profile.Reply(widget.Lost) == null)
                     {

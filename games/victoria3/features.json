@@ -73,7 +73,6 @@
   },
   {
     "id": "V3_build",
-    "warning": "AI 플레이어에도 적용",
     "label": "빠른 건축",
     "group": "플레이어",
     "mode": "external",
@@ -88,7 +87,6 @@
   },
   {
     "id": "V3_ships",
-    "warning": "AI 플레이어에도 적용",
     "label": "빠른 함선 건조",
     "group": "플레이어",
     "mode": "external",
@@ -103,7 +101,6 @@
   },
   {
     "id": "V3_civil_war",
-    "warning": "AI 플레이어에도 적용",
     "label": "빠른 내전",
     "group": "플레이어",
     "mode": "external",
@@ -133,7 +130,6 @@
   },
   {
     "id": "V3_enact",
-    "warning": "AI 플레이어에도 적용",
     "label": "빠른 제정",
     "group": "플레이어",
     "mode": "external",
@@ -163,7 +159,6 @@
   },
   {
     "id": "V3_incorporate",
-    "warning": "AI 플레이어에도 적용",
     "label": "빠른 편입",
     "group": "플레이어",
     "mode": "external",
@@ -179,7 +174,6 @@
   },
   {
     "id": "V3_institutions",
-    "warning": "AI 플레이어에도 적용",
     "label": "빠른 제도",
     "group": "플레이어",
     "mode": "external",
@@ -195,7 +189,6 @@
   },
   {
     "id": "V3_interests",
-    "warning": "AI 플레이어에도 적용",
     "label": "빠른 이해관계",
     "group": "플레이어",
     "mode": "external",
@@ -211,7 +204,6 @@
   },
   {
     "id": "V3_mobilize",
-    "warning": "AI 플레이어에도 적용",
     "label": "빠른 동원",
     "group": "플레이어",
     "mode": "external",
@@ -227,7 +219,6 @@
   },
   {
     "id": "V3_movements",
-    "warning": "AI 플레이어에도 적용",
     "label": "빠른 이동 · 부대",
     "group": "플레이어",
     "mode": "external",
