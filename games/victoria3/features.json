@@ -42,21 +42,6 @@
     "defaultKey": 114
   },
   {
-    "id": "V3_retool",
-    "warning": "AI 적용 가능",
-    "label": "재편 비활성화",
-    "group": "플레이어",
-    "mode": "external",
-    "kind": "action",
-    "step": 1,
-    "min": 0,
-    "max": 1,
-    "value": 0,
-    "status": "direct",
-    "unitScale": 1,
-    "defaultKey": 115
-  },
-  {
     "id": "V3_battle",
     "warning": "AI 플레이어에도 적용",
     "label": "빠른 전투",

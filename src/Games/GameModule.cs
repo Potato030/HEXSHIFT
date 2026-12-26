@@ -27,6 +27,9 @@ namespace HEXSHIFT.Engine
         public abstract string Id { get; }
         public GameSpec Spec { get; private set; }
 
+        // Missing features may belong to another build. Only retire explicit IDs.
+        internal virtual IEnumerable<string> RetiredFeatureIds { get { yield break; } }
+
         protected string root, data, country = "";
         protected bool busy;
         protected IDictionary<string, Feature> features;

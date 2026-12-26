@@ -41,6 +41,7 @@ namespace HEXSHIFT.Engine.Victoria3
         }
 
         public override string Id { get { return "victoria3"; } }
+        internal override IEnumerable<string> RetiredFeatureIds { get { yield return "V3_retool"; } }
         public override bool Connected { get { return current != null; } }
         public override string[] PrepareLaunch() { return profile.Prepare(root); }
         public override string PrepareSaveFolder() { return profile.PrepareSaveFolder(); }

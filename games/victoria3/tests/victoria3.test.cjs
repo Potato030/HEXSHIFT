@@ -30,8 +30,8 @@ test('AI reach is visible by feature without changing labels, IDs or shortcuts',
   assert.deepEqual(marked('AI 플레이어에도 적용'), [
     'battle', 'colonize', 'hire', 'no_revolution', 'no_secession', 'no_shortages',
   ].sort());
-  assert.deepEqual(marked('AI 적용 가능'), ['retool', 'secret_goals', 'travels']);
-  assert.equal(features.filter((f) => f.warning).length, 9);
+  assert.deepEqual(marked('AI 적용 가능'), ['secret_goals', 'travels']);
+  assert.equal(features.filter((f) => f.warning).length, 8);
   assert.ok(features.every((f) => !f.label.includes('[')));
 });
 
@@ -46,17 +46,17 @@ test('Victoria 3 controls retain their groups, shortcuts and action types', () =
     keys[combo] = row.id.slice(3);
   }
   assert.deepEqual(Object.entries(groups).map(([name, rows]) => [name, rows.length]), [
-    ['플레이어', 24], ['인벤토리', 3], ['능력치', 1],
+    ['플레이어', 23], ['인벤토리', 3], ['능력치', 1],
   ]);
-  assert.equal(new Set(features.map((f) => f.id)).size, 28);
-  assert.equal(new Set(features.map((f) => f.label)).size, 28);
+  assert.equal(new Set(features.map((f) => f.id)).size, 27);
+  assert.equal(new Set(features.map((f) => f.label)).size, 27);
   const bank = (mask) => Array.from({length: 11}, (_, i) => keys[mask + ':' + (i + 1)] ?? '-').join(' ');
-  assert.equal(bank(0), 'health yesmen supply retool battle build ships civil_war colonize enact hire');
+  assert.equal(bank(0), 'health yesmen supply - battle build ships civil_war colonize enact hire');
   assert.equal(bank(2), 'incorporate institutions interests mobilize movements research revolution - secret_goals travels no_revolution');
   assert.equal(bank(1), 'no_secession no_shortages all_research - gold investment refill infamy - - -');
   const byKind = (kind) => features.filter((row) => row.kind === kind).map((row) => row.id);
   assert.deepEqual(byKind('toggle'), ['V3_health', 'V3_refill']);
-  assert.equal(byKind('action').length, 24);
+  assert.equal(byKind('action').length, 23);
   assert.deepEqual(byKind('number'), ['V3_gold', 'V3_investment']);
   for (const field of features.filter((row) => row.kind === 'number')) {
     assert.equal(field.value, 0);

@@ -40,7 +40,10 @@ static class VictoriaTests
     {
         var w = new VictoriaWidget(new[] { "region_andes", "region_balkans" }) { CountryId = 7 };
         var on = new HashSet<string>();
-        Require(rows.Count == 28 && VictoriaActions.Switches.Count == 10, "full action catalog");
+        Require(rows.Count == 27 && VictoriaActions.Switches.Count == 9, "full action catalog");
+        Require(!rows.ContainsKey("V3_retool") && !VictoriaActions.Known("V3_retool") &&
+            VictoriaActions.Command("V3_retool") == null, "removed action cannot be dispatched");
+        Reject<ArgumentException>(() => w.Request("retired", on, "V3_retool"), "rejected retired action");
         Require(rows.Values.All(f => String.IsNullOrEmpty(f.warning) ==
             (!VictoriaActions.Switches.ContainsKey(f.id) || f.id == "V3_yesmen")), "incorrect AI scope");
         Require(!VictoriaActions.Known("V3_supply;money 500"), "unknown id");
