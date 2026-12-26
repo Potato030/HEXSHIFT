@@ -202,6 +202,13 @@ def run():
             saved = json.loads((Path(temp) / 'settings.json').read_text(encoding='utf-8'))
             assert saved['Values']['eu5:A1'] == -20000
             assert saved['SavedModes']=={'eu5': {}}
+            # A previous Victoria 3 build bound F4 to a retired action.
+            removed = 'victoria3:V3_retool'
+            kept = 'victoria3:V3_battle'
+            saved['Keys'][removed] = {'Key': 'V3_retool', 'Vk': 115, 'Mod': 0}
+            saved['Pins'].extend([removed, kept])
+            saved['Values'][removed] = 1
+            saved['Keys'][kept] = {'Key': 'V3_battle', 'Vk': 120, 'Mod': 6}
             # A separately applied value, invalid rows, a one-off, and an unsupported game.
             saved['SavedModes'] = {
                 'eu5': {'A12': 45, 'A10': 0, 'A13': 9999, 'A1': 10, 'A5': 0, 'missing': 1},
@@ -224,6 +231,9 @@ def run():
             ('setValue', {'id':'A12','value':90}),
             ('disconnect', {}),
             ('setModeSave', {'game':'eu5','enabled':False}),
+            ('selectGame', {'game':'victoria3'}),
+            ('setHotkey', {'id':'V3_retool','vk':115,'mod':0}),
+            ('setHotkey', {'id':'V3_supply','vk':115,'mod':0}),
         ]
         output, errors = restarted.communicate(''.join(
             json.dumps({'id': 99+i, 'method': method, 'params': params})+'\n'
@@ -235,6 +245,10 @@ def run():
         assert a1['value'] == -20000 and a1['hotkey']['vk'] == 65
         assert persisted['settings']['sound'] is False
         assert 'eu5:A1' in persisted['settings']['pins']
+        assert removed not in persisted['settings']['pins'] and kept in persisted['settings']['pins']
+        assert all(f['id'] != 'V3_retool' for f in persisted['features'])
+        battle = next(f for f in persisted['features'] if f['id'] == 'V3_battle')
+        assert battle['pinned'] and battle['hotkey']['vk'] == 120 and battle['hotkey']['mod'] == 6
         assert not persisted['settings']['gameHotkeys']
         assert persisted['settings']['savedModes']=={'A12':45,'A10':0}
         assert next(f for f in persisted['features'] if f['id']=='A12')['value']==70
@@ -244,7 +258,12 @@ def run():
         assert results[102]['result']['settings']['savedModes']=={'A12':45,'A10':0}
         assert results[103]['result']['settings']['savedModes']=={'A12':45,'A10':0}
         assert results[104]['result']['settings']['savedModes'] is None
-        assert json.loads((Path(temp)/'settings.json').read_text(encoding='utf-8'))['SavedModes']=={}
+        assert results[105]['ok'] and not results[106]['ok'] and results[107]['ok']
+        reloaded = json.loads((Path(temp)/'settings.json').read_text(encoding='utf-8'))
+        assert reloaded['SavedModes'] == {}
+        assert removed not in reloaded['Keys'] and removed not in reloaded['Values']
+        assert reloaded['Keys'][kept] == saved['Keys'][kept]
+        assert reloaded['Keys']['victoria3:V3_supply']['Vk'] == 115
         count += len(calls)
         print(f'Engine host protocol: {count} requests passed; no game process access.')
 

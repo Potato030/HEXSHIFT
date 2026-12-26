@@ -47,6 +47,16 @@ namespace HEXSHIFT.Engine
             var fresh = !File.Exists(Path.Combine(data, "settings.json"));
             foreach (var entry in catalog.games)
             {
+                foreach (var retired in catalog.Modules[entry.Key].RetiredFeatureIds)
+                {
+                    string key = entry.Key + ":" + retired;
+                    string binding = entry.Value.legacyKey == null ? key : retired;
+                    settings.Keys.Remove(binding);
+                    settings.Keys.Remove(binding + ":decrease");
+                    settings.Pins.RemoveAll(pin => pin == key);
+                    settings.Values.Remove(key);
+                }
+
                 if (entry.Value.kind != "trainer" || !settings.NeedsDefaults(entry.Key, entry.Value, fresh))
                     continue;
                 InstallDefaults(entry.Key);

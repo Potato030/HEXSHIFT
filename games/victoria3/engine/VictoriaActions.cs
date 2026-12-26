@@ -11,7 +11,6 @@ namespace HEXSHIFT.Engine.Victoria3
         internal static readonly Dictionary<string, string> Switches =
             new Dictionary<string, string>(StringComparer.Ordinal) {
                 { "V3_yesmen", "yesmen" },
-                { "V3_retool", "disable_retooling" },
                 { "V3_battle", "fastbattle" },
                 { "V3_colonize", "fastcolonize" },
                 { "V3_hire", "fasthire" },
@@ -76,7 +75,6 @@ namespace HEXSHIFT.Engine.Victoria3
                 case "V3_incorporate": return "내 국가에서 편입 중인 주의 편입 속도를 높입니다.";
                 case "V3_institutions": return "내 국가의 제도 단계 변경을 가속합니다.";
                 case "V3_mobilize": return "내가 동원 명령을 내린 육군의 동원을 완료합니다.";
-                case "V3_retool": return "생산 방식 변경에 따른 재편 시간을 없앱니다. 기본 재편 기간이 0주이면 차이가 없습니다.";
                 case "V3_secret_goals": return "AI 국가의 외교 비밀 목표 재평가를 가속하는 게임 설정입니다.";
                 case "V3_interests": return "각 전략 지역에서 내 국가의 관여도를 목표치에 맞춥니다.";
                 case "V3_enact": return "내 국가의 법 제정 단계를 가속합니다. 성공 여부는 게임 규칙을 따릅니다.";
