@@ -3,12 +3,6 @@ using System.Collections.Generic;
 
 namespace HEXSHIFT.Engine
 {
-    public class Binding
-    {
-        public string Key;
-        public int Mod, Vk;
-    }
-
     public class Settings
     {
         public bool Eu4OfficerDefaults;

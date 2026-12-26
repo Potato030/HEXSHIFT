@@ -21,6 +21,11 @@ namespace HEXSHIFT.Engine.Slotbound
         internal string Phase { get; private set; }
         internal bool Playing { get; private set; }
         internal bool LocalOnly { get; private set; }
+        int incompleteReads;
+        readonly byte[] confirmation = new byte[80];
+        internal string Failure { get; private set; }
+        internal bool WaitingForState { get { return incompleteReads > 0; } }
+        internal int NextDelay { get { return WaitingForState ? 60 * incompleteReads : Playing ? 20 : 300; } }
         internal double Speed { get; private set; }
         internal double MaxLife, MaxSpins;
         internal int Allies, Enemies, Shielded, Healed, Weakened;
@@ -53,6 +58,7 @@ namespace HEXSHIFT.Engine.Slotbound
 
         internal bool Ready(string id)
         {
+            if (WaitingForState || Failure != null) return false;
             if (Enabled(id)) return true;
             if (id == "originite")
                 return originite != null && (Playing || Phase == "menu" || Phase == "upgrade");
@@ -86,6 +92,7 @@ namespace HEXSHIFT.Engine.Slotbound
 
         internal decimal? Current(string id)
         {
+            if (WaitingForState || Failure != null) return null;
             if (id == "originite" && originite != null) return (decimal)originite.Value;
             if (!Playing) return null;
             if (id == "coins" || id == "jungsu") return (decimal)game.Value(id);
@@ -98,10 +105,10 @@ namespace HEXSHIFT.Engine.Slotbound
 
         void ReadState()
         {
-            game = reader.Table(root);
+            game = reader.Table(root, true);
             if (!SlotReader.IsGame(game)) throw new InvalidDataException("Slotbound 게임 상태가 바뀌었습니다. 다시 연결하세요.");
-            field = reader.Child(game, "battlefield");
-            slot = reader.Child(game, "slot");
+            field = reader.Child(game, "battlefield", true);
+            slot = reader.Child(game, "slot", true);
             if (field == null || slot == null || !field.Is("mode", 4) || !field.Number("baseHP", -1000000, 1000000))
                 throw new InvalidDataException("Slotbound 전투 정보를 확인할 수 없습니다.");
             ui = reader.Child(field, "ui");
@@ -163,6 +170,8 @@ namespace HEXSHIFT.Engine.Slotbound
 
         internal void Apply(string id, bool? enabled, decimal value)
         {
+            if (Failure != null) throw new InvalidOperationException(Failure);
+            if (WaitingForState) throw new InvalidOperationException("게임 상태를 다시 확인하고 있습니다.");
             ReadState();
             if (!Ready(id)) throw new InvalidOperationException("게임 상태를 확인한 뒤 다시 시도하세요.");
             if (id == "coins" || id == "jungsu" || id == "originite")
@@ -200,7 +209,26 @@ namespace HEXSHIFT.Engine.Slotbound
 
         internal void Tick()
         {
-            ReadState();
+            if (Failure != null) throw new InvalidOperationException(Failure);
+            // Only retry an incomplete read before a change is attempted.
+            // Invalid identities, failed protection and uncertain results
+            // must reach the host immediately, without replaying an action.
+            try { ReadState(); }
+            catch (IncompleteStateException error)
+            {
+                if (++incompleteReads >= 3)
+                {
+                    Failure = error.Message;
+                    throw;
+                }
+                return;
+            }
+            catch (InvalidDataException error)
+            {
+                Failure = error.Message;
+                throw;
+            }
+            incompleteReads = 0;
             bool applying = Playing && toggles.Count > 0;
             if (LocalOnly || applying || localRuns.Contains(currentRunHash)) ProtectRun(applying);
             if (Running) Update();
@@ -214,9 +242,29 @@ namespace HEXSHIFT.Engine.Slotbound
             if (option != null && option.Tag == 2 && Set(option, 0, false))
                 option = reader.LeaderboardOption();
             if (option == null || option.Tag != 1)
-                throw new InvalidOperationException("순위표 등록 해제를 확인할 수 없어 적용을 중단했습니다.");
+            {
+                Failure = "순위표 등록 해제를 확인할 수 없어 적용을 중단했습니다.";
+                throw new InvalidOperationException(Failure);
+            }
             LocalOnly = true;
             if (remember) localRuns.Remember(currentRunHash);
+        }
+
+        bool CommitChecked(SlotField field, ulong bits)
+        {
+            if (Failure != null) throw new InvalidOperationException(Failure);
+            try
+            {
+                if (!data.Commit(field, bits)) return false;
+                if (!field.Matches(data, confirmation, bits))
+                    throw new IOException("변경 결과를 확인할 수 없어 중단했습니다. 게임 상태를 확인하세요.");
+                return true;
+            }
+            catch (Exception error)
+            {
+                Failure = error.Message;
+                throw;
+            }
         }
 
         // Refills are consumed by the game. Temporary overrides are restored only
@@ -227,7 +275,7 @@ namespace HEXSHIFT.Engine.Slotbound
             if (f == null || !f.Encode(value, out bits)) return false;
             if (temporary) owned.Add(f.Address);
             if (bits == f.Raw) return true;
-            if (!data.Commit(f, bits)) return false;
+            if (!CommitChecked(f, bits)) return false;
             if (temporary)
             {
                 Temporary saved;
@@ -266,9 +314,9 @@ namespace HEXSHIFT.Engine.Slotbound
                     if (hp != null && hp.Key == saved.Field.Key && hp.Address == saved.Field.Address &&
                         hp.Nodes == saved.Field.Nodes && hp.Value > saved.NormalMax && hp.Value <= saved.Field.Value &&
                         !unit.Is("dying", 2) && !unit.Is("dead", 2) && HealthLimit(unit) == saved.NormalMax)
-                        data.Commit(hp, saved.Original);
+                        CommitChecked(hp, saved.Original);
                 }
-                else data.Commit(saved.Field, saved.Original);
+                else CommitChecked(saved.Field, saved.Original);
                 remove.Add(entry.Key);
             }
             foreach (long id in remove) changes.Remove(id);
@@ -417,7 +465,14 @@ namespace HEXSHIFT.Engine.Slotbound
         {
             toggles.Clear();
             owned.Clear();
-            try { Restore(); }
+            try
+            {
+                if (changes.Count > 0 && !WaitingForState && Failure == null)
+                {
+                    var option = reader.LeaderboardOption();
+                    if (option != null && option.Tag == 1) Restore();
+                }
+            }
             finally { data.Dispose(); }
         }
     }

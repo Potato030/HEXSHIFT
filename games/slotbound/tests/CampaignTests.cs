@@ -312,6 +312,55 @@ static class CampaignTests
         }
     }
 
+    static void IncompleteAndUncertainState()
+    {
+        var m = new CampaignFixture();
+        using (var game = m.Open())
+        {
+            game.Apply("spins", true, 1);
+            int before = m.writes;
+            m.Number(m.root, "spinsLeft", 1);
+            m.unavailable = m.root;
+            m.shortReads = 2;
+            game.Tick();
+            Check(game.WaitingForState && game.NextDelay == 60 && !game.Ready("spins"), "first short read pauses changes");
+            Reject<InvalidOperationException>(() => game.Apply("coins", true, 100), "manual change while waiting");
+            game.Tick();
+            Check(game.NextDelay == 120 && m.writes == before, "no write while data is incomplete");
+            game.Tick();
+            Check(!game.WaitingForState && game.Ready("spins") && m.writes > before, "fresh state permits next tick");
+            m.unavailable = m.field;
+            m.shortReads = 3;
+            game.Tick();
+            game.Tick();
+            Reject<IncompleteStateException>(() => game.Tick(), "third short read ends the session");
+            Check(game.Failure != null && !game.Ready("spins"), "failed after consecutive errors only");
+        }
+        var optional = new CampaignFixture();
+        using (var game = optional.Open())
+        {
+            optional.unavailable = optional.scroll;
+            optional.shortReads = 1;
+            game.Tick();
+            Check(optional.shortReads == 0 && !game.WaitingForState, "optional data is not a mandatory read");
+            optional.Set(optional.root, "spinCost", Nil);
+            Reject<InvalidDataException>(() => game.Tick(), "invalid identity is never retried");
+        }
+        var changed = new CampaignFixture();
+        int countAfter;
+        using (var game = changed.Open())
+        {
+            game.Apply("spins", true, 1);
+            changed.Number(changed.root, "spinsLeft", 1);
+            changed.unconfirmed = "spinsLeft";
+            Reject<IOException>(() => game.Tick(), "no confirmation for applied effect");
+            countAfter = changed.writes;
+            Check(game.Failure != null && !game.Ready("spins"), "uncertain result disables actions");
+            Reject<InvalidOperationException>(() => game.Tick(), "no retries after uncertainty");
+        }
+        Check(countAfter == changed.writes, "no writes during cleanup after uncertainty");
+    }
+
     static void ForeignState()
     {
         foreach (var key in new[] { "gameClear", "gameOver", "sandboxMode", "_endless" })
@@ -373,6 +422,7 @@ static class CampaignTests
         Odds();
         Combat();
         NormalUnits();
+        IncompleteAndUncertainState();
         ForeignState();
         Console.WriteLine("Slotbound: {0} checks passed without access to a game process.", count);
     }

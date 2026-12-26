@@ -66,24 +66,25 @@ namespace HEXSHIFT.Engine
             {
             }
 
-            foreach (var path in roots.ToArray())
-            {
-                string vdf = Path.Combine(path, "steamapps", "libraryfolders.vdf");
-                if (File.Exists(vdf))
-                    foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\""))
-                        roots.Add(m.Groups[1].Value.Replace("\\\\", "\\"));
-            }
+            SteamLibraries.Expand(roots, Log);
 
             foreach (string path in roots)
                 foreach (var entry in catalog.games)
                 {
                     var spec = entry.Value;
-                    var exe = Path.Combine(path, "steamapps", "common", spec.installDir, spec.executable.Replace('/', '\\'));
-                    if (!File.Exists(settings.PathFor(entry.Key, spec)) && File.Exists(exe))
-                        settings.AssignPath(entry.Key, spec, exe);
+                    try
+                    {
+                        var exe = Path.Combine(path, "steamapps", "common", spec.installDir, spec.executable.Replace('/', '\\'));
+                        if (!File.Exists(settings.PathFor(entry.Key, spec)) && File.Exists(exe))
+                            settings.AssignPath(entry.Key, spec, exe);
+                    }
+                    catch (ArgumentException error) { Log("Steam path: " + error.Message); }
                 }
 
-            Save();
+            if (settingsFile.Blocked) return;
+            try { Save(); }
+            catch (IOException error) { Log("Discovery save: " + error.Message); }
+            catch (UnauthorizedAccessException error) { Log("Discovery save: " + error.Message); }
         }
 
         // A Play request needs to distinguish "not running" from an ambiguous
@@ -231,17 +232,32 @@ namespace HEXSHIFT.Engine
             sessionTicks = 0;
         }
 
-        async Task CancelAndDetach()
+        Task pendingDetach;
+        Task CancelAndDetach()
+        {
+            if (pendingDetach == null || pendingDetach.IsCompleted)
+                pendingDetach = DrainSession();
+            return pendingDetach;
+        }
+
+        async Task DrainSession()
         {
             draining = true;
             try
             {
+                var elapsed = Stopwatch.StartNew();
                 Active.Cancel();
                 UnregisterKeys();
                 if (connectCancellation != null)
                     connectCancellation.Cancel();
                 while (busy || scanning)
+                {
+                    // Native requests may already be in progress for 30 s.
+                    // Never dispose their session while the task is running.
+                    if (elapsed.ElapsedMilliseconds >= 40000)
+                        throw new TimeoutException("게임 응답을 기다리고 있습니다. 잠시 후 다시 종료하세요.");
                     await Task.Delay(25);
+                }
                 Detach();
                 RefreshProcess();
             }

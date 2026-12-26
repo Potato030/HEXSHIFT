@@ -6,6 +6,13 @@ using System.Threading.Tasks;
 
 namespace HEXSHIFT.Engine
 {
+    // Only used by the automatic connection path. Manual actions still report
+    // the original error and never repeat a request.
+    sealed class GameLoadingException : InvalidOperationException
+    {
+        internal GameLoadingException(string message) : base(message) { }
+    }
+
     // Public data shared with the desktop. The build assigns ownership from the module's directory.
     public sealed class Feature
     {
@@ -142,6 +149,11 @@ namespace HEXSHIFT.Engine
         public virtual bool WaitingForGame(string reason)
         {
             return false;
+        }
+
+        internal bool CanWaitForGame(InvalidOperationException error)
+        {
+            return error is GameLoadingException || WaitingForGame(error.Message);
         }
 
         public virtual void Check()

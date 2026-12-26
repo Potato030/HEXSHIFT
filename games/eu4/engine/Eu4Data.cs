@@ -26,27 +26,30 @@ namespace HEXSHIFT.Engine {
   byte[] Read(long addr,int size){
    var data=new byte[size];IntPtr count;
    if(addr<65536||!ReadProcessMemory(handle,(IntPtr)addr,data,size,out count)||count.ToInt64()!=size)
-    throw new InvalidOperationException("EU4 국가 정보를 읽지 못했습니다. 저장 게임을 불러온 뒤 다시 연결하세요.");
+    throw new GameLoadingException("EU4 국가 정보를 읽지 못했습니다. 저장 게임을 불러온 뒤 다시 연결하세요.");
    return data;
   }
   long Ptr(long addr){return BitConverter.ToInt64(Read(addr,8),0);}
   internal int Value(long addr){return BitConverter.ToInt32(Read(addr,4),0);}
+  internal static void RequireLoadedCountry(int value){
+   if(value<=0)throw new GameLoadingException("플레이할 국가를 불러오세요.");
+  }
   internal long Player(out string tag){
    long game=Ptr(image+0x233fe78), countries=Ptr(image+0x233d8d0);
    long start=Ptr(game+0x1d48),size=Ptr(game+0x1d50)-start;
-   if(size<4||size>65536||size%4!=0)throw new InvalidOperationException("EU4 국가 목록을 확인할 수 없습니다.");
+   if(size<4||size>65536||size%4!=0)throw new GameLoadingException("EU4 국가 목록을 확인할 수 없습니다.");
    byte[] flags=Read(start,(int)size);
    int index=-1;
    for(int i=0;i<flags.Length;i+=4)if(BitConverter.ToInt32(flags,i)!=0){
     if(index!=-1)throw new InvalidOperationException("플레이 국가가 여러 개입니다.");
     index=i/4;
    }
-   if(index<0)throw new InvalidOperationException("플레이 국가를 찾지 못했습니다.");
+   if(index<0)throw new GameLoadingException("플레이 국가를 찾지 못했습니다.");
    long player=Ptr(Ptr(countries+0x118)+8*index);
    byte[] id=Read(player+0x20,8);
    tag=Encoding.ASCII.GetString(id,0,3);
    if(BitConverter.ToInt16(id,4)!=index||!System.Text.RegularExpressions.Regex.IsMatch(tag,"^[A-Z][A-Z0-9]{2}$")||id[7]==0)throw new InvalidOperationException("국가 식별 불일치");
-   if(Value(player+0x1fc8)<=0)throw new InvalidOperationException("플레이할 국가를 불러오세요.");
+   RequireLoadedCountry(Value(player+0x1fc8));
    return player;
   }
 

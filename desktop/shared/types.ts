@@ -30,6 +30,9 @@ export type Feature = {
   hint: string;
 };
 export type Snapshot = {
+  revision?: number;
+  settingsWarning?: string | null;
+  settingsReadOnly?: boolean;
   buildProfile?: BuildProfile | null;
   game: GameId;
   connected: boolean;
@@ -58,6 +61,8 @@ export interface HostEvent {
   data: any;
 }
 export type DesktopOptions = {
+  settingsWarning?: string;
+  settingsReadOnly?: boolean;
   minimizeOnClose: boolean;
   alwaysOnTop: boolean;
   startInLibrary: boolean;
