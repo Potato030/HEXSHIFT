@@ -71,7 +71,7 @@ namespace HEXSHIFT.Engine
             Save();
         }
 
-        async Task Apply(Feature f, bool? enabled)
+        async Task Apply(Feature f, bool? enabled, bool? decrease = null)
         {
             var module = Active;
             if (f.game != game || !SupportsTraining)
@@ -88,7 +88,8 @@ namespace HEXSHIFT.Engine
                     throw new InvalidOperationException(hold);
                 if (module != Active || !Ready(f) || selected == null || selected.HasExited || shuttingDown || (enabled == null && !HotkeysAllowed()))
                     throw new InvalidOperationException("게임에 먼저 연결하세요.");
-                await module.Apply(f, enabled);
+                if (decrease.HasValue) await module.ApplyStep(f, decrease.Value);
+                else await module.Apply(f, enabled);
             }
 
             if (module.Connected && module == Active && game == f.game && Persistent(f) && settings.SavedModes.ContainsKey(game))

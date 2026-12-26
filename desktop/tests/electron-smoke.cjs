@@ -228,6 +228,16 @@ app.whenReady().then(async()=>{
     const expected=tool==='mods'?'내부 모드 폴더':tool==='leaders'?'선택 모드 설치':'';
     const actual=await evaluate("document.querySelector('.quick-wrap [data-game-tool]')?.innerText||''");
     if(actual!==expected)throw Error('Unexpected tool for '+id+': '+actual);
+    const saveSelector='.quick-wrap [data-import-save]';
+    const showImport=await evaluate("!!document.querySelector('"+saveSelector+"')");
+    if(showImport!==!!games[id].saveExtension)throw Error('Unexpected save import for '+id);
+    if(showImport){
+      await verify("document.querySelector('.quick-wrap').getBoundingClientRect().bottom<innerHeight","Clipped import menu "+id);
+      await click(saveSelector);
+      if(tools.at(-1)?.join(':')!==id+':import-save')throw Error('Incorrect import IPC '+id);
+      await verify("!document.querySelector('.game-pop')","Import menu stayed open");
+      await click('[data-trigger=options]');
+    }
     if(tool==='mods'){
       await saveScreen(id+'-tools');
       await click('[data-game-tool]');
@@ -521,6 +531,20 @@ app.whenReady().then(async()=>{
     if(spec.kind!=='trainer')continue;
     const base=await engine.request('selectGame',{game:id});
     await pause(120);
+    const warnings=base.features.filter(f=>f.game===id&&f.warning).map(f=>[f.id,'['+f.warning+']']);
+    if(warnings.length){
+      const visibleWarnings=await window.webContents.executeJavaScript(`
+        [...document.querySelectorAll('.feature-warning')].map(node=>{
+          const name=node.closest('.feature-name'), limit=name.getBoundingClientRect(), bounds=node.getBoundingClientRect();
+          if(!bounds.width||!bounds.height||bounds.right>limit.right+1||bounds.bottom>limit.bottom+1)
+            throw Error('Clipped feature warning '+node.innerText);
+          return [node.closest('[data-feature]').dataset.feature,node.innerText];
+        })
+      `);
+      if(JSON.stringify(visibleWarnings.sort())!==JSON.stringify(warnings.sort()))throw Error('Missing impact warnings for '+id);
+      await saveScreen(id+'-warnings');
+    }
+    if(spec.assistedLaunch)await checkTools(id);
     const pid=80+playControls.length;
     const launches=launched.length, connections=attempts.length, stops=detached.length;
     projected={...base,processRunning:true,processId:pid,connected:false,status:'실행 중',message:''};
@@ -541,6 +565,16 @@ app.whenReady().then(async()=>{
     await emit(projected);
     await verify("document.querySelector('.play-stage').innerText==='플레이 중' && document.querySelector('.play-disconnect:enabled').ariaLabel==='치트 연결 해제' && !document.querySelector('.play-stage .spinner')","Ready state "+id);
     await saveScreen(id+'-playing');
+    if(spec.assistedLaunch){
+      const action=projected.features.find(f=>f.game===id&&f.kind==='action');
+      if(action){
+        action.enabled=true;
+        await emit(projected);
+        await verify("document.querySelector('[data-feature=\""+action.id+"\"] .apply-button').innerText==='해제'","Active switch should offer release "+id);
+        action.enabled=false;
+        await emit(projected);
+      }
+    }
     await verify("document.querySelector('.titlebar-status').innerText.includes('연결됨') && !!document.querySelector('.titlebar-status .connected')","Ready status "+id);
     await click('.play-disconnect');
     if(detached.length!==stops+1||detached.at(-1)!==pid||!projected.processRunning||projected.processId!==pid||projected.connected)

@@ -27,7 +27,7 @@ export type Report = Context['report'];
 export type Change = Context['change'];
 
 export type Context = {
-  gameTool?: { label: string; onClick: () => void };
+  gameTool?: { label: string; onClick: () => void; importSave?: () => void };
   state: Snapshot | null;
   game: GameId;
   working: boolean;

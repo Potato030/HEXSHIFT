@@ -65,6 +65,8 @@ class CatalogTests(unittest.TestCase):
                 self.reject('games/first')
 
     def test_preview_is_display_only(self):
+        self.add('first', default=True, assistedLaunch=True)
+        self.reject('Launch hooks require a trainer')
         self.add('first', [dict(ROW, mode='external')], default=True)
         self.reject('must stay pending')
         folder = self.add('first', default=True)
@@ -85,10 +87,27 @@ class CatalogTests(unittest.TestCase):
         self.add('first', [row], kind='trainer', default=True, tool='mods', modFolder=['Game', 'mod'])
         self.assertEqual(collect(self.root)[0]['games']['first']['modFolder'], ['Game', 'mod'])
 
+    def test_save_import_requires_an_isolated_launch_and_safe_paths(self):
+        opts = dict(kind='trainer', default=True, assistedLaunch=True, saveExtension='v3',
+                    saveSource=['Company', 'Example Game', 'save games'],
+                    tool='mods', modFolder=['profiles', 'first', 'mod'])
+        rows = [dict(ROW, mode='external')]
+        folder = self.add('first', rows, **opts)
+        (folder / 'engine').mkdir()
+        (folder / 'engine' / 'Module.cs').touch()
+        self.assertEqual(collect(self.root)[0]['games']['first']['saveExtension'], 'v3')
+        for field, value in [('assistedLaunch', False), ('saveExtension', '*.v3'),
+                             ('saveExtension', '../v3'), ('saveSource', []), ('saveSource', ['..']),
+                             ('saveSource', ['C:/Users']), ('modFolder', ['profiles', 'other', 'mod'])]:
+            with self.subTest(field=field, value=value):
+                self.add('first', rows, **{**opts, field: value})
+                self.reject('games/first')
+
     def test_invalid_rows_block_the_build(self):
         for bad in [dict(ROW, game='other'), ROW, dict(ROW, id='bad id'),
                     dict(ROW, id='next', step=0), dict(ROW, id='next', value=-1),
-                    dict(ROW, id='next', canStopBusy=True), dict(ROW, id='next', unitLabel='')]:
+                    dict(ROW, id='next', canStopBusy=True), dict(ROW, id='next', unitLabel=''),
+                    dict(ROW, id='next', warning=''), dict(ROW, id='next', warning=None)]:
             with self.subTest(row=bad):
                 self.add('first', [ROW, bad], default=True)
                 self.reject('games/first')

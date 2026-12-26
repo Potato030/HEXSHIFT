@@ -9,7 +9,7 @@ DESKTOP = Path(__file__).resolve().parents[1]
 MODULES = DESKTOP.parent / "games"
 GENERATED = DESKTOP / "shared" / "catalog.generated.json"
 KINDS = {"library", "preview", "trainer"}
-FLAGS = {"default", "confirmSolo", "integers", "repeat", "diagnostics", "preferSteamArt"}
+FLAGS = {"default", "confirmSolo", "integers", "repeat", "diagnostics", "preferSteamArt", "assistedLaunch"}
 STORE_HOSTS = {"epic": "store.epicgames.com", "gog": "www.gog.com"}
 
 
@@ -48,6 +48,16 @@ def validate_meta(game, info):
     require(isinstance(info.get("genres"), list) and info["genres"] and all(map(text, info["genres"])), "Invalid genres")
     for key in FLAGS:
         require(isinstance(info.get(key, False), bool), f"Invalid flag {key}")
+    require(not info.get("assistedLaunch") or info["kind"] == "trainer", "Launch hooks require a trainer")
+    if "saveExtension" in info or "saveSource" in info:
+        require(info.get("assistedLaunch") and info.get("tool") == "mods"
+                and isinstance(info.get("saveExtension"), str)
+                and re.fullmatch("[a-z][a-z0-9]{0,11}", info["saveExtension"]),
+                "Save imports require an isolated profile and a plain file extension")
+        source = info.get("saveSource")
+        require(isinstance(source, list) and source and all(map(segment, source))
+                and info.get("modFolder") == ["profiles", game, "mod"],
+                "Expected a Documents save source and a private module profile")
     if info["kind"] == "library":
         require(not info.get("default"), "Library games cannot be the default")
         return
@@ -96,6 +106,7 @@ def validate_features(game, kind, rows):
         require(f["step"] > 0 and f["min"] <= f["value"] <= f["max"], f"Invalid bounds on {key}")
         require(type(f.get("unitScale")) is int and f["unitScale"] > 0, f"Invalid scale on {key}")
         require("unitLabel" not in f or text(f["unitLabel"]), f"Invalid unit label on {key}")
+        require("warning" not in f or text(f["warning"]), f"Invalid warning on {key}")
         require(type(f.get("canStopBusy", False)) is bool, f"Invalid stop flag on {key}")
         if f.get("canStopBusy"):
             require(kind == "trainer" and f["kind"] in ("modifier", "toggle"), f"Cannot stop {key}")

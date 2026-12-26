@@ -9,7 +9,7 @@ namespace HEXSHIFT.Engine
     // Public data shared with the desktop. The build assigns ownership from the module's directory.
     public sealed class Feature
     {
-        public string id, label, group, game, mode, status, kind, unitLabel;
+        public string id, label, group, game, mode, status, kind, unitLabel, warning;
         public decimal step, min, max, value;
         public int unitScale, defaultKey, defaultMod, decreaseKey, decreaseMod;
         public bool canStopBusy;
@@ -17,8 +17,8 @@ namespace HEXSHIFT.Engine
 
     public sealed class GameSpec
     {
-        public string kind, installDir, executable, profile, pendingHint, legacyKey;
-        public bool confirmSolo, integers, repeat, diagnostics;
+        public string kind, installDir, executable, profile, pendingHint, legacyKey, saveExtension;
+        public bool confirmSolo, integers, repeat, diagnostics, assistedLaunch;
     }
 
     // Compiled into this application. Modules receive their own definitions and no UI or settings object.
@@ -83,9 +83,29 @@ namespace HEXSHIFT.Engine
             }
         }
 
+        // Only a compiled module can opt into arguments for a new assisted launch.
+        // The renderer cannot supply an executable or arguments to this hook.
+        public virtual string[] PrepareLaunch()
+        {
+            throw new InvalidOperationException("이 게임에는 별도 실행 설정이 없습니다.");
+        }
+
+        // Called only after a file has been selected in the native dialog.
+        public virtual string PrepareSaveFolder()
+        {
+            throw new InvalidOperationException("세이브 가져오기를 지원하지 않습니다.");
+        }
+
         public abstract Task Connect(Process process, string path, CancellationToken cancellation);
         public abstract bool Ready(Feature feature);
         public abstract Task Apply(Feature feature, bool? enabled);
+        // Modules that re-read balances asynchronously can preserve direction
+        // even when the old value was already at a bound.
+        public virtual Task ApplyStep(Feature feature, bool decrease)
+        {
+            return Apply(feature, null);
+        }
+
         public virtual bool TryStop(Feature feature)
         {
             return false;

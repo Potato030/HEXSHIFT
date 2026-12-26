@@ -69,7 +69,11 @@ export function GameToolbar({
   };
   const menuCtx = {
     ...ctx,
-    gameTool: ctx.gameTool && { ...ctx.gameTool, onClick: go(ctx.gameTool.onClick) },
+    gameTool: ctx.gameTool && {
+      ...ctx.gameTool,
+      onClick: go(ctx.gameTool.onClick),
+      importSave: ctx.gameTool.importSave && go(ctx.gameTool.importSave),
+    },
     open: (section: Parameters<Context['open']>[0]) => {
       close();
       ctx.open(section);

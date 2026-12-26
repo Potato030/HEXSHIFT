@@ -295,6 +295,7 @@ async function steamExecutable(game, root) {
   return null;
 }
 module.exports = {
+  findSteam,
   gameInfo,
   libraryInfo,
   readStats,

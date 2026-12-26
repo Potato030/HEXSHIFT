@@ -90,6 +90,9 @@ test('Steam lookup accepts only allowlisted app stats and installed game URIs',a
 });
 test('desktop IPC rejects incomplete or mismatched preference requests',()=>{
   assert.throws(()=>validateRequest('connectWhenReady',{game:'eu5',processId:15}));
+  for(const name of ['prepareGameLaunch','prepareSaveFolder']){
+    assert.throws(()=>validateRequest(name,{game:'eu5'}));
+  }
   for(const name of ['setModeSave','setGameHotkeys']){
     assert.throws(()=>validateRequest(name,{enabled:false}));
     assert.throws(()=>validateRequest(name,{game:'eu4',enabled:'true'}));

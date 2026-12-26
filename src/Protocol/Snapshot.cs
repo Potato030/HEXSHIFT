@@ -43,6 +43,7 @@ namespace HEXSHIFT.Engine
                 f.kind,
                 f.mode,
                 f.unitLabel,
+                f.warning,
                 f.canStopBusy,
                 status = hold != null ? "experimental-validation-hold" : f.status,
                 f.step,
