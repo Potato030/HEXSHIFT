@@ -105,8 +105,8 @@ namespace HEXSHIFT.Engine
                     if (!SupportsTraining)
                         throw new InvalidOperationException("이 게임은 단축키를 지원하지 않습니다.");
                     UnregisterKeys();
-                    foreach (var item in local)
-                        settings.Keys.Remove(BindingKey(item));
+                    foreach (var key in local.SelectMany(BindingSlots))
+                        settings.Keys.Remove(key);
                     InstallDefaults(game);
                     break;
                 case "values":

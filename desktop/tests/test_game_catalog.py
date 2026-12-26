@@ -93,6 +93,21 @@ class CatalogTests(unittest.TestCase):
                 self.add('first', [ROW, bad], default=True)
                 self.reject('games/first')
 
+    def test_paired_hotkeys_are_distinct_per_chord(self):
+        primary = dict(ROW, id='base', kind='toggle', mode='external', defaultKey=97)
+        paired = dict(ROW, mode='external', defaultKey=97, defaultMod=2, decreaseKey=97, decreaseMod=3)
+        folder = self.add('trainer', [primary, paired], steamId='350', kind='trainer')
+        (folder / 'engine').mkdir()
+        (folder / 'engine/Module.cs').touch()
+        self.assertEqual(collect(self.root)[1][1]['decreaseMod'], 3)
+        for bad in [dict(paired, defaultMod=0), dict(paired, decreaseMod=2),
+                    dict(paired, decreaseMod=8), dict(paired, defaultMod=True),
+                    dict(paired, kind='toggle'), dict(paired, decreaseKey=0),
+                    dict(ROW, defaultMod=2), dict(ROW, decreaseKey=98)]:
+            with self.subTest(row=bad):
+                write_json(folder / 'features.json', [primary, bad])
+                self.reject('games/trainer')
+
     def test_duplicate_keys_are_not_silently_overwritten(self):
         (self.root / 'first' / 'game.json').write_text('{"schema":1,"schema":2}', encoding='utf8')
         self.reject('Duplicate property')

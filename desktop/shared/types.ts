@@ -23,6 +23,8 @@ export type Feature = {
   ready: boolean;
   current?: number | string | null;
   hotkey?: Hotkey | null;
+  stepKeys?: boolean;
+  decreaseHotkey?: Hotkey | null;
   pinned: boolean;
   hint: string;
 };

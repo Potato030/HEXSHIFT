@@ -57,6 +57,13 @@ def run():
                     assert want == actual[name], (name, expected['id'])
                 assert expected.get('unitLabel') == actual.get('unitLabel')
                 assert expected.get('canStopBusy', False) == actual['canStopBusy']
+                assert actual['stepKeys'] is ('decreaseKey' in expected)
+                for slot, prefix in [('hotkey', 'default'), ('decreaseHotkey', 'decrease')]:
+                    if prefix + 'Key' in expected:
+                        assert actual[slot]['vk'] == expected[prefix + 'Key']
+                        assert actual[slot]['mod'] == expected.get(prefix + 'Mod', 0)
+                    elif prefix == 'decrease':
+                        assert actual[slot] is None
                 if held:
                     assert not actual['ready'] and '재검증 대기' in actual['hint']
             catalog = json.loads((BUNDLE / 'resources/catalog.json').read_text(encoding='utf-8-sig'))
@@ -70,10 +77,20 @@ def run():
                 assert checked['game'] == key and not checked['processRunning'] and not checked['connected']
                 request('checkGameProcess', {'game': 'not-selected'}, False)
                 assert not any(f['ready'] for f in snapshot['features'])
+                for paired in (f for f in snapshot['features'] if f['game'] == key and f['stepKeys']):
+                    down = {'id': paired['id'], 'decrease': True}
+                    request('setHotkey', dict(down, vk=paired['hotkey']['vk'], mod=paired['hotkey']['mod']), False)
+                    request('setHotkey', dict(down, vk=0, decrease='true'), False)
+                    changed = request('setHotkey', dict(down, vk=0))
+                    row = next(f for f in changed['features'] if f['game'] == key and f['id'] == paired['id'])
+                    assert row['decreaseHotkey'] is None and row['hotkey'] == paired['hotkey']
+                    reset = request('resetGameSettings', {'game': key, 'section': 'hotkeys'})
+                    assert reset['features'] == snapshot['features']
                 if spec['kind'] == 'preview':
                     request('connect', {'offline': True}, False)
                     request('setModeSave', {'game': key, 'enabled': True}, False)
             state = request('selectGame', {'game': catalog['defaultGame']})
+            request('setHotkey', {'id': 'A12', 'vk': 97, 'decrease': True}, False)
             request('connectWhenReady',{'game':'eu5','processId':123},False)
             request('connectWhenReady',{'game':'eu4','processId':123},False)
             assert not request('snapshot')['connected']

@@ -42,7 +42,7 @@ export function Dialogs(props: Workspace) {
           />
         </Modal>
       )}
-      {keyFeature && <HotkeyModal feature={keyFeature} run={run} onClose={() => setKeyFeature(null)} />}
+      {keyFeature && <HotkeyModal {...keyFeature} run={run} onClose={() => setKeyFeature(null)} />}
     </>
   );
 }

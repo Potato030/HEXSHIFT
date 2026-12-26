@@ -99,11 +99,19 @@ def validate_features(game, kind, rows):
         require(type(f.get("canStopBusy", False)) is bool, f"Invalid stop flag on {key}")
         if f.get("canStopBusy"):
             require(kind == "trainer" and f["kind"] in ("modifier", "toggle"), f"Cannot stop {key}")
-        if "defaultKey" in f:
-            vk = f["defaultKey"]
-            require(kind == "trainer" and type(vk) is int and 96 <= vk <= 255 and vk not in shortcuts,
+        if "decreaseKey" in f:
+            require("defaultKey" in f and f["kind"] in ("number", "modifier"),
+                    f"Paired hotkeys require a numeric feature on {key}")
+        for prefix in ("default", "decrease"):
+            vk_key, mod_key = prefix + "Key", prefix + "Mod"
+            if vk_key not in f:
+                require(mod_key not in f, f"Missing {vk_key} on {key}")
+                continue
+            vk, mod = f[vk_key], f.get(mod_key, 0)
+            require(kind == "trainer" and type(vk) is int and 96 <= vk <= 255
+                    and type(mod) is int and 0 <= mod <= 7 and (vk, mod) not in shortcuts,
                     f"Conflicting hotkey on {key}")
-            shortcuts.add(vk)
+            shortcuts.add((vk, mod))
         yield dict(f, game=game)
 
 
