@@ -7,7 +7,8 @@ if ($version -notmatch '^\d+\.\d+\.\d+$' -or [version]$version -le [version]$fix
 }
 $source = Join-Path $desktop "release\HEXSHIFT-$version"
 $setup = Join-Path $desktop 'release\HEXSHIFT-Setup.exe'
-if ((Get-Content -Raw -LiteralPath "$source\current.version").Trim() -ne "electron-$version") {
+if ((Get-Content -Raw -LiteralPath "$source\current.version").Trim() -ne $version -or
+    !(Test-Path -LiteralPath "$source\bin\HEXSHIFT.exe" -PathType Leaf)) {
     throw 'Release folder does not match package version.'
 }
 $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
@@ -21,6 +22,10 @@ New-Item -ItemType Directory -Path $art -Force | Out-Null
 if ($LASTEXITCODE) { throw 'Installer artwork compiler failed.' }
 & "$art\InstallerArtwork.exe" "$project\resources\icons\hexshift.png" $art $version
 if ($LASTEXITCODE) { throw 'Unable to render installer artwork.' }
+& $compiler /nologo /target:exe /codepage:65001 /r:System.Web.Extensions.dll "/out:$art\InstallLayout.exe" "$PSScriptRoot\InstallLayout.cs"
+if ($LASTEXITCODE) { throw 'Installer layout helper compilation failed.' }
+& python "$desktop\tests\install-layout.py" "$art\InstallLayout.exe" "$source"
+if ($LASTEXITCODE) { throw 'Runtime migration and rollback tests failed.' }
 & $iscc "/DAppVersion=$version" "$PSScriptRoot\installer.iss"
 if ($LASTEXITCODE) { throw 'Installer compilation failed.' }
 $file = (Get-Item -LiteralPath $setup).VersionInfo
@@ -37,7 +42,7 @@ Write-Output "Built $setup ($version)"
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { return }
 $runner = (Resolve-Path -LiteralPath $env:RUNNER_TEMP).ProviderPath
 $target = Join-Path $runner ("HEXSHIFT test " + [guid]::NewGuid())
-$current = "electron-$version"
+$current = 'bin'
 $previous = "electron-$fixture"
 $marker = Join-Path $target 'current.version'
 $settings = Join-Path $env:LOCALAPPDATA 'HEXSHIFT\data\settings.json'
@@ -125,7 +130,7 @@ try {
         $meta | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath $path -Encoding utf8NoBOM
     }
     Set-Content -LiteralPath $marker -Value $previous -Encoding ascii
-    $oldHashes = Get-BundleHashes "$target\$previous"
+    Set-Content -LiteralPath "$marker.previous" -Value 'electron-2.0.13' -Encoding ascii
     & node "$desktop\tests\setup-update.cjs" "$target" "$setup"
     if ($LASTEXITCODE) { throw 'Updater integration failed.' }
 
@@ -136,7 +141,7 @@ try {
         $active = Get-Process -Name 'HEXSHIFT-Setup' -ErrorAction SilentlyContinue
         $selected = Get-Content -Raw -LiteralPath $marker -ErrorAction SilentlyContinue
         if ([DateTime]::UtcNow -gt $deadline) { throw 'Timed out waiting for the installed update.' }
-    } until (!$active -and "$selected".Trim() -ceq $current)
+    } until (!$active -and "$selected".Trim() -ceq $version)
     # Expect exactly one visible window from the newly installed runtime, without a manual launch.
     $deadline = [DateTime]::UtcNow.AddSeconds(45)
     do {
@@ -150,20 +155,20 @@ try {
         throw 'The updated window failed to close normally.'
     }
     Write-Output 'One-click upgrade reopened the new desktop version and closed cleanly.'
-    if ((Get-Content -Raw -LiteralPath "$marker.previous").Trim() -cne $previous) {
-        throw 'The previous version marker was not retained.'
+    if ((Test-Path -LiteralPath "$marker.previous") -or (Test-Path -LiteralPath "$target\$previous") -or
+        (Get-ChildItem -LiteralPath $target -Directory -Filter '.hexshift-*')) {
+        throw 'Obsolete runtime, backup marker or setup download remains.'
     }
     Assert-BundleHashes $target $hashes
-    Assert-BundleHashes "$target\$previous" $oldHashes
     Assert-Settings
     Assert-Shortcuts $true
 
-    Write-Output 'Upgrade, settings and previous files verified.'
+    Write-Output 'Upgrade to a single bin, legacy cleanup, settings and favorites verified.'
     # Exit code 7 means that PrepareToInstall refused to proceed.
     $v = [version]$version
-    $future = @('electron-65535.65535.65535')
+    $future = @('electron-65535.65535.65535', '65535.65535.65535')
     if ($v.Build -lt 65535) {
-        $future += "electron-$($v.Major).$($v.Minor).$($v.Build+1)"
+        $future += "$($v.Major).$($v.Minor).$($v.Build+1)"
     }
     foreach ($newer in $future) {
         Set-Content -LiteralPath $marker -Value $newer -Encoding ascii
@@ -191,7 +196,13 @@ $install = $flags + ' /SP- /DIR="' + $target + '"'
 Invoke-SetupTest $setup ($install + ' /MERGETASKS="!desktopicon"')
 try {
     Assert-Shortcuts $false
+    Set-Content -LiteralPath "$target\bin\user-note.txt" -Value 'keep'
     Invoke-SetupTest $setup $install
+    Assert-BundleHashes $target $hashes
+    if ((Get-Content -LiteralPath "$target\bin\user-note.txt") -ne 'keep' -or
+        (Get-ChildItem -LiteralPath $target -Directory -Filter '.hexshift-*')) {
+        throw 'Repair changed an unrelated file or left a temporary runtime.'
+    }
     Assert-Shortcuts $false
     Assert-Settings
 } finally {

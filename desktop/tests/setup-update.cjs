@@ -25,6 +25,8 @@ async function main() {
   const app = path.join(directory, 'resources', 'app');
   const {version: installed, updateRepository: repo} = require(path.join(app, 'package.json'));
   assert.equal(installed, '2.0.14');
+  const {rcedit} = await import('rcedit');
+  await rcedit(path.join(directory, 'HEXSHIFT.exe'), {'file-version':installed, 'product-version':installed});
   const {createUpdater} = require(path.join(app, 'electron', 'updates.cjs'));
   // Give the restarted desktop process its own profile, separate from the preservation fixture.
   process.env.LOCALAPPDATA = path.join(root, 'isolated-update-profile');
@@ -65,7 +67,7 @@ async function main() {
   assert.equal(exits, 1);
   assert.deepEqual(requests, [api + 'latest', api + 'assets/' + asset.id]);
   assert.equal(fs.readFileSync(marker, 'utf8'), before);
-  assert.ok(!fs.existsSync(path.join(root, 'electron-' + latest)));
+  assert.ok(!fs.existsSync(path.join(root, 'bin')));
   updater.close();
   // Exit naturally to release /WAITPID. PowerShell verifies the completed installation.
 }

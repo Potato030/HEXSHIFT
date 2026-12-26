@@ -93,23 +93,30 @@ function checkBundle(dir,version,repo) {
     if (!fs.lstatSync(path.join(dir,name)).isFile()) throw Error('Invalid package file');
   }
 }
-// Only remove our own completed installer. Never follow links or remove unrelated files.
-function cleanupApplied(root,installed,log) {
+// Setup can still hold the download open when the updated app first starts.
+// Retire only this completed update, never pending releases or other files.
+function cleanupApplied(root,installed,log,attempt=0) {
   const prefix='.hexshift-update-'+installed+'-';
+  let retry=false;
   try {
     for(const entry of fs.readdirSync(root,{withFileTypes:true})) {
       if(!entry.isDirectory() || !entry.name.startsWith(prefix) ||
          !/^[A-Za-z0-9]{6}$/.test(entry.name.slice(prefix.length))) continue;
       const folder=path.join(root,entry.name), file=path.join(folder,setupName);
-      if(!fs.lstatSync(folder).isDirectory()) continue;
-      if(fs.lstatSync(file,{throwIfNoEntry:false})?.isFile()) fs.unlinkSync(file);
-      if(!fs.readdirSync(folder).length) fs.rmdirSync(folder);
+      try {
+        if(!fs.lstatSync(folder).isDirectory()) continue;
+        const info=fs.lstatSync(file,{throwIfNoEntry:false});
+        if(info?.isFile() && info.nlink===1) fs.unlinkSync(file);
+        if(!fs.readdirSync(folder).length) fs.rmdirSync(folder);
+      } catch {retry=true;}
     }
-  } catch {log('Update cleanup deferred');}
+  } catch {retry=true;}
+  if(retry && attempt<4) setTimeout(()=>cleanupApplied(root,installed,log,attempt+1),1500*(attempt+1)).unref();
+  else if(retry) log('Update cleanup deferred');
 }
 
 function createUpdater({directory,repo,installed,enabled,onLaunched,notify=()=>{},log=()=>{},get=fetch,verify=verifySetup,launch=launchSetup}) {
-  const root=path.dirname(directory), current='electron-'+installed;
+  const root=path.dirname(directory);
   const marker=path.join(root,'current.version');
   const verifier=path.join(directory,'resources','ExtractUpdate.exe');
   const active=enabled && validRepo(repo) && validVersion(installed);
@@ -123,7 +130,10 @@ function createUpdater({directory,repo,installed,enabled,onLaunched,notify=()=>{
     return state;
   }
   function checkInstall(){
-    if(path.basename(directory)!==current || !fs.lstatSync(marker).isFile() ||
+    const folder=path.basename(directory);
+    const current=folder==='bin' ? installed : 'electron-'+installed;
+    if((folder!=='bin' && folder!==current) || !fs.lstatSync(directory).isDirectory() ||
+       !fs.lstatSync(root).isDirectory() || !fs.lstatSync(marker).isFile() ||
        fs.readFileSync(marker,'utf8').trim()!==current || !fs.lstatSync(path.join(root,'HEXSHIFT.exe')).isFile())
       throw Error('Invalid launcher directory or version marker');
   }

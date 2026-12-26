@@ -13,13 +13,13 @@ import zipfile
 
 
 VERSION = "2.0.14"
-ROOT = "electron-" + VERSION
+ROOT = "bin"
 APP = ROOT + "/HEXSHIFT.exe"
 ENGINE = ROOT + "/resources/engine/HEXSHIFT.Engine.exe"
 MANIFEST = ROOT + "/resources/app/package.json"
 FILES = {
     "HEXSHIFT.exe": b"outer launcher",
-    "current.version": (ROOT + "\r\n").encode(),
+    "current.version": (VERSION + "\r\n").encode(),
     APP: b"inner executable",
     ENGINE: b"engine",
     MANIFEST: json.dumps({"version": VERSION}).encode(),
@@ -163,7 +163,9 @@ def main(binary):
         check("relative destination", dest="staged")
         check("unexpected version", version="2.0.15")
         check("version as a path", version="../2.0.14")
-        check("mismatched marker", replace={"current.version": b"electron-2.0.12"})
+        check("mismatched marker", replace={"current.version": b"2.0.12"})
+        check("legacy path marker", replace={"current.version": b"electron-2.0.14"})
+        check("folder name is not a version", replace={"current.version": b"bin"})
         check("wrong application version", replace={MANIFEST: b'{"version":"2.0.12"}'})
         check("bad application manifest", replace={MANIFEST: b'{"version":'})
         check("oversized manifest", replace={MANIFEST: b" " * 65537})
