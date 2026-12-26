@@ -181,11 +181,7 @@ export function Sidebar({
       <footer className="sidebar-footer">
         <img className="tiny-emblem" src={asset('icons/hexshift.png')} alt="" />
         <div>
-          {update?.status === 'ready'
-            ? '종료 시 업데이트'
-            : update?.status === 'downloading'
-              ? '업데이트 다운로드 중'
-              : 'v' + (update?.current || '…')}
+          {'v' + (update?.current || '…')}
         </div>
       </footer>
     </aside>

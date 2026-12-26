@@ -54,7 +54,7 @@ async function getRelease(repo, installed, get, signal) {
   }
   return selectRelease(JSON.parse(Buffer.concat(chunks).toString('utf8')),installed);
 }
-async function download(repo,asset,file,get,signal) {
+async function download(repo,asset,file,get,signal,onProgress=()=>{}) {
   const options={headers:{Accept:'application/octet-stream','User-Agent':'HEXSHIFT'},redirect:'manual',signal};
   let response=await get(apiRepo(repo)+'/releases/assets/'+asset.id,options);
   if ([301,302,303,307,308].includes(response.status)) {
@@ -68,7 +68,7 @@ async function download(repo,asset,file,get,signal) {
   const hash=crypto.createHash('sha256');let size=0;
   const guard=new Transform({transform(chunk,enc,done){
     if((size+=chunk.length)>asset.size) return done(Error('Oversize asset'));
-    hash.update(chunk);done(null,chunk);
+    hash.update(chunk);onProgress(size);done(null,chunk);
   }});
   await pipeline(Readable.fromWeb(response.body),guard,fs.createWriteStream(file,{flags:'wx'}),{signal});
   if (size!==asset.size || hash.digest('hex')!==asset.hash) throw Error('Release checksum mismatch');
@@ -108,26 +108,18 @@ function cleanupApplied(root,installed,log) {
   } catch {log('Update cleanup deferred');}
 }
 
-function updatePrompt(installed,latest) {
-  return {
-    type:'warning',title:'HEXSHIFT 업데이트',message:'새 버전 '+latest+'이 있습니다. 업데이트하시겠습니까?',
-    detail:'설치된 버전 '+installed+'  →  최신 버전 '+latest+'\n\n최신 버전이 아니면 게임 업데이트 이후 일부 기능이 정상적으로 작동하지 않을 수 있습니다.\n\n동의하시면 지금 내려받고 앱을 종료할 때 설치합니다. 다음 실행부터 새 버전이 적용됩니다.',
-    buttons:['업데이트','나중에'],defaultId:1,cancelId:1,noLink:true
-  };
-}
-
-function createUpdater({directory,repo,installed,enabled,ask,notify=()=>{},log=()=>{},get=fetch,verify=verifySetup,launch=launchSetup}) {
+function createUpdater({directory,repo,installed,enabled,onLaunched,notify=()=>{},log=()=>{},get=fetch,verify=verifySetup,launch=launchSetup}) {
   const root=path.dirname(directory), current='electron-'+installed;
   const marker=path.join(root,'current.version');
   const verifier=path.join(directory,'resources','ExtractUpdate.exe');
   const active=enabled && validRepo(repo) && validVersion(installed);
-  const controller=new AbortController();
+  const lifetime=new AbortController();
   let state={current:installed,latest:null,status:active?'idle':'disabled',
-    description:active?'업데이트를 확인할 수 있습니다.':'업데이트 저장소가 설정된 배포판에서 사용할 수 있습니다.'};
-  let pending, task, stopped=false;
-  function publish(status,description,latest=state.latest){
-    state={current:installed,latest,status,description};
-    if (!stopped) notify(state);
+    description:active?'업데이트를 확인할 수 있습니다.':'이 빌드는 자동 업데이트를 사용하지 않습니다.'};
+  let offer, checking, transfer, started=false;
+  function publish(status,description,latest=state.latest,info={}) {
+    state={current:installed,latest,status,description,...info};
+    if (!lifetime.signal.aborted) notify(state);
     return state;
   }
   function checkInstall(){
@@ -135,61 +127,92 @@ function createUpdater({directory,repo,installed,enabled,ask,notify=()=>{},log=(
        fs.readFileSync(marker,'utf8').trim()!==current || !fs.lstatSync(path.join(root,'HEXSHIFT.exe')).isFile())
       throw Error('Invalid launcher directory or version marker');
   }
-  const timeout=ms=>AbortSignal.any([controller.signal,AbortSignal.timeout(ms)]);
-  const discard=async folder=>{
-    if(folder) await fsp.rm(folder,{recursive:true,force:true,maxRetries:2}).catch(()=>log('Update cleanup failed'));
-  };
   async function runCheck(){
-    let folder;
     try {
-      publish('checking','GitHub에서 정식 버전을 확인하고 있습니다.',null);
+      publish('checking','업데이트를 확인하고 있습니다.',null);
       checkInstall();
       cleanupApplied(root,installed,log);
-      const release=await getRelease(repo,installed,get,timeout(12000));
-      if(stopped) return state;
+      const release=await getRelease(repo,installed,get,AbortSignal.any([lifetime.signal,AbortSignal.timeout(12000)]));
+      if(lifetime.signal.aborted) return state;
       if(!release) return publish('unavailable','공개된 정식 버전을 찾지 못했습니다.');
       const {asset,version}=release;
       if(!asset) return publish('current','최신 버전을 사용하고 있습니다.',version);
-      publish('available','새 버전이 있습니다.',version);
-      const accepted=await ask(updatePrompt(installed,version));
-      if(stopped || accepted!==true)
-        return publish('deferred','업데이트를 미뤘습니다. 일부 기능이 정상적으로 작동하지 않을 수 있습니다.');
-      publish('downloading','업데이트를 내려받아 검증하고 있습니다. 완료 전 종료하면 취소됩니다.');
-      folder=await fsp.mkdtemp(path.join(root,'.hexshift-update-'+version+'-'));
-      const file=path.join(folder,setupName);
-      await download(repo,asset,file,get,timeout(300000));
-      controller.signal.throwIfAborted();
-      await verify(verifier,file,asset,version);
-      controller.signal.throwIfAborted();
-      pending={version,asset,file,folder}; folder=null;
-      return publish('ready','다운로드 완료. 앱을 종료하면 설치가 시작됩니다. 설치가 끝난 뒤 다시 실행하세요.');
+      offer={id:crypto.randomUUID(),asset,version};
+      return publish('available','새 버전이 있습니다.',version,{offerId:offer.id,total:asset.size});
     } catch(error) {
-      if(stopped) return state;
       log('Update check failed: '+error.message);
-      return publish('error','업데이트를 완료할 수 없습니다. 인터넷 연결과 설치 폴더를 확인해 주세요.');
-    } finally {await discard(folder);}
-  }
-  function check(){
-    if(!active || stopped || pending) return Promise.resolve(state);
-    if(!task) task=runCheck().finally(()=>{task=null;});
-    return task;
-  }
-  // The installer waits for this process and owns the final version switch.
-  async function close(){
-    stopped=true;controller.abort();
-    if(!pending) return false;
-    const {version,asset,file,folder}=pending;pending=null;
-    try {
-      checkInstall();
-      if(!fs.lstatSync(folder).isDirectory() || !fs.lstatSync(file).isFile()) throw Error('Invalid installer path');
-      await verify(verifier,file,asset,version);
-      await launch(file,['/SILENT','/SP-','/NORESTART','/DIR='+root,'/WAITPID='+process.pid]);
-      return true;
-    } catch(error) {
-      await discard(folder);
-      throw error;
+      return publish('error','업데이트를 확인할 수 없습니다. 잠시 후 다시 시도하세요.');
     }
   }
-  return {status:()=>state,check,close};
+  function check(){
+    if(!active || lifetime.signal.aborted || transfer || offer || started) return Promise.resolve(state);
+    if(!checking) checking=runCheck().finally(()=>{checking=null;});
+    return checking;
+  }
+
+  // Only the main process owns the URL, verified metadata, paths and installer arguments.
+  async function install({asset,version,id}) {
+    const controller=new AbortController();
+    transfer=controller;
+    const signal=AbortSignal.any([lifetime.signal,controller.signal,AbortSignal.timeout(300000)]);
+    let folder, last=-1;
+    try {
+      if(typeof onLaunched!=='function') throw Error('Missing application shutdown handler');
+      checkInstall();
+      const progress=received=>{
+        const percent=Math.floor(received*100/asset.size);
+        if(percent===last || signal.aborted) return;
+        last=percent;
+        publish('downloading','업데이트 다운로드 중',version,{offerId:id,received,total:asset.size,percent});
+      };
+      progress(0);
+      folder=await fsp.mkdtemp(path.join(root,'.hexshift-update-'+version+'-'));
+      const file=path.join(folder,setupName);
+      await download(repo,asset,file,get,signal,progress);
+      signal.throwIfAborted();
+      publish('verifying','설치 파일 확인 중',version);
+      await verify(verifier,file,asset,version);
+      signal.throwIfAborted();
+      checkInstall();
+      if(!fs.lstatSync(folder).isDirectory() || !fs.lstatSync(file).isFile())
+        throw Error('Invalid installer path');
+      await verify(verifier,file,asset,version);
+      signal.throwIfAborted();
+      checkInstall();
+      publish('installing','업데이트 설치 중',version);
+      // The installer waits on this PID. Keep the running app usable if spawning fails.
+      await launch(file,['/SILENT','/SP-','/NORESTART','/DIR='+root,'/WAITPID='+process.pid]);
+      started=true;
+      folder=null;
+    } catch(error) {
+      if(folder) await fsp.rm(folder,{recursive:true,force:true,maxRetries:2}).catch(()=>log('Update cleanup failed'));
+      if(lifetime.signal.aborted) return state;
+      if(controller.signal.aborted) return publish('deferred','다운로드를 취소했습니다.',version);
+      log('Update failed: '+error.message);
+      return publish('error','업데이트를 완료할 수 없습니다. 다시 시도하세요.',version,{showError:true});
+    } finally {
+      transfer=null;
+    }
+    await onLaunched();
+    return state;
+  }
+
+  async function respond(id,accept) {
+    if(lifetime.signal.aborted || started || typeof accept!=='boolean' || typeof id!=='string') return state;
+    if(!accept && transfer && state.status==='downloading' && id===state.offerId) {
+      transfer.abort();
+      return state;
+    }
+    if(!offer || id!==offer.id) return state;
+    const selected=offer;
+    offer=null;
+    if(!accept) return publish('deferred','업데이트를 미뤘습니다.');
+    return install(selected);
+  }
+  function close() {
+    lifetime.abort();
+    offer=null;
+  }
+  return {status:()=>state,check,respond,close};
 }
-module.exports={validVersion,validRepo,newer,selectRelease,updatePrompt,createUpdater,getRelease,download,checkBundle};
+module.exports={validVersion,validRepo,newer,selectRelease,createUpdater,getRelease,download,checkBundle};

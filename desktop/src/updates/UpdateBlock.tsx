@@ -13,7 +13,7 @@ export function UpdateBlock({ ctx }: { ctx: Context }) {
       <button
         className="fine-button"
         disabled={
-          !update || ['disabled', 'checking', 'downloading', 'ready', 'available'].includes(update.status)
+          !update || ['disabled', 'checking', 'downloading', 'verifying', 'installing', 'available'].includes(update.status)
         }
         onClick={ctx.check}
       >

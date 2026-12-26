@@ -21,7 +21,15 @@ OutputDir=..\release
 OutputBaseFilename=HEXSHIFT-Setup
 SetupIconFile=..\..\resources\icons\hexshift.ico
 UninstallDisplayIcon={app}\HEXSHIFT.exe
-WizardStyle=modern
+WizardStyle=modern dark hidebevels
+WizardBackColor=#131a20
+WizardBackImageFile=..\..\build\installer-art\wizard.png
+WizardImageFile=
+WizardSmallImageFile=
+WizardSizePercent=125
+WizardResizable=no
+DisableReadyPage=yes
+DisableWelcomePage=yes
 DisableProgramGroupPage=yes
 UsePreviousTasks=yes
 ShowLanguageDialog=no
@@ -35,12 +43,40 @@ SolidCompression=yes
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 
+[Messages]
+english.WizardSelectDir=Installation folder
+english.SelectDirLabel3=Choose where to install HEXSHIFT.
+english.WizardSelectTasks=Shortcuts
+english.SelectTasksLabel2=HEXSHIFT will be available in the Start menu.
+english.WizardInstalling=Installing HEXSHIFT
+english.FinishedHeadingLabel=Installation complete
+english.FinishedLabel=Open HEXSHIFT from the Start menu.
+english.ClickFinish=
+english.ButtonNext=&Next
+english.ButtonBack=&Back
+korean.WizardSelectDir=설치 위치
+korean.SelectDirLabel3=HEXSHIFT를 설치할 폴더를 선택하세요.
+korean.DiskSpaceMBLabel=필요한 저장 공간   [mb] MB
+korean.DiskSpaceGBLabel=필요한 저장 공간   [gb] GB
+korean.WizardSelectTasks=바로가기
+korean.SelectTasksLabel2=시작 메뉴에 HEXSHIFT가 추가됩니다.
+korean.WizardPreparing=설치 준비 중
+korean.WizardInstalling=HEXSHIFT 설치 중
+korean.StatusExtractFiles=파일을 설치하고 있습니다.
+korean.StatusRunProgram=설치를 마무리하고 있습니다.
+korean.FinishedHeadingLabel=설치 완료
+korean.FinishedLabel=시작 메뉴에서 HEXSHIFT를 실행할 수 있습니다.
+korean.ClickFinish=
+korean.ButtonNext=다음(&N)
+korean.ButtonBack=이전(&B)
+korean.ButtonWizardBrowse=찾아보기(&R)
+
 [CustomMessages]
 english.DesktopShortcut=Create a &desktop shortcut
 korean.DesktopShortcut=바탕화면에 바로가기 만들기(&D)
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:DesktopShortcut}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "desktopicon"; Description: "{cm:DesktopShortcut}"
 
 [Files]
 Source: "{#Bundle}\electron-{#AppVersion}\*"; DestDir: "{app}\electron-{#AppVersion}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -55,9 +91,19 @@ Source: "{#Bundle}\current.version"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{userdesktop}\HEXSHIFT"; Filename: "{app}\HEXSHIFT.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{userprograms}\HEXSHIFT"; Filename: "{app}\HEXSHIFT.exe"; WorkingDir: "{app}"
 
+[Run]
+Filename: "{app}\HEXSHIFT.exe"; WorkingDir: "{app}"; Flags: nowait runascurrentuser; Check: RestartUpdatedApp
+
 [Code]
 var
   Upgrade: Boolean;
+
+#include "installer-theme.iss"
+
+function RestartUpdatedApp: Boolean;
+begin
+  Result := Upgrade and (StrToIntDef(ExpandConstant('{param:WAITPID|0}'), 0) > 0);
+end;
 
 function IsUpgrade: Boolean;
 begin

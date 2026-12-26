@@ -13,6 +13,14 @@ if ((Get-Content -Raw -LiteralPath "$source\current.version").Trim() -ne "electr
 $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
 if (!$iscc) { $iscc = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe' }
 if (!(Test-Path -LiteralPath $iscc -PathType Leaf)) { throw 'Inno Setup 6 ISCC.exe is required.' }
+$project = Split-Path $desktop -Parent
+$art = Join-Path $project 'build\installer-art'
+$compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+New-Item -ItemType Directory -Path $art -Force | Out-Null
+& $compiler /nologo /target:exe /codepage:65001 /r:System.Drawing.dll "/out:$art\InstallerArtwork.exe" "$PSScriptRoot\InstallerArtwork.cs"
+if ($LASTEXITCODE) { throw 'Installer artwork compiler failed.' }
+& "$art\InstallerArtwork.exe" "$project\resources\icons\hexshift.png" $art $version
+if ($LASTEXITCODE) { throw 'Unable to render installer artwork.' }
 & $iscc "/DAppVersion=$version" "$PSScriptRoot\installer.iss"
 if ($LASTEXITCODE) { throw 'Installer compilation failed.' }
 $file = (Get-Item -LiteralPath $setup).VersionInfo
@@ -33,10 +41,11 @@ $current = "electron-$version"
 $previous = "electron-$fixture"
 $marker = Join-Path $target 'current.version'
 $settings = Join-Path $env:LOCALAPPDATA 'HEXSHIFT\data\settings.json'
+$favorites = Join-Path $env:LOCALAPPDATA 'HEXSHIFT\data\desktop-options.json'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'HEXSHIFT.lnk'
 $desktopLink = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'HEXSHIFT.lnk'
 $registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HEXSHIFT_is1'
-foreach ($path in $target, $registration, $shortcut, $desktopLink, $settings) {
+foreach ($path in $target, $registration, $shortcut, $desktopLink, $settings, $favorites) {
     if (Test-Path -LiteralPath $path) { throw "Refusing to modify an existing test location: $path" }
 }
 
@@ -63,6 +72,7 @@ function Assert-BundleHashes([string]$Folder, [hashtable]$Hashes) {
 
 function Assert-Settings {
     if ((Get-FileHash -LiteralPath $settings).Hash -ne $sentinel) { throw 'User settings changed.' }
+    if ((Get-FileHash -LiteralPath $favorites).Hash -ne $favoritesHash) { throw 'Desktop preferences or favorites changed.' }
 }
 
 function Assert-Shortcuts([bool]$ExpectDesktop) {
@@ -90,6 +100,8 @@ $hashes = Get-BundleHashes $source
 New-Item -ItemType Directory -Path (Split-Path $settings -Parent) -Force | Out-Null
 New-Item -ItemType File -Path $settings -Value '{"fixture":"preserve","Hotkeys":false}' | Out-Null
 $sentinel = (Get-FileHash -LiteralPath $settings).Hash
+New-Item -ItemType File -Path $favorites -Value '{"favorites":["eu5","victoria3"],"theme":"violet"}' | Out-Null
+$favoritesHash = (Get-FileHash -LiteralPath $favorites).Hash
 $flags = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
 $install = $flags + ' /SP- /DIR="' + $target + '"'
 Invoke-SetupTest $setup $install
@@ -125,6 +137,19 @@ try {
         $selected = Get-Content -Raw -LiteralPath $marker -ErrorAction SilentlyContinue
         if ([DateTime]::UtcNow -gt $deadline) { throw 'Timed out waiting for the installed update.' }
     } until (!$active -and "$selected".Trim() -ceq $current)
+    # Expect exactly one visible window from the newly installed runtime, without a manual launch.
+    $deadline = [DateTime]::UtcNow.AddSeconds(45)
+    do {
+        Start-Sleep -Milliseconds 350
+        $windows = @(Get-Process -Name 'HEXSHIFT' -ErrorAction SilentlyContinue | Where-Object {
+            $_.Path -eq "$target\$current\HEXSHIFT.exe" -and $_.MainWindowHandle -ne 0
+        })
+        if ([DateTime]::UtcNow -gt $deadline) { throw 'The updated application did not reopen.' }
+    } until ($windows.Count)
+    if ($windows.Count -ne 1 -or !$windows[0].CloseMainWindow() -or !$windows[0].WaitForExit(30000)) {
+        throw 'The updated window failed to close normally.'
+    }
+    Write-Output 'One-click upgrade reopened the new desktop version and closed cleanly.'
     if ((Get-Content -Raw -LiteralPath "$marker.previous").Trim() -cne $previous) {
         throw 'The previous version marker was not retained.'
     }

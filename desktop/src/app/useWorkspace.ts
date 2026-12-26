@@ -35,7 +35,7 @@ export function useWorkspace() {
   const game = snapshot?.game || defaultGame;
   const video = useRecording(showNotice, report);
   const { options, change, reload } = usePreferences(report, setView);
-  const { update, check } = useUpdates(report);
+  const { update, check, respond } = useUpdates(report);
   const library = useLibrary(game, options, change, report);
   const { currentGame, plain, info, setPlainId, star, pickPath } = library;
   const tools = useGameTool(game, !!plain, report);
@@ -188,6 +188,8 @@ export function useWorkspace() {
     change,
     options,
     update,
+    checkUpdate: check,
+    respondToUpdate: respond,
     view,
     setView,
     search,

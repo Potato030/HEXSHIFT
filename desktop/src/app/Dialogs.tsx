@@ -5,6 +5,7 @@ import { HotkeyModal } from '../hotkeys/HotkeyModal';
 import { SavedReview } from '../modes/SavedReview';
 import { ToolDialogs } from '../game/ToolDialogs';
 import { GameHelp } from '../game/GameHelp';
+import { UpdateDialog } from '../updates/UpdateDialog';
 export function Dialogs(props: Workspace) {
   const {
     section,
@@ -43,6 +44,8 @@ export function Dialogs(props: Workspace) {
         </Modal>
       )}
       {keyFeature && <HotkeyModal {...keyFeature} run={run} onClose={() => setKeyFeature(null)} />}
+      <UpdateDialog update={props.update} logo={props.asset('icons/hexshift.png')}
+        connected={!!props.snapshot?.connected} check={props.checkUpdate} respond={props.respondToUpdate} />
     </>
   );
 }
