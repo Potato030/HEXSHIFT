@@ -41,6 +41,7 @@ export function TitleBar({
       <div className="wordmark">
         <img src={asset('icons/hexshift.png')} alt="" />
         HEX<span>SHIFT</span>
+        {document.title === 'HEXSHIFT TEST' && <b className="build-tag">TEST</b>}
       </div>
       <button
         className="icon-button back-button"
