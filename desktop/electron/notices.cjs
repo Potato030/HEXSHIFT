@@ -2,7 +2,7 @@
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { noticeBounds } = require('./preferences.cjs');
-function createNotices({ preferences, BrowserWindow, screen, engineRoot, state }) {
+function createNotices({ preferences, BrowserWindow, screen, assetsRoot, state }) {
   let toast;
   return function showNotice(notice, preview = false) {
     const lastState = state();
@@ -17,7 +17,7 @@ function createNotices({ preferences, BrowserWindow, screen, engineRoot, state }
       volume: options.volume / 100,
       sound: !!settings.sound && !preview,
       audio: pathToFileURL(
-        path.join(engineRoot, 'resources', 'sounds', notice.error ? 'error.wav' : 'execute.wav')
+        path.join(assetsRoot, 'sounds', notice.error ? 'error.wav' : 'execute.wav')
       ).href,
     };
     toast = new BrowserWindow({

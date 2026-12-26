@@ -8,7 +8,9 @@ if ($version -notmatch '^\d+\.\d+\.\d+$' -or [version]$version -le [version]$fix
 $source = Join-Path $desktop "release\HEXSHIFT-$version"
 $setup = Join-Path $desktop 'release\HEXSHIFT-Setup.exe'
 if ((Get-Content -Raw -LiteralPath "$source\current.version").Trim() -ne $version -or
-    !(Test-Path -LiteralPath "$source\bin\HEXSHIFT.exe" -PathType Leaf)) {
+    !(Test-Path -LiteralPath "$source\HEXSHIFT.exe" -PathType Leaf) -or
+    !(Test-Path -LiteralPath "$source\resources\app.asar" -PathType Leaf) -or
+    (Test-Path -LiteralPath "$source\bin")) {
     throw 'Release folder does not match package version.'
 }
 $iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
@@ -22,7 +24,7 @@ New-Item -ItemType Directory -Path $art -Force | Out-Null
 if ($LASTEXITCODE) { throw 'Installer artwork compiler failed.' }
 & "$art\InstallerArtwork.exe" "$project\resources\icons\hexshift.png" $art $version
 if ($LASTEXITCODE) { throw 'Unable to render installer artwork.' }
-& $compiler /nologo /target:exe /codepage:65001 /r:System.Web.Extensions.dll "/out:$art\InstallLayout.exe" "$PSScriptRoot\InstallLayout.cs"
+& $compiler /nologo /target:exe /codepage:65001 /r:System.Web.Extensions.dll "/out:$art\InstallLayout.exe" "$PSScriptRoot\InstallLayout.cs" "$PSScriptRoot\RuntimeFiles.cs"
 if ($LASTEXITCODE) { throw 'Installer layout helper compilation failed.' }
 & python "$desktop\tests\install-layout.py" "$art\InstallLayout.exe" "$source"
 if ($LASTEXITCODE) { throw 'Runtime migration and rollback tests failed.' }
@@ -42,8 +44,6 @@ Write-Output "Built $setup ($version)"
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { return }
 $runner = (Resolve-Path -LiteralPath $env:RUNNER_TEMP).ProviderPath
 $target = Join-Path $runner ("HEXSHIFT test " + [guid]::NewGuid())
-$current = 'bin'
-$previous = "electron-$fixture"
 $marker = Join-Path $target 'current.version'
 $settings = Join-Path $env:LOCALAPPDATA 'HEXSHIFT\data\settings.json'
 $favorites = Join-Path $env:LOCALAPPDATA 'HEXSHIFT\data\desktop-options.json'
@@ -96,7 +96,7 @@ function Assert-Shortcuts([bool]$ExpectDesktop) {
 function Invoke-TestUninstall {
     Invoke-SetupTest "$target\unins000.exe" $flags
     Assert-Settings
-    foreach ($path in "$target\HEXSHIFT.exe", "$target\$current\HEXSHIFT.exe", "$target\current.version", $shortcut, $desktopLink, $registration) {
+    foreach ($path in "$target\HEXSHIFT.exe", "$target\resources\app.asar", "$target\current.version", $shortcut, $desktopLink, $registration) {
         if (Test-Path -LiteralPath $path) { throw "Uninstall left $path behind." }
     }
 }
@@ -120,16 +120,7 @@ try {
 
     Write-Output 'Fresh install, shortcut and registration verified.'
     # Simulate the previous installation without downloading or launching an old binary.
-    $installed = Get-Item -LiteralPath "$target\$current"
-    if ($installed.Parent.FullName -ne $target -or $installed.LinkType) { throw 'Unsafe installed runtime path.' }
-    Rename-Item -LiteralPath $installed.FullName -NewName $previous
-    foreach ($fileName in 'resources\app\package.json', 'BUILD-MANIFEST.json') {
-        $path = Join-Path "$target\$previous" $fileName
-        $meta = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
-        $meta.version = $fixture
-        $meta | ConvertTo-Json -Depth 15 | Set-Content -LiteralPath $path -Encoding utf8NoBOM
-    }
-    Set-Content -LiteralPath $marker -Value $previous -Encoding ascii
+    Set-Content -LiteralPath $marker -Value $fixture -Encoding ascii
     Set-Content -LiteralPath "$marker.previous" -Value 'electron-2.0.13' -Encoding ascii
     & node "$desktop\tests\setup-update.cjs" "$target" "$setup"
     if ($LASTEXITCODE) { throw 'Updater integration failed.' }
@@ -147,7 +138,7 @@ try {
     do {
         Start-Sleep -Milliseconds 350
         $windows = @(Get-Process -Name 'HEXSHIFT' -ErrorAction SilentlyContinue | Where-Object {
-            $_.Path -eq "$target\$current\HEXSHIFT.exe" -and $_.MainWindowHandle -ne 0
+            $_.Path -eq "$target\HEXSHIFT.exe" -and $_.MainWindowHandle -ne 0
         })
         if ([DateTime]::UtcNow -gt $deadline) { throw 'The updated application did not reopen.' }
     } until ($windows.Count)
@@ -155,7 +146,7 @@ try {
         throw 'The updated window failed to close normally.'
     }
     Write-Output 'One-click upgrade reopened the new desktop version and closed cleanly.'
-    if ((Test-Path -LiteralPath "$marker.previous") -or (Test-Path -LiteralPath "$target\$previous") -or
+    if ((Test-Path -LiteralPath "$marker.previous") -or (Test-Path -LiteralPath "$target\bin") -or
         (Get-ChildItem -LiteralPath $target -Directory -Filter '.hexshift-*')) {
         throw 'Obsolete runtime, backup marker or setup download remains.'
     }
@@ -163,7 +154,7 @@ try {
     Assert-Settings
     Assert-Shortcuts $true
 
-    Write-Output 'Upgrade to a single bin, legacy cleanup, settings and favorites verified.'
+    Write-Output 'Root executable upgrade, legacy cleanup, settings and favorites verified.'
     # Exit code 7 means that PrepareToInstall refused to proceed.
     $v = [version]$version
     $future = @('electron-65535.65535.65535', '65535.65535.65535')
@@ -196,10 +187,10 @@ $install = $flags + ' /SP- /DIR="' + $target + '"'
 Invoke-SetupTest $setup ($install + ' /MERGETASKS="!desktopicon"')
 try {
     Assert-Shortcuts $false
-    Set-Content -LiteralPath "$target\bin\user-note.txt" -Value 'keep'
+    Set-Content -LiteralPath "$target\resources\user-note.txt" -Value 'keep'
     Invoke-SetupTest $setup $install
     Assert-BundleHashes $target $hashes
-    if ((Get-Content -LiteralPath "$target\bin\user-note.txt") -ne 'keep' -or
+    if ((Get-Content -LiteralPath "$target\resources\user-note.txt") -ne 'keep' -or
         (Get-ChildItem -LiteralPath $target -Directory -Filter '.hexshift-*')) {
         throw 'Repair changed an unrelated file or left a temporary runtime.'
     }

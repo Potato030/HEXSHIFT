@@ -1,6 +1,6 @@
 """Windows integration check for a trusted, locally built HEXSHIFT release ZIP.
 
-Only the packaged extraction helper runs. The launcher, Electron and game engine
+Only the packaged extraction helper runs. The Electron application and game engine
 are inspected as files and the staged copy is discarded after the check.
 """
 import argparse
@@ -17,13 +17,16 @@ import zipfile
 import zlib
 
 
-HELPER = "resources/ExtractUpdate.exe"
+HELPER = "resources/bin/ExtractUpdate.exe"
+ASSETS = "resources/app.asar.unpacked/assets/"
+ARCHIVE = "resources/app.asar"
+INVENTORY = "resources/BUILD-MANIFEST.json"
 DESKTOP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DESKTOP / "scripts"))
 from game_catalog import MODULES, collect
 CATALOG, FEATURES, RESOURCES = collect()
 GAMES = CATALOG["games"]
-GAME_ART = {f"resources/games/{game}-{kind}.jpg" for game in GAMES
+GAME_ART = {f"games/{game}-{kind}.jpg" for game in GAMES
             for kind in ("hero", "cover", "icon")}
 ENGINE_PARTS = {
     "HEXSHIFT.Engine.exe",
@@ -32,7 +35,7 @@ ENGINE_PARTS = {
     "resources/features.json",
     "resources/catalog.json",
     *(f"resources/{name}" for name in RESOURCES),
-    *GAME_ART,
+    "ExtractUpdate.exe",
 }
 EXCLUDED = {
     ".git", ".github", ".env", ".npmrc", "node_modules", "tests", "test-output",
@@ -62,9 +65,6 @@ def check_zip(z):
     marker = z.read("current.version").decode("utf-8-sig").rstrip("\r\n")
     match = re.fullmatch(r"([0-9]+\.[0-9]+\.[0-9]+)", marker)
     check(match, "Invalid current.version")
-    with z.open("HEXSHIFT.exe") as launcher:
-        check(launcher.read(2) == b"MZ", "Invalid outer launcher")
-    prefix = "bin/"
     seen, files = set(), {}
     for info in z.infolist():
         name = info.filename.rstrip("/")
@@ -75,25 +75,46 @@ def check_zip(z):
         seen.add(key)
         check(not EXCLUDED.intersection(parts) and not key.endswith(EXCLUDED_SUFFIXES),
               f"Developer or user file in release {name}")
-        if name in {"HEXSHIFT.exe", "current.version", "README.txt"}:
+        if name in {"current.version", "README.txt"}:
             check(not info.is_dir(), f"Unexpected root folder {name}")
             continue
-        check(info.filename.startswith(prefix), f"Unexpected ZIP root {name}")
+        check(len(parts) == 1 or parts[0] in {"locales", "resources"}, f"Unexpected ZIP root {name}")
         if not info.is_dir():
-            files[name[len(prefix):]] = info
-    required = {"HEXSHIFT.exe", "BUILD-MANIFEST.json", "resources/app/package.json",
-                "resources/app/electron/main.cjs", "resources/app/dist/index.html",
-                "resources/app/shared/catalog.generated.json", "resources/app/electron/recording.cjs",
-                "resources/app/electron/preferences.cjs", "resources/app/electron/game-info.cjs",
-                "resources/app/electron/game-catalog.cjs", "resources/app/electron/play-session.cjs",
-                "resources/app/electron/assisted-launch.cjs",
-                "resources/app/electron/save-import.cjs",
-                "resources/app/electron/desktop-features.cjs", "resources/app/electron/game-tools.cjs"}
-    required.update("resources/engine/" + name for name in ENGINE_PARTS)
+            files[name] = info
+    required = {"HEXSHIFT.exe", "HEXSHIFT_wer.dll", "locales/ko.pak", INVENTORY, ARCHIVE,
+                ASSETS + "icons/hexshift.ico", ASSETS + "icons/hexshift.png",
+                ASSETS + "sounds/execute.wav", ASSETS + "sounds/error.wav"}
+    required.update("resources/bin/" + name for name in ENGINE_PARTS)
+    required.update(ASSETS + name for name in GAME_ART)
     check(required <= files.keys(), f"Missing application files {required - files.keys()}")
+    check([name for name in files if name.split("/")[-1].lower() == "hexshift.exe"] == ["HEXSHIFT.exe"],
+          "Expected exactly one root application executable")
+    check(not any(name.startswith("resources/app/") for name in files), "Unpacked app tree in release")
     helpers = [name for name in files if name.split("/")[-1].lower() == "extractupdate.exe"]
     check(helpers == [HELPER], f"Expected one extraction helper at {HELPER}")
     return match.group(1), files
+
+
+def check_archive(stage):
+    app = stage.parent / "archive-test"
+    subprocess.run(["node", "-e", "require('@electron/asar').extractAll(process.argv[1],process.argv[2])",
+                    stage / ARCHIVE, app], cwd=DESKTOP, timeout=45, check=True)
+    packed = {file.relative_to(app).as_posix() for file in app.rglob("*") if file.is_file()}
+    for name in packed:
+        check(not EXCLUDED.intersection(name.lower().split("/")) and not name.lower().endswith(EXCLUDED_SUFFIXES),
+              f"Developer or user file in application archive {name}")
+    required = {"package.json", "electron/preload.cjs",
+                "electron/main.cjs", "dist/index.html",
+                "shared/catalog.generated.json", "electron/recording.cjs",
+                "electron/preferences.cjs", "electron/game-info.cjs",
+                "electron/game-catalog.cjs", "electron/play-session.cjs",
+                "electron/assisted-launch.cjs",
+                "electron/save-import.cjs",
+                "electron/desktop-features.cjs", "electron/game-tools.cjs"}
+    check(required <= packed, f"Missing archived files {required - packed}")
+    check(json.loads((app / "shared/catalog.generated.json").read_text(encoding="utf-8")) == CATALOG,
+          "Outdated archived catalog")
+    return app
 
 
 def check_staged(stage, version, repository, files):
@@ -111,21 +132,23 @@ def check_staged(stage, version, repository, files):
                 crc = zlib.crc32(block, crc)
         check(crc == info.CRC, f"Staged content mismatch {name}")
 
-    app = json.loads((stage / "resources/app/package.json").read_text(encoding="utf-8-sig"))
+    app = json.loads((check_archive(stage) / "package.json").read_text(encoding="utf-8-sig"))
     check(app.get("version") == version, "Application version differs from current.version")
     check(app.get("updateRepository") == repository, "Unexpected updateRepository")
     check(app.get("main") == "electron/main.cjs", "Unexpected Electron entry point")
-    manifest = json.loads((stage / "BUILD-MANIFEST.json").read_text(encoding="utf-8-sig"))
+    manifest = json.loads((stage / INVENTORY).read_text(encoding="utf-8-sig"))
     check(manifest.get("version") == version, "Incorrect build manifest version")
-    check(manifest.get("runtimeFiles") == sorted(staged - {"BUILD-MANIFEST.json"}),
+    check(manifest.get("layout") == "root-asar" and manifest["appSha256"] == sha256(stage / ARCHIVE),
+          "Invalid archive digest or layout")
+    check(manifest.get("runtimeFiles") == sorted(staged - {INVENTORY}),
           "Runtime inventory differs from installed files")
     check(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", manifest["electron"]), "Invalid Electron version")
     datetime.strptime(manifest["created"], "%Y-%m-%dT%H:%M:%S.%fZ")
     hashes = manifest["engineFiles"]
     check(ENGINE_PARTS <= hashes.keys(), "Incomplete engine digests")
-    for name in ("resources/app/shared/catalog.generated.json", "resources/engine/resources/catalog.json"):
-        check(json.loads((stage / name).read_text(encoding="utf-8")) == CATALOG, f"Outdated catalog {name}")
-    check(json.loads((stage / "resources/engine/resources/features.json").read_text(encoding="utf-8")) == FEATURES,
+    check(json.loads((stage / "resources/bin/resources/catalog.json").read_text(encoding="utf-8")) == CATALOG,
+          "Outdated engine catalog")
+    check(json.loads((stage / "resources/bin/resources/features.json").read_text(encoding="utf-8")) == FEATURES,
           "Packaged feature definitions differ from game modules")
     for name, original in RESOURCES.items():
         check(sha256(original) == hashes["resources/" + name], f"Changed resource {name}")
@@ -133,9 +156,9 @@ def check_staged(stage, version, repository, files):
         key, art = Path(relative).name.rsplit("-", 1)
         original = MODULES / key / "art" / art
         if original.is_file():
-            check(sha256(original) == hashes[relative], f"Original artwork replaced: {relative}")
+            check(sha256(original) == sha256(stage / ASSETS / relative), f"Original artwork replaced: {relative}")
     for relative, expected in hashes.items():
-        name = "resources/engine/" + relative
+        name = "resources/bin/" + relative
         check(name in staged and sha256(stage / name) == expected.lower(), f"Bad engine digest {name}")
 
 

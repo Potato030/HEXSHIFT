@@ -83,16 +83,6 @@ function launchSetup(file,args) {
     child.once('spawn',()=>{child.unref();resolve();});
   });
 }
-function checkBundle(dir,version,repo) {
-  const meta=JSON.parse(fs.readFileSync(path.join(dir,'resources','app','package.json'),'utf8'));
-  if (meta.version!==version || meta.name!=='hexshift-desktop' || meta.main!=='electron/main.cjs' ||
-      meta.updateRepository!==repo) throw Error('Release identity mismatch');
-  for (const name of ['HEXSHIFT.exe','resources/app/electron/main.cjs','resources/app/dist/index.html',
-      'resources/engine/HEXSHIFT.Engine.exe','resources/engine/runtime/HEXSHIFT.Trainer.dll',
-      'resources/engine/runtime/HEXSHIFT.Native.dll','resources/ExtractUpdate.exe']) {
-    if (!fs.lstatSync(path.join(dir,name)).isFile()) throw Error('Invalid package file');
-  }
-}
 // Setup can still hold the download open when the updated app first starts.
 // Retire only this completed update, never pending releases or other files.
 function cleanupApplied(root,installed,log,attempt=0) {
@@ -116,9 +106,9 @@ function cleanupApplied(root,installed,log,attempt=0) {
 }
 
 function createUpdater({directory,repo,installed,enabled,onLaunched,notify=()=>{},log=()=>{},get=fetch,verify=verifySetup,launch=launchSetup}) {
-  const root=path.dirname(directory);
+  const root=directory;
   const marker=path.join(root,'current.version');
-  const verifier=path.join(directory,'resources','ExtractUpdate.exe');
+  const verifier=path.join(root,'resources','bin','ExtractUpdate.exe');
   const active=enabled && validRepo(repo) && validVersion(installed);
   const lifetime=new AbortController();
   let state={current:installed,latest:null,status:active?'idle':'disabled',
@@ -130,12 +120,9 @@ function createUpdater({directory,repo,installed,enabled,onLaunched,notify=()=>{
     return state;
   }
   function checkInstall(){
-    const folder=path.basename(directory);
-    const current=folder==='bin' ? installed : 'electron-'+installed;
-    if((folder!=='bin' && folder!==current) || !fs.lstatSync(directory).isDirectory() ||
-       !fs.lstatSync(root).isDirectory() || !fs.lstatSync(marker).isFile() ||
-       fs.readFileSync(marker,'utf8').trim()!==current || !fs.lstatSync(path.join(root,'HEXSHIFT.exe')).isFile())
-      throw Error('Invalid launcher directory or version marker');
+    if(!fs.lstatSync(root).isDirectory() || !fs.lstatSync(marker).isFile() ||
+       fs.readFileSync(marker,'utf8').trim()!==installed || !fs.lstatSync(path.join(root,'HEXSHIFT.exe')).isFile())
+      throw Error('Invalid installation directory or version marker');
   }
   async function runCheck(){
     try {
@@ -225,4 +212,4 @@ function createUpdater({directory,repo,installed,enabled,onLaunched,notify=()=>{
   }
   return {status:()=>state,check,respond,close};
 }
-module.exports={validVersion,validRepo,newer,selectRelease,createUpdater,getRelease,download,checkBundle};
+module.exports={validVersion,validRepo,newer,selectRelease,createUpdater,getRelease,download};
