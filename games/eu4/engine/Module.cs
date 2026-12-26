@@ -137,18 +137,5 @@ namespace HEXSHIFT.Engine
             string result = eu4Data.Change(eu4Player, country, f.id, f.value);
             Notice(f.label, result, false);
         }
-
-        public override bool WaitingForGame(string reason)
-        {
-            switch (reason)
-            {
-                case "EU4 국가 정보를 읽지 못했습니다. 저장 게임을 불러온 뒤 다시 연결하세요.":
-                case "EU4 국가 목록을 확인할 수 없습니다.":
-                case "플레이 국가를 찾지 못했습니다.":
-                    return true;
-                default:
-                    return false;
-            }
-        }
     }
 }

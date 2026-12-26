@@ -62,22 +62,24 @@ namespace HEXSHIFT.Engine
             };
         }
 
-        object Snapshot()
+        Dictionary<string, object> Snapshot()
         {
-            return new
+            return new Dictionary<string, object>
             {
-                game,
-                buildProfile = Active.ProfileSummary,
-                connected = Active.Connected && !scanning && !draining,
-                busy = busy || draining,
-                scanning,
-                processRunning = selected != null,
-                processId = selected == null ? 0 : selected.Id,
-                country = Active.Country,
-                status,
-                message,
-                offline = settings.Offline,
-                settings = new
+                { "game", game },
+                { "settingsWarning", settingsFile.Warning },
+                { "settingsReadOnly", settingsFile.Blocked },
+                { "buildProfile", Active.ProfileSummary },
+                { "connected", Active.Connected && !scanning && !draining },
+                { "busy", busy || draining },
+                { "scanning", scanning },
+                { "processRunning", selected != null },
+                { "processId", selected == null ? 0 : selected.Id },
+                { "country", Active.Country },
+                { "status", status },
+                { "message", message },
+                { "offline", settings.Offline },
+                { "settings", new
                 {
                     savedModes = settings.SavedModes.ContainsKey(game) ? settings.SavedModes[game] : null,
                     sound = settings.Sound,
@@ -89,8 +91,8 @@ namespace HEXSHIFT.Engine
                     eu5Path = settings.Eu5,
                     eu4Path = settings.Eu4,
                     eldenPath = settings.Elden
-                },
-                features = features.Select(Describe).ToArray()
+                } },
+                { "features", features.Select(Describe).ToArray() }
             };
         }
     }

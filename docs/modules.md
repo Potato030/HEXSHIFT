@@ -62,6 +62,7 @@ python desktop/tests/game-artwork.py
 .\build-engine.ps1
 .\tests\run-modules.ps1
 python tests/engine_host_protocol.py
+python tests/settings_recovery.py
 npm run build --prefix desktop
 npm test --prefix desktop
 npm run test:main --prefix desktop
@@ -70,3 +71,10 @@ npm run test:main --prefix desktop
 특정 모듈만 확인할 때는 엔진을 빌드한 후 `.\tests\run-modules.ps1 -Game eu4`처럼 게임 ID를 지정합니다. 전체 설치 및 업그레이드 검사는 GitHub의 일회용 Windows 실행 환경에서 수행합니다. 엔진 테스트는 `--no-process-access`로 실행하며 게임 실행 요청은 테스트용 함수가 받습니다.
 
 `desktop/shared/catalog.generated.json`과 `build/desktop/resources/`는 빌드 결과입니다. 각각의 게임 폴더가 원본입니다. Git에 생성 파일을 추가하지 마세요. 두 브랜치를 합치기 전에 `git merge-tree --write-tree <UI 브랜치> <게임 브랜치>`를 양방향으로 실행해 충돌과 결과 트리를 검사하고, 통합 상태에서 위 검사를 반복합니다.
+
+## 설정과 연결 복구
+
+- 엔진은 `settings.json`, 데스크톱은 `desktop-options.json`을 관리합니다. 정상 저장본은 각 파일 옆의 `.bak`에 보관합니다. 읽기 잠금 중에는 저장을 멈추고 다시 읽습니다. 손상된 파일은 `.corrupt-*`로 보존하고 백업이 없으면 기본값을 사용합니다.
+- 자동 연결을 기다려야 하는 새 로딩 상태는 `GameLoadingException`으로 전달합니다. 게임이나 플레이어 확인에 실패하면 연결을 중단합니다. 사용자가 요청한 동작은 자동으로 다시 실행하지 않습니다.
+- 최초 연결과 게임 변경 시에는 전체 상태를 보냅니다. 이후에는 변경된 필드와 기능 행만 보내고, 변화가 없는 동안에는 자동 연결을 진행할 수 있도록 `heartbeat`를 보냅니다. 순번이 누락되면 엔진 클라이언트가 전체 상태를 다시 요청합니다.
+- 앱에서 종료를 요청하면 엔진이 대기 중인 요청을 취소하고 진행 중인 작업의 완료를 최대 40초 기다립니다. 데스크톱의 종료 응답 대기 시간은 45초입니다. 대기 중인 작업이 끝나지 않으면 사용자에게 알리고 재시도할 수 있도록 합니다.

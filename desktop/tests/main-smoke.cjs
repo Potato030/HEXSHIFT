@@ -38,7 +38,7 @@ engine.EngineClient = class IsolatedEngine extends engine.EngineClient {
     isolated = true;
   }
   emit(type, event, ...rest) {
-    if (running && type === 'event' && event?.event === 'state') event = { ...event, data: running };
+    if (running && type === 'event' && event?.event === 'state') event = { ...event, data: this.stamp(running) };
     return super.emit(type, event, ...rest);
   }
   async request(method, params, timeout) {

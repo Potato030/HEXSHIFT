@@ -113,7 +113,7 @@ test('engine IPC cancels pending launches before switching games, rejects privat
     broadcast: () => {},
     showNotice: () => {},
     log: () => {},
-    setState: (s) => calls.push(s.game),
+    setState: (s) => calls.push(s?.game ?? null),
     playSession: {
       status: () => true,
       cancel: async () => calls.push('cancel'),
@@ -127,7 +127,7 @@ test('engine IPC cancels pending launches before switching games, rejects privat
   assert.deepEqual(calls, []);
   await request('selectGame', { game: 'eu4' });
   engine.emit('event', { event: 'engineError', data: {} });
-  assert.deepEqual(calls, ['cancel', 'selectGame', 'eu4', 'clear']);
+  assert.deepEqual(calls, ['cancel', 'selectGame', 'eu4', 'clear', null]);
 });
 
 test('disabled recording neither registers video IPC nor offers a screen source', () => {

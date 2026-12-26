@@ -58,7 +58,7 @@ app.whenReady().then(async()=>{
       detached.push(projected.processId);
       projected={...projected,connected:false,country:'',features:projected.features.map(f=>({...f,ready:false,enabled:false}))};
       observed=projected;
-      window.webContents.send('engine:event',{event:'state',data:projected});
+      window.webContents.send('engine:event',{event:'state',data:engine.stamp(projected)});
       return projected;
     }
     if(method==='restoreSavedMode'){
@@ -109,7 +109,7 @@ app.whenReady().then(async()=>{
       if(attempts.length===1)return {waiting:true};
       observed=projected={...observed,connected:true,processRunning:true,
         country:['eu4','eu5'].includes(params.game)?'KOR':'',status:'치트 준비 중'};
-      window.webContents.send('engine:event',{event:'state',data:observed});
+      window.webContents.send('engine:event',{event:'state',data:engine.stamp(observed)});
       return observed;
     },
     notice:message=>errors.push(message),
@@ -304,7 +304,8 @@ app.whenReady().then(async()=>{
   Object.assign(projected,{country:'KOR',connected:true,processRunning:true,processId:17,offline:true,status:'테스트 연결'});
   projected.settings.savedModes={A1:900,A5:0,A10:0,A11:30,A12:70,A13:99999};
   for(const feature of projected.features)if(feature.game==='eu5')feature.ready=true;
-  async function emit(data){window.webContents.send('engine:event',{event:'state',data});await pause(110);}
+  // Projected fixtures are new observations, even when cloned from an old baseline.
+  async function emit(data){window.webContents.send('engine:event',{event:'state',data:engine.stamp(data)});await pause(110);}
   await emit(projected);
   await verify("document.querySelectorAll('.saved-review input:checked').length===3","One-time effects included or saved modes missing");
   if(restored.length)throw Error('No automatic restoration');
@@ -344,6 +345,9 @@ app.whenReady().then(async()=>{
   projected.features.find(f=>f.game==='eu5'&&f.mode==='external'&&f.status!=='experimental-validation-hold').ready=true;
   await emit(projected);
   await verify("document.querySelector('.play-stage').innerText==='플레이 중' && !document.querySelector('.play-control .spinner,[data-trigger=connect]') && document.querySelector('.play-disconnect').ariaLabel==='치트 연결 해제'","Playing state or X missing");
+  window.webContents.send('engine:event',{event:'state',data:original});
+  await pause(100);
+  await verify("document.querySelector('.play-stage')?.innerText==='플레이 중'","An older snapshot overwrote the current session");
   await click('.play-stage');
   if(detached.length)throw Error('Clicking a status must not disconnect');
   await saveScreen('playing');

@@ -221,6 +221,12 @@ namespace HEXSHIFT.Engine
                 address.last = (decimal)raw / profile.scale;
                 Notice(f.label + " · " + country, "적용 확인 · " + (address.last * f.unitScale).ToString("0.#####"), false);
             }
+            catch (ValueChangedBeforeApplyException)
+            {
+                // No change was attempted. The next manual attempt must pass
+                // the same session, country, culture and value checks again.
+                throw;
+            }
             catch
             {
                 addresses.Remove(f.id);
@@ -273,16 +279,7 @@ namespace HEXSHIFT.Engine
                     number = int.Parse(f.id.Substring(1));
                 long raw = checked((long)(value * (number == 16 ? 100000m : 1000m)));
                 string reply = await Task.Run(() => native.Execute(current, Path.Combine(root, "runtime", "HEXSHIFT.Native.dll"), operation, id, number, raw, cancellation));
-                try
-                {
-                    File.AppendAllText(Path.Combine(data, "native-actions.log"), DateTime.Now.ToString("s") + " " + f.id + " " + enabled + " " + value + " " + reply + Environment.NewLine);
-                }
-                catch (IOException)
-                {
-                }
-                catch (UnauthorizedAccessException)
-                {
-                }
+                LocalLog.Append(data, "native-actions.log", f.id + " " + enabled + " " + value + " " + reply);
 
                 CheckedCountry();
                 if (operation == 3 || operation == 4)

@@ -8,11 +8,19 @@ function isSnapshot(value: unknown): value is Snapshot {
 }
 
 export function useEngine(showNotice: Notify, report: Report) {
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [snapshot, renderSnapshot] = useState<Snapshot | null>(null);
   const [pending, setPending] = useState(0);
   const [startupError, setStartupError] = useState('');
   const snapshotRef = useRef(snapshot);
-  snapshotRef.current = snapshot;
+  const revision = useRef(0);
+  const setSnapshot = useCallback((next: Snapshot) => {
+    if (next.revision !== undefined && next.revision < revision.current) return snapshotRef.current;
+    revision.current = next.revision ?? revision.current;
+    snapshotRef.current = next;
+    renderSnapshot(next);
+    setStartupError('');
+    return next;
+  }, []);
   const run = useCallback<Run>(
     async (method, params) => {
       const blocksActions = !['snapshot', 'setValue', 'setPinned', 'setPreferences', 'setHotkey'].includes(
@@ -22,8 +30,7 @@ export function useEngine(showNotice: Notify, report: Report) {
       try {
         const result = await bridge.request(method, params);
         if (isSnapshot(result)) {
-          setSnapshot(result);
-          return result;
+          return setSnapshot(result);
         }
         if (method === 'diagnostics' && result && typeof result === 'object')
           showNotice({
@@ -39,7 +46,7 @@ export function useEngine(showNotice: Notify, report: Report) {
         if (blocksActions) setPending((p) => Math.max(0, p - 1));
       }
     },
-    [report, showNotice]
+    [report, showNotice, setSnapshot]
   );
   useEffect(() => {
     if (!bridge) {
@@ -59,14 +66,16 @@ export function useEngine(showNotice: Notify, report: Report) {
       if (!active) return;
       if (event.event === 'state' && isSnapshot(event.data)) {
         setSnapshot(event.data);
-        setStartupError('');
       }
       if (event.event === 'engineError' || event.event === 'engine-error') {
         const message =
           event.data && typeof event.data === 'object' && 'message' in event.data
             ? String(event.data.message)
             : String(event.data);
-        setSnapshot((previous) => (previous ? disconnectedSnapshot(previous, message) : previous));
+        revision.current = event.data?.revision ?? revision.current;
+        const previous = snapshotRef.current;
+        snapshotRef.current = previous ? disconnectedSnapshot(previous, message) : null;
+        renderSnapshot(snapshotRef.current);
         setStartupError(message);
         setPending(0);
         report(new Error(message));
@@ -77,10 +86,11 @@ export function useEngine(showNotice: Notify, report: Report) {
       active = false;
       unsubscribe();
     };
-  }, [report]);
+  }, [report, setSnapshot]);
   const retry = () => {
-    setStartupError('');
-    void run('snapshot');
+    void bridge.request('snapshot').then((value) => {
+      if (isSnapshot(value)) setSnapshot(value);
+    }).catch(error => setStartupError(String(error)));
   };
   return {
     snapshot,

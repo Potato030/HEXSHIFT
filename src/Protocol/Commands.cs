@@ -60,6 +60,7 @@ namespace HEXSHIFT.Engine
                 if (shuttingDown)
                     throw new InvalidOperationException("종료 중입니다.");
                 string method = Str(request, "method");
+                CheckSettingsAccess(method);
                 object raw;
                 var p = request.TryGetValue("params", out raw) ? raw as Dictionary<string, object> : null;
                 p = p ?? new Dictionary<string, object>();
@@ -67,6 +68,7 @@ namespace HEXSHIFT.Engine
                 switch (method)
                 {
                     case "snapshot":
+                        stateFeed.Reset();
                         result = Snapshot();
                         break;
                     case "checkGameProcess":
@@ -123,7 +125,7 @@ namespace HEXSHIFT.Engine
                         }
                         catch (InvalidOperationException wait)
                         {
-                            if (!Active.WaitingForGame(wait.Message))
+                            if (!Active.CanWaitForGame(wait))
                                 throw;
                             result = new
                             {
