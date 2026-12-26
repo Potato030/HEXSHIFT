@@ -1,7 +1,7 @@
 'use strict';
 const path = require('node:path');
 const { createUpdater } = require('./updates.cjs');
-function registerUpdater({ app, handle, dialog, closing, window, log, broadcast }) {
+function registerUpdater({ app, handle, closing, onLaunched, log, broadcast }) {
   const metadata = require('../package.json');
   const development = app.isPackaged ? metadata.developmentVersion :
     require('../scripts/versions.cjs').localVersion(app.getVersion());
@@ -11,13 +11,14 @@ function registerUpdater({ app, handle, dialog, closing, window, log, broadcast 
     enabled: app.isPackaged && !development,
     repo: metadata.updateRepository || '',
     log,
-    ask: async (options) => !closing() && (await dialog.showMessageBox(window(), options)).response === 0,
+    onLaunched,
     notify: (data) => {
       if (!closing()) broadcast({ event: 'update', data });
     },
   });
   handle('update:status', () => updater.status());
-  handle('update:check', () => updater.check());
+  handle('update:check', () => closing() ? updater.status() : updater.check());
+  handle('update:respond', (id, accept) => closing() ? updater.status() : updater.respond(id, accept));
   return updater;
 }
 module.exports = { registerUpdater };

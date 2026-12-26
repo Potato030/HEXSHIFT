@@ -60,11 +60,11 @@ def sha256(path):
 
 def check_zip(z):
     marker = z.read("current.version").decode("utf-8-sig").rstrip("\r\n")
-    match = re.fullmatch(r"electron-([0-9]+\.[0-9]+\.[0-9]+)", marker)
+    match = re.fullmatch(r"([0-9]+\.[0-9]+\.[0-9]+)", marker)
     check(match, "Invalid current.version")
     with z.open("HEXSHIFT.exe") as launcher:
         check(launcher.read(2) == b"MZ", "Invalid outer launcher")
-    prefix = marker + "/"
+    prefix = "bin/"
     seen, files = set(), {}
     for info in z.infolist():
         name = info.filename.rstrip("/")
@@ -117,6 +117,8 @@ def check_staged(stage, version, repository, files):
     check(app.get("main") == "electron/main.cjs", "Unexpected Electron entry point")
     manifest = json.loads((stage / "BUILD-MANIFEST.json").read_text(encoding="utf-8-sig"))
     check(manifest.get("version") == version, "Incorrect build manifest version")
+    check(manifest.get("runtimeFiles") == sorted(staged - {"BUILD-MANIFEST.json"}),
+          "Runtime inventory differs from installed files")
     check(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", manifest["electron"]), "Invalid Electron version")
     datetime.strptime(manifest["created"], "%Y-%m-%dT%H:%M:%S.%fZ")
     hashes = manifest["engineFiles"]

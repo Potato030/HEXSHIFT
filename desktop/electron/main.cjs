@@ -76,16 +76,8 @@ async function safeClose() {
       }
     }
     playSession?.clear();
+    updater?.close();
     if (engine) await engine.shutdown();
-    try {
-      await updater?.close();
-    } catch (error) {
-      log('Update install failed: ' + error.message);
-      dialog.showErrorBox(
-        '업데이트 설치 실패',
-        '기존 버전을 유지합니다. 설치 폴더의 쓰기 권한과 여유 공간을 확인하세요.'
-      );
-    }
     quitting = true;
     app.quit();
   } catch (error) {
@@ -118,9 +110,11 @@ if (!app.requestSingleInstanceLock()) {
       updater = registerUpdater({
         app,
         handle,
-        dialog,
         closing: isClosing,
-        window: () => mainWindow,
+        onLaunched: () => {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+          else return safeClose();
+        },
         log,
         broadcast,
       });

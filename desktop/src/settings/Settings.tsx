@@ -70,11 +70,7 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
           </div>
           {section === 'general' && (
             <>
-              {flag(
-                'minimizeOnClose',
-                '닫을 때 작업 표시줄로 최소화',
-                ctx.update?.status === 'ready' ? '업데이트 설치 대기 중에는 종료합니다.' : undefined
-              )}
+              {flag('minimizeOnClose', '닫을 때 작업 표시줄로 최소화')}
               {flag('alwaysOnTop', '항상 위에 표시')}
               {flag('startInLibrary', '라이브러리에서 시작')}
               <UpdateBlock ctx={ctx} />

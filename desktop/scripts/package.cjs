@@ -11,7 +11,7 @@ const root = path.resolve(__dirname, '..');
 const source = path.resolve(root, '../build/desktop');
 const release = path.join(root, 'release');
 const label = product + '-' + version;
-const marker = 'electron-' + version;
+const runtimeFolder = 'bin';
 const repository = (process.env.HEXSHIFT_REPOSITORY || process.env.GITHUB_REPOSITORY || 'Potato030/HEXSHIFT').trim();
 
 // Include only the release inputs, even when build/desktop contains earlier build artifacts.
@@ -32,7 +32,7 @@ function notices() {
 }
 
 async function bundle(output) {
-  const runtime = path.join(output, marker);
+  const runtime = path.join(output, runtimeFolder);
   const resources = path.join(runtime, 'resources');
   const app = path.join(resources, 'app');
   const electron = require('electron');
@@ -67,12 +67,18 @@ async function bundle(output) {
     fs.copyFileSync(path.join(source, file), target);
     hashes[file] = crypto.createHash('sha256').update(fs.readFileSync(target)).digest('hex');
   }
-  const manifest = {version, created: new Date().toISOString(),
+  // Track only the files this package owns. A later installer can retire
+  // obsolete assets without removing a user's extra files in the same folder.
+  const runtimeFiles = fs.readdirSync(runtime, {recursive: true, withFileTypes: true})
+    .filter(entry => entry.isFile())
+    .map(entry => path.relative(runtime, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+    .sort();
+  const manifest = {version, created: new Date().toISOString(), runtimeFiles,
     electron: require('electron/package.json').version, engineFiles: hashes};
   fs.writeFileSync(path.join(runtime, 'BUILD-MANIFEST.json'), JSON.stringify(manifest, null, 2));
 
   fs.copyFileSync(path.join(source, 'DesktopLauncher.exe'), path.join(output, product + '.exe'));
-  fs.writeFileSync(path.join(output, 'current.version'), marker + '\r\n');
+  fs.writeFileSync(path.join(output, 'current.version'), version + '\r\n');
   fs.writeFileSync(path.join(output, 'README.txt'), [
     product + ' ' + version + ' | Windows x64',
     '시작 메뉴에서 HEXSHIFT 또는 설치 폴더의 ' + product + '.exe를 실행하세요.',
@@ -102,7 +108,7 @@ async function run() {
   const archive = stage + '-win-x64.zip';
   try {
     await bundle(stage);
-    checkBundle(path.join(stage, marker), version, repository);
+    checkBundle(path.join(stage, runtimeFolder), version, repository);
     const options = {cwd: root, stdio: 'inherit'};
     execFileSync('python', ['scripts/zip-release.py', stage], options);
     execFileSync('python', ['tests/release-smoke.py', archive, ...(repository ? [repository] : [])], options);
