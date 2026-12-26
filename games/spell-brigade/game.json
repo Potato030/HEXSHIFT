@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "library",
+  "title": "The Spell Brigade",
+  "steamId": "2904000",
+  "genres": [
+    "액션",
+    "인디"
+  ],
+  "initials": "TSB"
+}

@@ -1,0 +1,229 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace HEXSHIFT.Engine
+{
+    // Public data shared with the desktop. The build assigns ownership from the module's directory.
+    public sealed class Feature
+    {
+        public string id, label, group, game, mode, status, kind, unitLabel, warning;
+        public decimal step, min, max, value;
+        public int unitScale, defaultKey, defaultMod, decreaseKey, decreaseMod;
+        public bool canStopBusy;
+    }
+
+    public sealed class GameSpec
+    {
+        public string kind, installDir, executable, profile, pendingHint, legacyKey, saveExtension;
+        public bool confirmSolo, integers, repeat, diagnostics, assistedLaunch;
+    }
+
+    // Compiled into this application. Modules receive their own definitions and no UI or settings object.
+    abstract class GameModule : IDisposable
+    {
+        public abstract string Id { get; }
+        public GameSpec Spec { get; private set; }
+
+        // Missing features may belong to another build. Only retire explicit IDs.
+        internal virtual IEnumerable<string> RetiredFeatureIds { get { yield break; } }
+
+        protected string root, data, country = "";
+        protected bool busy;
+        protected IDictionary<string, Feature> features;
+        protected Action<string, string, bool> Notice;
+        protected Action<string> Log;
+        protected Action EmitState;
+        public string Country
+        {
+            get
+            {
+                return country;
+            }
+        }
+
+        public bool Busy
+        {
+            get
+            {
+                return busy;
+            }
+        }
+
+        internal void Initialize(GameSpec spec, IDictionary<string, Feature> rows, string rootPath, string dataPath, Action<string, string, bool> notice, Action<string> log, Action stateChanged)
+        {
+            Spec = spec;
+            features = rows;
+            root = rootPath;
+            data = dataPath;
+            Notice = notice;
+            Log = log;
+            EmitState = stateChanged;
+            Load();
+        }
+
+        protected virtual void Load()
+        {
+        }
+
+        public abstract bool Connected { get; }
+
+        public virtual object ProfileSummary
+        {
+            get
+            {
+                return null;
+            }
+        }
+
+        public virtual string Status
+        {
+            get
+            {
+                return Connected ? "직접 연결 · " + Country : "게임 실행됨 · 트레이너 연결 전";
+            }
+        }
+
+        // Only a compiled module can opt into arguments for a new assisted launch.
+        // The renderer cannot supply an executable or arguments to this hook.
+        public virtual string[] PrepareLaunch()
+        {
+            throw new InvalidOperationException("이 게임에는 별도 실행 설정이 없습니다.");
+        }
+
+        // Called only after a file has been selected in the native dialog.
+        public virtual string PrepareSaveFolder()
+        {
+            throw new InvalidOperationException("세이브 가져오기를 지원하지 않습니다.");
+        }
+
+        public abstract Task Connect(Process process, string path, CancellationToken cancellation);
+        public abstract bool Ready(Feature feature);
+        public abstract Task Apply(Feature feature, bool? enabled);
+        // Modules that re-read balances asynchronously can preserve direction
+        // even when the old value was already at a bound.
+        public virtual Task ApplyStep(Feature feature, bool decrease)
+        {
+            return Apply(feature, null);
+        }
+
+        public virtual bool TryStop(Feature feature)
+        {
+            return false;
+        }
+
+        public virtual bool Enabled(Feature feature)
+        {
+            return false;
+        }
+
+        public virtual decimal? Current(Feature feature)
+        {
+            return null;
+        }
+
+        public virtual decimal AppliedValue(Feature feature)
+        {
+            return Current(feature) ?? feature.value;
+        }
+
+        public virtual string Hint(Feature feature)
+        {
+            return "";
+        }
+
+        public virtual string Hold(string id)
+        {
+            return null;
+        }
+
+        public virtual bool WaitingForGame(string reason)
+        {
+            return false;
+        }
+
+        public virtual void Check()
+        {
+        }
+
+        public virtual Task Poll()
+        {
+            return Task.FromResult(false);
+        }
+
+        public virtual Task<string> Diagnostics()
+        {
+            throw new InvalidOperationException("현재 연결은 진단을 지원하지 않습니다.");
+        }
+
+        public virtual void Cancel()
+        {
+        }
+
+        public abstract void Disconnect();
+        public virtual void Dispose()
+        {
+            Disconnect();
+        }
+    }
+
+    // A preview has controls for display only and no trainer implementation.
+    sealed class PreviewGame : GameModule
+    {
+        readonly string key;
+        public PreviewGame(string id)
+        {
+            key = id;
+        }
+
+        public override string Id
+        {
+            get
+            {
+                return key;
+            }
+        }
+
+        public override bool Connected
+        {
+            get
+            {
+                return false;
+            }
+        }
+
+        public override string Status
+        {
+            get
+            {
+                return "게임 실행됨 · 치트 미구현";
+            }
+        }
+
+        public override bool Ready(Feature f)
+        {
+            return false;
+        }
+
+        public override string Hint(Feature f)
+        {
+            return Spec.pendingHint ?? "치트 미구현";
+        }
+
+        public override Task Connect(Process process, string path, CancellationToken cancellation)
+        {
+            throw new InvalidOperationException("연결 기능은 준비 중입니다.");
+        }
+
+        public override Task Apply(Feature feature, bool? enabled)
+        {
+            throw new InvalidOperationException("치트 미구현");
+        }
+
+        public override void Disconnect()
+        {
+        }
+    }
+}

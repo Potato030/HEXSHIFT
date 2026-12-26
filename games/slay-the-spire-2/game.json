@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "library",
+  "title": "Slay the Spire 2",
+  "steamId": "2868840",
+  "genres": [
+    "전략",
+    "인디"
+  ],
+  "initials": "STS2"
+}

@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "kind": "trainer",
+  "title": "Slotbound",
+  "steamId": "4459590",
+  "genres": [
+    "액션",
+    "인디",
+    "전략"
+  ],
+  "initials": "SB",
+  "preferSteamArt": true,
+  "subtitle": "슬롯과 전투, 자원 설정",
+  "badge": "직접 연결",
+  "installDir": "Slotbound",
+  "executable": "Slotbound.exe",
+  "confirmSolo": true,
+  "integers": true,
+  "repeat": true,
+  "help": [
+    "캠페인을 시작한 뒤 스핀과 전투 기능을 사용할 수 있습니다.",
+    "첫 적용 시 게임을 종료할 때까지 순위표 참여를 끕니다.",
+    "저장한 캠페인을 이어 할 때는 먼저 이 PC에서 HEXSHIFT에 다시 연결하세요.",
+    "금액과 크리스탈은 입력한 수치로 변경합니다. ↑와 ↓ 단축키로 한 단계씩 조절할 수 있습니다."
+  ]
+}

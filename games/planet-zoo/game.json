@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "library",
+  "title": "Planet Zoo",
+  "steamId": "703080",
+  "genres": [
+    "시뮬레이션",
+    "경영"
+  ],
+  "initials": "PZ"
+}

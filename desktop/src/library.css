@@ -12,7 +12,7 @@
 .mini-options:hover{background:#ffffff2b}
 .mini-options svg{transform:rotate(90deg)}
 .utility-nav{margin-top:12px;margin-bottom:12px;padding-top:10px}
-.sidebar-library{flex:1 1 0;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#555b60 transparent;padding:2px 0 12px}
+.sidebar-library{scrollbar-gutter:stable;flex:1 1 0;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#555b60 transparent;padding:2px 0 12px}
 .sidebar-library .library-label{display:flex;align-items:center;padding:0 11px 5px;min-height:28px;letter-spacing:0;color:#b2b6bb}
 .sidebar-library .library-label>svg{margin-right:10px;fill:#ffffff21}
 .sidebar-favorites .library-label>svg{fill:currentColor}
@@ -21,6 +21,8 @@
 .sidebar-library .library-label button:hover{background:#ffffff13}
 .sidebar-favorites{margin-bottom:18px}
 .sidebar-library .game-link{min-height:34px;gap:10px;color:#c9cdd1;padding:4px 9px}
+/* A short game switch locks input without fading the entire list. */
+.sidebar-library .game-link:disabled{opacity:1;cursor:progress}
 .sidebar-library .game-link.selected{background:#ffffff21;color:white}
 .sidebar-library .game-link img,.sidebar-library .game-link .game-initials{border-radius:5px;width:20px;height:20px;object-fit:cover;flex:none}
 .sidebar-library .game-link>span:not(.game-initials){font-size:13px;font-weight:550}
@@ -41,11 +43,12 @@
 .game-heading h1{font-size:clamp(20px,1.58vw,26px);margin-bottom:11px}
 .play-control{position:relative;display:flex;align-items:center;width:max-content}
 .play-control .connect-pill{height:46px;padding:3px;background:#363b42bf}
-.play-control .connect-button{height:40px;min-width:112px;gap:6px;font-size:17px;background:#edf0f2;color:#262c31}
+.play-control .connect-button{height:40px;min-width:118px;padding:0 13px;gap:7px;font-size:18px;background:#fff;color:#262c31}
 .play-control .connect-dropdown{width:33px;height:33px}
 .play-control .connect-button .spinner.small{width:14px;height:14px;border:2px solid #273b453b;border-top-color:#273b45}
-.cancel-word,.connect-button:hover .play-stage{display:none}
-.connect-button:hover .cancel-word{display:block}
+.play-control .play-stage{cursor:default;font-variant-numeric:tabular-nums}
+.play-control .play-disconnect{margin-left:2px}
+.play-control .play-disconnect:hover{background:#ffffff20}
 .play-control .pop-connect{left:0;right:auto;top:calc(100% + 6px);width:350px;background:#202225;border-radius:16px;color:#efeff1;padding:8px 9px 12px;overflow:auto;max-height:calc(100vh - 226px);scrollbar-width:thin}
 .play-control .fly-divider{margin:7px 0}
 .play-control .menu-action{font-weight:600;min-height:43px;font-size:14px;padding:10px 13px}
@@ -63,11 +66,6 @@
 .game-file.drop-path span{display:flex;align-items:center;gap:10px;font-size:14px}
 .game-file.drop-path small{font-size:12px;color:#b5b5b8}
 .play-control .fly-note{margin:10px 10px 6px;font-size:13px;line-height:1.6;color:#adb1b7;display:block;white-space:normal;overflow:visible}
-.play-progress{display:flex;align-items:center;gap:11px;padding:10px 26px;background:#1a3033cc;color:#c7e8e3;min-height:42px;flex:none;font-size:12px}
-.play-progress span:nth-child(2){flex:1}
-.play-progress button{font-size:12px;border-radius:6px;padding:4px 8px;background:#ffffff13;font-weight:600}
-.play-progress button:hover{background:#ffffff21}
-.remember-solo{display:flex;align-items:center;gap:8px;color:#d4dade;font-size:13px;line-height:1.6;margin:8px 0 19px;cursor:pointer}
 @media(max-height:730px){
   .play-control .pop-connect{top:calc(100% + 4px);max-height:calc(100vh - 208px)}
   .play-control .menu-action{min-height:36px;padding:6px 12px}

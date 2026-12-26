@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "kind": "library",
+  "title": "RimWorld",
+  "steamId": "294100",
+  "genres": [
+    "시뮬레이션",
+    "전략",
+    "생존"
+  ],
+  "initials": "RW"
+}

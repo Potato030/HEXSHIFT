@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "library",
+  "title": "Surviving Mars",
+  "steamId": "464920",
+  "genres": [
+    "시뮬레이션",
+    "전략"
+  ],
+  "initials": "SM"
+}

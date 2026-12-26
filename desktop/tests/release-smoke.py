@@ -4,6 +4,7 @@ Only the packaged extraction helper runs. The launcher, Electron and game engine
 are inspected as files and the staged copy is discarded after the check.
 """
 import argparse
+import sys
 from datetime import datetime
 import hashlib
 import json
@@ -18,7 +19,10 @@ import zlib
 
 HELPER = "resources/ExtractUpdate.exe"
 DESKTOP = Path(__file__).resolve().parents[1]
-GAMES = json.loads((DESKTOP / "shared/games.json").read_text(encoding="utf-8"))
+sys.path.insert(0, str(DESKTOP / "scripts"))
+from game_catalog import MODULES, collect
+CATALOG, FEATURES, RESOURCES = collect()
+GAMES = CATALOG["games"]
 GAME_ART = {f"resources/games/{game}-{kind}.jpg" for game in GAMES
             for kind in ("hero", "cover", "icon")}
 ENGINE_PARTS = {
@@ -26,7 +30,8 @@ ENGINE_PARTS = {
     "runtime/HEXSHIFT.Trainer.dll",
     "runtime/HEXSHIFT.Native.dll",
     "resources/features.json",
-    "resources/eu5-profile.json",
+    "resources/catalog.json",
+    *(f"resources/{name}" for name in RESOURCES),
     *GAME_ART,
 }
 EXCLUDED = {
@@ -78,9 +83,12 @@ def check_zip(z):
             files[name[len(prefix):]] = info
     required = {"HEXSHIFT.exe", "BUILD-MANIFEST.json", "resources/app/package.json",
                 "resources/app/electron/main.cjs", "resources/app/dist/index.html",
-                "resources/app/shared/games.json", "resources/app/electron/recording.cjs",
+                "resources/app/shared/catalog.generated.json", "resources/app/electron/recording.cjs",
                 "resources/app/electron/preferences.cjs", "resources/app/electron/game-info.cjs",
-                "resources/app/electron/library-catalog.cjs","resources/app/electron/play-session.cjs"}
+                "resources/app/electron/game-catalog.cjs", "resources/app/electron/play-session.cjs",
+                "resources/app/electron/assisted-launch.cjs",
+                "resources/app/electron/save-import.cjs",
+                "resources/app/electron/desktop-features.cjs", "resources/app/electron/game-tools.cjs"}
     required.update("resources/engine/" + name for name in ENGINE_PARTS)
     check(required <= files.keys(), f"Missing application files {required - files.keys()}")
     helpers = [name for name in files if name.split("/")[-1].lower() == "extractupdate.exe"]
@@ -113,10 +121,15 @@ def check_staged(stage, version, repository, files):
     datetime.strptime(manifest["created"], "%Y-%m-%dT%H:%M:%S.%fZ")
     hashes = manifest["engineFiles"]
     check(ENGINE_PARTS <= hashes.keys(), "Incomplete engine digests")
-    profile = "resources/eu5-profile.json"
-    check(sha256(DESKTOP.parent / profile) == hashes[profile].lower(), "Packaged EU5 profiles differ from source")
+    for name in ("resources/app/shared/catalog.generated.json", "resources/engine/resources/catalog.json"):
+        check(json.loads((stage / name).read_text(encoding="utf-8")) == CATALOG, f"Outdated catalog {name}")
+    check(json.loads((stage / "resources/engine/resources/features.json").read_text(encoding="utf-8")) == FEATURES,
+          "Packaged feature definitions differ from game modules")
+    for name, original in RESOURCES.items():
+        check(sha256(original) == hashes["resources/" + name], f"Changed resource {name}")
     for relative in GAME_ART:
-        original = DESKTOP.parent / relative
+        key, art = Path(relative).name.rsplit("-", 1)
+        original = MODULES / key / "art" / art
         if original.is_file():
             check(sha256(original) == hashes[relative], f"Original artwork replaced: {relative}")
     for relative, expected in hashes.items():

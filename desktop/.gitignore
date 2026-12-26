@@ -3,3 +3,5 @@ dist/
 release/
 tools/
 test-output/
+
+/shared/catalog.generated.json

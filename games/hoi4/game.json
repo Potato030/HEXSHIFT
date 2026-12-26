@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "library",
+  "title": "Hearts of Iron IV",
+  "steamId": "394360",
+  "genres": [
+    "전략",
+    "시뮬레이션"
+  ],
+  "initials": "HOI4"
+}

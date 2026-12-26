@@ -1,3 +1,20 @@
+.feature-name > .feature-caption {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+  line-height: 1.4;
+  white-space: normal;
+}
+.feature-warning {
+  color: #e6bb82;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.high-contrast .feature-warning { color: #ffe1ac; }
+
 /* Game header */
 .tone-mint{--accent:#64d9c8}
 .tone-violet{--accent:#c0a3ff}
@@ -32,7 +49,7 @@
 .save-pill[data-enabled=true] small{color:var(--accent);background:#18202570}
 .toolbar .connect-pill{padding:1px;gap:0}
 .toolbar .connect-button{color:#343a43;background:#fff;font-size:18px;min-width:114px;height:42px;gap:7px;border-radius:22px;padding:0 17px;font-weight:550;white-space:nowrap}
-.toolbar .connect-button:not(:disabled):hover{color:#11171c;box-shadow:0 0 0 2px #ffffff69}
+.toolbar .connect-button:enabled:hover{color:#11171c;box-shadow:0 0 0 2px #ffffff69}
 .toolbar .connect-button svg{fill:currentColor}
 .toolbar .connect-dropdown{height:40px;width:37px;padding:0;color:white}
 .toolbar .connect-dropdown svg{stroke-width:2.5}
@@ -92,7 +109,6 @@
 .game-pop{width:275px;position:absolute;top:calc(100% + 9px);right:0}
 .pop-gameHelp{right:calc(100% - 260px);width:260px}
 .pop-options{right:calc(100% - 307px);width:248px}
-.toolbar:has(.pop-options) .action-anchor:nth-child(2)>.action-circle{background-color:#ffffff53}
 .pop-camera{right:calc(100% - 401px);width:290px}
 .pop-save{right:138px;width:294px}
 .pop-connect{width:290px}
@@ -122,8 +138,6 @@
 .source-panel .local-path{user-select:text;word-break:break-all;font-size:11px;color:#b4c0c9}
 .drop-path{width:calc(100% - 18px);margin:5px 9px;display:flex;align-items:center;justify-content:center;gap:7px;border-radius:9px;border:1px dashed #ffffff47;padding:16px 10px;font-size:13px;font-weight:600;background:#ffffff04}
 .drop-path:is(:hover,.hovering):not(:disabled){background:#ffffff0b;border-color:var(--accent);color:var(--accent)}
-.menu-surface .update-info{align-items:flex-start;flex-direction:column;padding:6px 9px 9px;border:none;margin:0}
-.menu-surface .update-info p{line-height:1.6}
 @media(max-width:1370px){
   .pop-options{right:0}
   .pop-save{right:100px}
@@ -140,16 +154,14 @@
 .settings-rail nav button{display:flex;gap:14px;align-items:center;min-height:45px;padding:10px 18px;white-space:nowrap;color:#bec5ca;font-size:14px;font-weight:550;border-radius:8px;text-align:left}
 .settings-rail nav button:hover{background:#ffffff09;color:#fff}
 .settings-rail nav button[aria-current=page]{color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
-.settings-foot{display:grid;justify-items:start;gap:13px;padding-left:15px;color:var(--soft);font-size:11px}
 .settings-close{position:absolute;right:28px;top:21px}
 .settings-close .icon-button{width:36px;height:36px;background:#ffffff0b}
 .settings-close .icon-button:hover{background:#ffffff1d}
 .pref-scroll{overflow-y:auto;min-width:0;scrollbar-width:thin;scrollbar-color:#42484b transparent}
 .pref-content{width:min(710px,calc(100% - 138px));margin:0 auto;padding:clamp(53px,8vh,98px) 0 80px;font-size:13px}
 .settings-heading{margin:0 0 26px}
-.settings-heading small{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--soft)}
 .settings-heading h1{margin:9px 0 0;font-size:32px;line-height:1.4;letter-spacing:-1px;font-weight:680}
-.pref-line,.settings-screen .update-info{display:flex;justify-content:space-between;align-items:center;gap:26px;padding:20px 0;min-height:84px;border-bottom:1px solid var(--line);margin:0}
+.pref-line,.settings-screen .update-info{display:flex;justify-content:space-between;align-items:center;gap:26px;padding:20px 0;min-height:72px;border-bottom:1px solid var(--line);margin:0}
 .pref-line>div:first-child,.update-info>div{min-width:0}
 .pref-line strong,.settings-screen .update-info strong{font-weight:600;color:#eef0f2;line-height:1.5;font-size:15px}
 .pref-line p,.settings-screen .update-info p,.empty-pref,.pref-game{margin:4px 0 0;font-size:12px;line-height:1.65;color:var(--soft);word-break:keep-all;overflow-wrap:anywhere}
@@ -195,16 +207,20 @@
 
 /* Appearance options */
 .hide-keys .hotkey-button{display:none}
-.view-tabs button.active:after,.app-shell .apply-button:not(:disabled):hover{background:var(--accent)}
+.step-keys{display:flex;flex-wrap:wrap;gap:4px 6px;min-width:120px;margin:4px 0 4px 5px}
+.step-keys .hotkey-button{display:flex;align-items:center;justify-content:center;gap:5px;margin:0;width:132px;max-width:100%}
+.step-keys .hotkey-button span{color:var(--accent);font-size:14px}
+.hide-keys .step-keys{display:none}
+.app-shell .apply-button:not(:disabled):hover{background:var(--accent)}
 .app-shell :is(button,input,select):focus-visible{outline-color:var(--accent)}
-.app-shell .subtle-check input,.app-shell .inline-banner input{accent-color:var(--accent)}
+.app-shell .subtle-check input{accent-color:var(--accent)}
 .app-shell .pin-button.pinned,.app-shell .group-heading:hover,.app-shell .feature-row.enabled .feature-name>svg{color:var(--accent)}
 .high-contrast{--soft:#d4d9dd;--line:#ffffff44;--chip:#41454a;color:white}
 .high-contrast .main-content:before{opacity:.36}
 .high-contrast :is(.feature-name,.game-heading p,.statusbar,.pref-line p,.game-facts dt,.menu-action,.fly-note,.nav-button,.game-link,.step-input input,.hotkey-button){color:#f4f7f9}
 .high-contrast .feature-row{border-bottom:1px solid #ffffff21}
 .large-text :is(.feature-name,.nav-button,.game-link,.menu-action,.settings-rail nav button){font-size:15px}
-.large-text :is(.statusbar,.game-heading p,.pref-line p,.fly-note,.step-input input,.hotkey-button,.view-tabs button,.game-facts dt,.group-heading){font-size:13px}
+.large-text :is(.statusbar,.game-heading p,.pref-line p,.fly-note,.step-input input,.hotkey-button,.game-facts dt,.group-heading){font-size:13px}
 .large-text .pref-line strong{font-size:16px}
 .large-text .menu-surface .pref-line strong{font-size:14px}
 .reduce-motion *,.reduce-motion *:before,.reduce-motion *:after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}

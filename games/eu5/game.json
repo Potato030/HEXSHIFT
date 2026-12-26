@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "kind": "trainer",
+  "title": "Europa Universalis V",
+  "steamId": "3450310",
+  "genres": [
+    "전략",
+    "시뮬레이션",
+    "역사"
+  ],
+  "initials": "EU5",
+  "subtitle": "국가를 이끄는 나만의 방식",
+  "badge": "외부 트레이너",
+  "default": true,
+  "installDir": "Europa Universalis V",
+  "executable": "binaries/eu5.exe",
+  "repeat": true,
+  "legacyKey": "Eu5",
+  "tool": "mods",
+  "profile": "eu5-profile.json",
+  "diagnostics": true,
+  "modFolder": [
+    "Paradox Interactive",
+    "Europa Universalis V",
+    "mod"
+  ]
+}

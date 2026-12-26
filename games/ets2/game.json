@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "library",
+  "title": "Euro Truck Simulator 2",
+  "steamId": "227300",
+  "genres": [
+    "시뮬레이션",
+    "운전"
+  ],
+  "initials": "ETS2"
+}

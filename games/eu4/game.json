@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "kind": "trainer",
+  "title": "Europa Universalis IV",
+  "steamId": "236850",
+  "genres": [
+    "오픈 월드",
+    "시뮬레이션",
+    "전략"
+  ],
+  "initials": "EU4",
+  "subtitle": "국가 자원과 군주 점수 조절",
+  "badge": "직접 연결",
+  "installDir": "Europa Universalis IV",
+  "executable": "eu4.exe",
+  "confirmSolo": true,
+  "integers": true,
+  "legacyKey": "Eu4",
+  "tool": "leaders",
+  "stores": {
+    "epic": "https://store.epicgames.com/p/europa-universalis-iv?lang=ko",
+    "gog": "https://www.gog.com/en/game/europa_universalis_iv"
+  },
+  "help": [
+    "플레이를 누르고 저장한 게임을 불러오세요.",
+    "게임을 다시 불러온 뒤에는 재연결하세요.",
+    "장군과 제독은 게임을 일시정지한 뒤 모집하세요.",
+    "인력은 천 명, 선원은 한 명 단위입니다. 정통성과 부패도는 최종값을 입력하세요."
+  ],
+  "modFolder": [
+    "Paradox Interactive",
+    "Europa Universalis IV",
+    "mod"
+  ]
+}

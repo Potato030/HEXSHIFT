@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "kind": "library",
+  "title": "Crusader Kings III",
+  "steamId": "1158310",
+  "genres": [
+    "전략",
+    "RPG",
+    "시뮬레이션"
+  ],
+  "initials": "CK3"
+}

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boundedValue, disconnectedSnapshot, previewEu5Build, formatValue, hotkeyFromEvent, steppedValue, visibleFeatures, type Feature, type Snapshot } from './model';
+import { boundedValue, disconnectedSnapshot, previewBuild, formatValue, hotkeyFromEvent, steppedValue, type Feature, type Snapshot } from './model';
+import { featureGroups } from './game/featureGroups';
 import {savedEffects} from './controlModel';
 
 test('the resource build hides advanced controls without losing saved values or affecting the other games',()=>{
@@ -10,19 +11,19 @@ test('the resource build hides advanced controls without losing saved values or 
     {id:'EU4_general',game:'eu4',status:'normal',kind:'action'}
   ]} as unknown as Snapshot;
   const profile={steamBuild:'27086590',resourceIds:['A1']};
-  const limited=previewEu5Build(state,profile)!;
+  const limited=previewBuild(state,profile)!;
   assert.equal(limited.features[0],state.features[0]);
   assert.equal(limited.features[1].status,'experimental-validation-hold');
   assert.equal(limited.features[1].ready,false);
   assert.equal(limited.features[1].enabled,false);
   assert.equal(limited.features[2],state.features[2]);
-  assert.deepEqual(visibleFeatures(limited.features,'eu5','supported','').map(f=>f.id),['A1']);
+  assert.deepEqual(featureGroups(limited.features,'eu5','').flatMap(g=>g.entries.map(f=>f.id)),['A1','A12']);
   assert.deepEqual(savedEffects(limited),[]);
   assert.equal(savedEffects(state)[0].value,200);
-  assert.equal(previewEu5Build(state),state);
+  assert.equal(previewBuild(state),state);
   const connected={...state,connected:true};
-  assert.equal(previewEu5Build(connected,profile),connected);
-  assert.equal(previewEu5Build(null,profile),null);
+  assert.equal(previewBuild(connected,profile),connected);
+  assert.equal(previewBuild(null,profile),null);
 });
 
 test('decimal steps stay exact and respect bounds', () => {
@@ -38,17 +39,29 @@ test('invalid input never silently becomes zero or infinity', () => {
   assert.equal(boundedValue('-12.3', feature), -12.3);
   assert.equal(boundedValue('9999', feature), 100);
 });
-test('feature filters preserve game separation, pins and test status', () => {
-  const fixtures = [
-    { id: 'A1', game: 'eu5', label: '두카트', group: '국가 자원', pinned: true, status: 'verified-current-build' },
-    { id: 'A12', game: 'eu5', label: '식량 생산', group: '보급·국가 보정', pinned: false, status: 'experimental-memory-definition-retest' },
-    { id: 'hp', game: 'elden', label: '무제한 HP', group: '플레이어', pinned: true, status: 'unverified' },
-  ] as Feature[];
-  assert.deepEqual(visibleFeatures(fixtures, 'eu5', 'pinned', '').map(f => f.id), ['A1']);
-  assert.deepEqual(visibleFeatures(fixtures, 'eu5', 'experimental', '').map(f => f.id), ['A12']);
-  assert.deepEqual(visibleFeatures(fixtures, 'eu5', 'custom', '식량').map(f => f.id), ['A12']);
-  assert.deepEqual(visibleFeatures(fixtures, 'elden', 'custom', 'hp').map(f => f.id), ['hp']);
+const groupedRows = [
+  {id:'A1',game:'eu5',label:'두카트',group:'국가 자원',pinned:true},
+  {id:'A12',game:'eu5',label:'식량 생산',group:'보급',pinned:false,status:'experimental-validation-hold'},
+  {id:'A2',game:'eu5',label:'안정도',group:'국가 자원',pinned:false},
+  {id:'hp',game:'elden',label:'무제한 HP',group:'플레이어',pinned:true},
+] as Feature[];
+
+test('a pinned row moves to the top exactly once, preserving the original order on unpin',()=>{
+  const groups=(features:Feature[])=>featureGroups(features,'eu5','').map(g=>[g.label,...g.entries.map(f=>f.id)]);
+  assert.deepEqual(groups(groupedRows),[['고정됨','A1'],['국가 자원','A2'],['보급','A12']]);
+  assert.deepEqual(groups(groupedRows.map(f=>({...f,pinned:false}))),[['국가 자원','A1','A2'],['보급','A12']]);
+  assert.deepEqual(groups(groupedRows.map(f=>({...f,pinned:true}))),[['고정됨','A1','A12','A2']]);
+  assert.equal(groupedRows[0].group,'국가 자원');
 });
+
+test('search includes pinned rows in their original category and keeps games and held rows separate',()=>{
+  assert.deepEqual(featureGroups(groupedRows,'eu5',' 국가 ').flatMap(g=>g.entries.map(f=>f.id)),['A1','A2']);
+  assert.deepEqual(featureGroups(groupedRows,'eu5','식량')[0].entries,[groupedRows[1]]);
+  assert.deepEqual(featureGroups(groupedRows,'elden','hp')[0].entries,[groupedRows[3]]);
+  assert.deepEqual(featureGroups(groupedRows,'eu4',''),[]);
+  assert.deepEqual(featureGroups(groupedRows,'eu5','no match'),[]);
+});
+
 test('numpad key is distinct from number row and modifier restrictions remain', () => {
   const event = { code: 'Numpad8', key: '8', ctrlKey: false, altKey: false, shiftKey: false, metaKey: false };
   assert.deepEqual(hotkeyFromEvent(event), { vk: 104, mod: 0 });
