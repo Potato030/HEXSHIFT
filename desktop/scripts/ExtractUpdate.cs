@@ -15,8 +15,9 @@ internal static class ExtractUpdate
 {
     const long MaxDownload = 512L * 1024 * 1024;
     const long MaxExpanded = 1024L * 1024 * 1024;
-    const string Package = "resources/app/package.json";
-    const string Engine = "resources/engine/HEXSHIFT.Engine.exe";
+    const string Package = "resources/BUILD-MANIFEST.json";
+    const string Archive = "resources/app.asar";
+    const string Engine = "resources/bin/HEXSHIFT.Engine.exe";
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
     static readonly Regex Reserved = new Regex(
         @"^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|CLOCK\$|COM[0-9\u00b9\u00b2\u00b3]|LPT[0-9\u00b9\u00b2\u00b3]) *(\.|\z)",
@@ -141,11 +142,11 @@ internal static class ExtractUpdate
 
     static void Unpack(ZipArchive archive, string stage, string version)
     {
-        const string folder = "bin";
+        string archiveHash = null;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var buffer = new byte[81920];
         long remaining = MaxExpanded;
-        bool launcher = false, marker = false, app = false, engine = false, package = false;
+        bool marker = false, app = false, engine = false, package = false, asar = false, locale = false;
         Require(archive.Entries.Count <= 4096, "Too many ZIP entries.");
         foreach (var entry in archive.Entries)
         {
@@ -169,36 +170,44 @@ internal static class ExtractUpdate
                 }
                 continue;
             }
-            if (!directory && (name == "HEXSHIFT.exe" || name == "README.txt"))
+            if (!directory && name == "README.txt")
             {
-                if (name == "HEXSHIFT.exe") launcher = entry.Length > 0;
                 CopyEntry(entry, Stream.Null, buffer);
                 continue;
             }
-            if (directory && name == folder) continue;
-            Require(name.StartsWith(folder + "/", StringComparison.Ordinal), "Unexpected package root.");
-            string relative = name.Substring(folder.Length + 1);
+            if (directory && (name == "resources" || name == "locales")) continue;
+            Require((!directory && RuntimeFiles.Root.Contains(name)) ||
+                    name.StartsWith("resources/", StringComparison.Ordinal) ||
+                    name.StartsWith("locales/", StringComparison.Ordinal), "Unexpected package root.");
+            Require(!name.EndsWith("/HEXSHIFT.exe", StringComparison.OrdinalIgnoreCase), "Nested application.");
+            string relative = name;
             string target = Path.GetFullPath(Path.Combine(stage, relative.Replace('/', '\\')));
             Require(target.StartsWith(stage + "\\", StringComparison.OrdinalIgnoreCase), "Path escapes staging.");
             string parent = directory ? target : Path.GetDirectoryName(target);
             Directory.CreateDirectory(parent);
             CheckParents(parent);
             if (directory) continue;
-            if (relative == Package) Require(entry.Length <= 65536, "Oversized application manifest.");
+            if (relative == Package) Require(entry.Length <= 524288, "Oversized application manifest.");
             using (var file = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 CopyEntry(entry, file, buffer);
             if (relative == "HEXSHIFT.exe") app = entry.Length > 0;
             if (relative == Engine) engine = entry.Length > 0;
+            if (relative == Archive) asar = entry.Length > 0;
+            if (relative == "locales/ko.pak") locale = entry.Length > 0;
             if (relative == Package)
             {
-                var json = new JavaScriptSerializer { MaxJsonLength = 65536, RecursionLimit = 16 };
+                var json = new JavaScriptSerializer { MaxJsonLength = 524288, RecursionLimit = 16 };
                 var fields = json.DeserializeObject(Utf8.GetString(File.ReadAllBytes(target)).TrimStart('\uFEFF'))
                     as Dictionary<string, object>;
-                object actual;
-                package = fields != null && fields.TryGetValue("version", out actual) && actual as string == version;
+                object actual, layout, hash;
+                package = fields != null && fields.TryGetValue("version", out actual) && actual as string == version &&
+                    fields.TryGetValue("layout", out layout) && layout as string == "root-asar";
+                if (fields != null && fields.TryGetValue("appSha256", out hash)) archiveHash = hash as string;
             }
         }
-        Require(launcher && marker && app && engine && package, "Incomplete release or mismatched version.");
+        Require(marker && app && engine && package && asar && locale && archiveHash != null &&
+                Regex.IsMatch(archiveHash, @"\A[0-9a-f]{64}\z"), "Incomplete release or mismatched version.");
+        using (var source = File.OpenRead(Path.Combine(stage, Archive))) VerifyDigest(source, archiveHash);
     }
 
     static void Stage(string[] args)

@@ -13,12 +13,13 @@ function metadata() {
     assets:[{name:'HEXSHIFT-Setup.exe',state:'uploaded',size:expected.length,digest,id:123}]};
 }
 function fixture(t,opts={}){
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'update-test-'));
-  t.after(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:5}));
-  const directory=path.join(root,opts.legacy?'electron-2.0.13':'bin');
-  fs.mkdirSync(directory);
-  fs.writeFileSync(path.join(root,'current.version'),(opts.legacy?'electron-':'')+'2.0.13\r\n');
-  fs.writeFileSync(path.join(root,'HEXSHIFT.exe'),'launcher');
+  const parent=fs.mkdtempSync(path.join(os.tmpdir(),'update-test-'));
+  t.after(()=>fs.rmSync(parent,{recursive:true,force:true,maxRetries:5}));
+  const root=path.join(parent,opts.folder || 'HEXSHIFT 설치');
+  const directory=root;
+  fs.mkdirSync(path.join(root,'resources','bin'),{recursive:true});
+  fs.writeFileSync(path.join(root,'current.version'),'2.0.13\r\n');
+  fs.writeFileSync(path.join(root,'HEXSHIFT.exe'),'application');
   const requests=[],events=[],exits=[];
   async function get(url,params){
     requests.push(url);
@@ -29,7 +30,7 @@ function fixture(t,opts={}){
   const launches=[],checks=[];
   async function verify(exe,file,asset,version){
     checks.push(file);
-    assert.equal(exe,path.join(directory,'resources','ExtractUpdate.exe'));
+    assert.equal(exe,path.join(root,'resources','bin','ExtractUpdate.exe'));
     assert.equal(path.basename(file),'HEXSHIFT-Setup.exe');
     assert.equal(version,'2.0.14');
     assert.equal(asset.hash,digest.slice(7));
@@ -173,12 +174,18 @@ test('failed launch keeps the app usable and removes the staged installer',async
   assert.equal(exits.length,0);
   assert.equal((await updater.check()).status,'available');
 });
-test('migration accepts a matching legacy marker but rejects cross-layout or stale versions',async t=>{
-  const {updater}=fixture(t,{legacy:true});
-  const offer=await updater.check();
-  assert.equal((await updater.respond(offer.offerId,true)).status,'installing');
-  for(const [legacy,marker] of [[true,'2.0.13'],[false,'electron-2.0.13'],[false,'2.0.12'],[false,'bin']]){
-    const {updater,root,requests}=fixture(t,{legacy});
+test('the executable directory owns the marker, staging and setup even for a custom install path',async t=>{
+  for(const folder of ['bin','electron-2.0.13','HEXSHIFT']){
+    const {updater,root,launches}=fixture(t,{folder});
+    fs.writeFileSync(path.join(root,'..','current.version'),'2.0.12');
+    const offer=await updater.check();
+    assert.equal((await updater.respond(offer.offerId,true)).status,'installing');
+    assert.equal(path.dirname(path.dirname(launches[0].file)),root);
+    assert.ok(launches[0].args.includes('/DIR='+root));
+  }
+  for(const marker of ['electron-2.0.13','2.0.12','bin','']){
+    const {updater,root,requests}=fixture(t);
+    fs.writeFileSync(path.join(root,'..','current.version'),'2.0.13');
     fs.writeFileSync(path.join(root,'current.version'),marker);
     assert.equal((await updater.check()).status,'error');
     assert.deepEqual(requests,[]);

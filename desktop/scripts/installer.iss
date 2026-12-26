@@ -84,9 +84,11 @@ Name: "desktopicon"; Description: "{cm:DesktopShortcut}"
 
 [Files]
 Source: "..\..\build\installer-art\InstallLayout.exe"; Flags: dontcopy
-Source: "{#Bundle}\bin\BUILD-MANIFEST.json"; DestName: "incoming.json"; Flags: dontcopy
+Source: "{#Bundle}\resources\BUILD-MANIFEST.json"; DestName: "incoming.json"; Flags: dontcopy
 Source: "{#Bundle}\current.version"; Flags: dontcopy
-Source: "{#Bundle}\bin\*"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Bundle}\*"; Excludes: "HEXSHIFT.exe,current.version,README.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Bundle}\locales\*"; DestDir: "{app}\locales"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Bundle}\resources\*"; DestDir: "{app}\resources"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Bundle}\README.txt"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "{#Bundle}\HEXSHIFT.exe"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: VerifyInstallation
 ; A required source that exists only after verification. A failed scripted event

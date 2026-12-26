@@ -18,9 +18,7 @@ try {
     & (Join-Path $project 'build-engine.ps1') -OutputDirectory 'build\desktop' -CachedCrt:$CachedCrt
     if ($LASTEXITCODE -ne 0) { throw 'Engine build failed' }
 
-    & $compiler /nologo /codepage:65001 /platform:x64 /optimize+ /target:winexe /r:System.Windows.Forms.dll "/win32icon:$target\resources\icons\hexshift.ico" "/out:$target\DesktopLauncher.exe" scripts\DesktopLauncher.cs
-    if ($LASTEXITCODE -ne 0) { throw 'Launcher build failed' }
-    & $compiler /nologo /codepage:65001 /platform:x64 /optimize+ /target:exe /r:System.IO.Compression.dll /r:System.Web.Extensions.dll "/out:$target\ExtractUpdate.exe" scripts\ExtractUpdate.cs
+    & $compiler /nologo /codepage:65001 /platform:x64 /optimize+ /target:exe /r:System.IO.Compression.dll /r:System.Web.Extensions.dll "/out:$target\ExtractUpdate.exe" scripts\ExtractUpdate.cs scripts\RuntimeFiles.cs
     if ($LASTEXITCODE -ne 0) { throw 'Update helper build failed' }
 
     & (Join-Path $project 'tests\run-modules.ps1') -Target $target

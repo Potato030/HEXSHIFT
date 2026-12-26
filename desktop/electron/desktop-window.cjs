@@ -5,7 +5,7 @@ const fs = require('node:fs');
 function createWindow({
   BrowserWindow,
   dataRoot,
-  engineRoot,
+  assetsRoot,
   appRoot,
   identity,
   preferences,
@@ -29,7 +29,7 @@ function createWindow({
     show: false,
     backgroundColor: '#0e1114',
     title: identity.name,
-    icon: path.join(engineRoot, 'resources', 'icons', 'hexshift.ico'),
+    icon: path.join(assetsRoot, 'icons', 'hexshift.ico'),
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#11171b', symbolColor: '#cbd3d9', height: 40 },
     webPreferences: {
