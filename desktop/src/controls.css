@@ -1,3 +1,20 @@
+.feature-name > .feature-caption {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+  line-height: 1.4;
+  white-space: normal;
+}
+.feature-warning {
+  color: #e6bb82;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.high-contrast .feature-warning { color: #ffe1ac; }
+
 /* Game header */
 .tone-mint{--accent:#64d9c8}
 .tone-violet{--accent:#c0a3ff}

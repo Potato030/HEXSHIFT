@@ -79,6 +79,24 @@ namespace HEXSHIFT.Engine
                             throw new InvalidOperationException(problem);
                         break;
                     }
+                    case "prepareGameLaunch":
+                    {
+                        RequireIdle();
+                        if (fixture || Str(p, "game") != game || !SupportsTraining || !Spec.assistedLaunch ||
+                            Active.Connected || RefreshProcess() != null || selected != null)
+                            throw new InvalidOperationException("게임 실행 상태를 다시 확인하세요.");
+                        result = new { args = Active.PrepareLaunch() };
+                        break;
+                    }
+                    case "prepareSaveFolder":
+                    {
+                        RequireIdle();
+                        if (fixture || Str(p, "game") != game || !SupportsTraining || !Spec.assistedLaunch ||
+                            String.IsNullOrEmpty(Spec.saveExtension))
+                            throw new InvalidOperationException("선택한 게임을 확인하세요.");
+                        result = new { folder = Active.PrepareSaveFolder() };
+                        break;
+                    }
                     case "selectGame":
                         SelectGame(Str(p, "game"));
                         break;

@@ -18,6 +18,7 @@ export type Feature = {
   value: number;
   unitScale: number;
   unitLabel?: string | null;
+  warning?: string | null;
   canStopBusy?: boolean;
   enabled: boolean;
   ready: boolean;
@@ -124,7 +125,7 @@ export interface HEXSHIFTBridge {
   dropGamePath(game: GameId, file: File): Promise<Snapshot>;
   updateStatus(): Promise<UpdateState>;
   checkUpdates(): Promise<UpdateState>;
-  runGameTool(game: GameId, tool: 'leaders' | 'mods'): Promise<void>;
+  runGameTool(game: GameId, tool: 'leaders' | 'mods' | 'import-save'): Promise<void>;
   request(method: string, params?: Record<string, unknown>): Promise<any>;
   subscribe(listener: (event: HostEvent) => void): () => void;
   getAssets(): Promise<string>;

@@ -145,7 +145,7 @@ function createPlaySession({ state, checkProcess, prepareLaunch, request, progre
       let latest = await inspect(), launch;
       if (!latest || !active()) return finish(job);
       if (!latest.processRunning) {
-        launch = await prepareLaunch(game, source, active);
+        launch = await prepareLaunch(game, source, active, job.auto);
         if (!active()) return finish(job);
         // Steam discovery and changing the selected executable are asynchronous.
         // Check again immediately before opening the URL or the local file.

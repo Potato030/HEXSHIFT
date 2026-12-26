@@ -56,6 +56,7 @@ def run():
                     want = 'experimental-validation-hold' if name == 'status' and held else expected[name]
                     assert want == actual[name], (name, expected['id'])
                 assert expected.get('unitLabel') == actual.get('unitLabel')
+                assert expected.get('warning') == actual.get('warning')
                 assert expected.get('canStopBusy', False) == actual['canStopBusy']
                 assert actual['stepKeys'] is ('decreaseKey' in expected)
                 for slot, prefix in [('hotkey', 'default'), ('decreaseHotkey', 'decrease')]:
@@ -76,6 +77,8 @@ def run():
                 checked = request('checkGameProcess', {'game': key})
                 assert checked['game'] == key and not checked['processRunning'] and not checked['connected']
                 request('checkGameProcess', {'game': 'not-selected'}, False)
+                request('prepareGameLaunch', {'game': key}, False)
+                request('prepareSaveFolder', {'game': key}, False)
                 assert not any(f['ready'] for f in snapshot['features'])
                 for paired in (f for f in snapshot['features'] if f['game'] == key and f['stepKeys']):
                     down = {'id': paired['id'], 'decrease': True}

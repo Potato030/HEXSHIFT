@@ -1,0 +1,7 @@
+hexshift_v3_unit_health = {
+    icon = gfx/interface/icons/timed_modifier_icons/modifier_flag_positive.dds
+    unit_morale_loss_mult = -1
+    unit_morale_recovery_mult = 1
+    military_formation_attrition_risk_mult = -1
+    unit_recovery_rate_add = 1
+}

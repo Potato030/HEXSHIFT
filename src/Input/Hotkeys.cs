@@ -206,7 +206,7 @@ namespace HEXSHIFT.Engine
                     bool down = settings.Keys.TryGetValue(BindingKey(f) + ":decrease", out lower) && binding == lower;
                     decimal previous = f.value;
                     f.value = StepValue(f, Active.Current(f), down);
-                    try { await Apply(f, null); }
+                    try { await Apply(f, null, down); }
                     catch { f.value = previous; throw; }
                 }
             }

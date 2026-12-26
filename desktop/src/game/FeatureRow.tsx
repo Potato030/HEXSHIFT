@@ -27,6 +27,7 @@ export function FeatureRow({
   const unavailable = held || f.mode === 'pending' || f.mode === 'internal';
   const disabled = unavailable || !f.ready || working;
   const numeric = !['toggle', 'action'].includes(f.kind);
+  const actionLabel = f.kind === 'action' && f.enabled ? '해제' : '적용';
   const commit = async () => {
     const value = boundedValue(draft, f);
     if (value === null) {
@@ -64,7 +65,12 @@ export function FeatureRow({
     >
       <div className="feature-name">
         <Icon name="bolt" size={15} />
-        <span>{f.label}</span>
+        {f.warning ? (
+          <span className="feature-caption">
+            <span>{f.label}</span>
+            <small className="feature-warning">[{f.warning}]</small>
+          </span>
+        ) : <span>{f.label}</span>}
         {f.unitLabel && <small style={{ color: '#87bfb7', whiteSpace: 'nowrap' }}>{f.unitLabel}</small>}
         <button
           className="feature-info"
@@ -139,19 +145,19 @@ export function FeatureRow({
           {f.kind !== 'toggle' && (
             <button
               className={`apply-button ${f.kind === 'action' ? 'text-apply' : ''}`}
-              aria-label={`${f.label} 적용`}
+              aria-label={`${f.label} ${actionLabel}`}
               title={
                 disabled
                   ? f.ready
                     ? '요청 처리 중'
                     : '게임 연결 후 적용할 수 있습니다'
-                  : '현재 선택한 값 적용'
+                  : f.kind === 'action' ? `${f.label} ${actionLabel}` : '현재 선택한 값 적용'
               }
               disabled={disabled}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => void apply()}
             >
-              {f.kind === 'action' ? '적용' : <Icon name="check" size={14} />}
+              {f.kind === 'action' ? actionLabel : <Icon name="check" size={14} />}
             </button>
           )}
           {(f.kind === 'toggle' || f.kind === 'modifier') && (

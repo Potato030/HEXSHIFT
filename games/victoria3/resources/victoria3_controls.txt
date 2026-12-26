@@ -1,0 +1,116 @@
+# Victoria 3 scripted GUI effects run on the selected human country.
+hexshift_v3_ready = {
+    scope = country
+    is_shown = { is_player = yes }
+    is_valid = { is_player = yes }
+    effect = { }
+}
+
+hexshift_v3_reset_infamy = {
+    scope = country
+    is_valid = { is_player = yes }
+    effect = { change_infamy = -100000 }
+}
+
+hexshift_v3_protect = {
+    scope = country
+    is_valid = { is_player = yes }
+    effect = {
+        if = {
+            limit = { NOT = { has_modifier = hexshift_v3_unit_health } }
+            add_modifier = { name = hexshift_v3_unit_health days = 2 }
+        }
+        every_military_formation = {
+            every_combat_unit = { add_morale = 1 }
+        }
+    }
+}
+
+hexshift_v3_protected = {
+    scope = country
+    is_shown = { has_modifier = hexshift_v3_unit_health }
+    is_valid = { is_player = yes }
+    effect = { remove_modifier = hexshift_v3_unit_health }
+}
+
+hexshift_v3_revolution = {
+    scope = country
+    is_valid = { is_player = yes }
+    effect = {
+        every_civil_war = {
+            limit = { is_civil_war_type = revolution }
+            add_civil_war_progress = 1
+        }
+    }
+}
+
+# Complete only the technology currently selected by the player. The built-in
+# research speed switch does not advance an in-progress project on 1.15.3.
+hexshift_v3_research = {
+    scope = country
+    is_valid = { is_player = yes }
+    effect = {
+        if = {
+            limit = { exists = technology_being_researched }
+            technology_being_researched = { save_scope_as = hs_current_tech }
+            if = {
+                limit = { NOT = { has_technology_researched = scope:hs_current_tech } }
+                add_technology_progress = { technology = scope:hs_current_tech progress = 100000 }
+            }
+        }
+    }
+}
+
+hexshift_v3_refill = {
+    scope = country
+    is_valid = { is_player = yes }
+    effect = {
+        if = {
+            limit = { gold_reserves < gold_reserves_limit }
+            if = { limit = { principal > 0 } add_treasury = principal }
+            add_treasury = { value = gold_reserves_limit subtract = gold_reserves }
+        }
+    }
+}
+
+# Large deposits above the reserve limit have diminishing returns. Use capped
+# deposits and settle the final difference, all in one game effect. HEXSHIFT
+# checks both the input range and the resulting balance before marking success.
+hexshift_v3_gold = {
+    scope = country
+    is_valid = { is_player = yes exists = scope:hs_target }
+    effect = {
+        if = {
+            limit = { exists = scope:hs_target }
+            # Deposits first pay the outstanding principal. Setting zero
+            # should leave an already negative treasury alone.
+            if = {
+                limit = { scope:hs_target > 0 principal > 0 }
+                add_treasury = principal
+            }
+            if = {
+                limit = { scope:hs_target > gold_reserves_limit }
+                while = {
+                    count = 128
+                    limit = { gold_reserves < scope:hs_target }
+                    add_treasury = { value = gold_reserves_limit multiply = 0.5 }
+                }
+            }
+            add_treasury = { value = scope:hs_target subtract = gold_reserves }
+        }
+        else = {
+            save_scope_value_as = { name = hs_target value = gold_reserves }
+        }
+    }
+}
+
+hexshift_v3_investment = {
+    scope = country
+    is_valid = { is_player = yes exists = scope:hs_target }
+    effect = {
+        if = {
+            limit = { exists = scope:hs_target }
+            add_investment_pool = { value = scope:hs_target subtract = investment_pool }
+        }
+    }
+}
