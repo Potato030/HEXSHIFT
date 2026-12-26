@@ -1,3 +1,20 @@
+.feature-name > .feature-caption {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+  line-height: 1.4;
+  white-space: normal;
+}
+.feature-warning {
+  color: #e6bb82;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.high-contrast .feature-warning { color: #ffe1ac; }
+
 /* Game header */
 .tone-mint{--accent:#64d9c8}
 .tone-violet{--accent:#c0a3ff}
@@ -190,6 +207,10 @@
 
 /* Appearance options */
 .hide-keys .hotkey-button{display:none}
+.step-keys{display:flex;flex-wrap:wrap;gap:4px 6px;min-width:120px;margin:4px 0 4px 5px}
+.step-keys .hotkey-button{display:flex;align-items:center;justify-content:center;gap:5px;margin:0;width:132px;max-width:100%}
+.step-keys .hotkey-button span{color:var(--accent);font-size:14px}
+.hide-keys .step-keys{display:none}
 .app-shell .apply-button:not(:disabled):hover{background:var(--accent)}
 .app-shell :is(button,input,select):focus-visible{outline-color:var(--accent)}
 .app-shell .subtle-check input{accent-color:var(--accent)}

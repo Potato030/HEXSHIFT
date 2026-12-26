@@ -65,6 +65,8 @@ class CatalogTests(unittest.TestCase):
                 self.reject('games/first')
 
     def test_preview_is_display_only(self):
+        self.add('first', default=True, assistedLaunch=True)
+        self.reject('Launch hooks require a trainer')
         self.add('first', [dict(ROW, mode='external')], default=True)
         self.reject('must stay pending')
         folder = self.add('first', default=True)
@@ -85,13 +87,45 @@ class CatalogTests(unittest.TestCase):
         self.add('first', [row], kind='trainer', default=True, tool='mods', modFolder=['Game', 'mod'])
         self.assertEqual(collect(self.root)[0]['games']['first']['modFolder'], ['Game', 'mod'])
 
+    def test_save_import_requires_an_isolated_launch_and_safe_paths(self):
+        opts = dict(kind='trainer', default=True, assistedLaunch=True, saveExtension='v3',
+                    saveSource=['Company', 'Example Game', 'save games'],
+                    tool='mods', modFolder=['profiles', 'first', 'mod'])
+        rows = [dict(ROW, mode='external')]
+        folder = self.add('first', rows, **opts)
+        (folder / 'engine').mkdir()
+        (folder / 'engine' / 'Module.cs').touch()
+        self.assertEqual(collect(self.root)[0]['games']['first']['saveExtension'], 'v3')
+        for field, value in [('assistedLaunch', False), ('saveExtension', '*.v3'),
+                             ('saveExtension', '../v3'), ('saveSource', []), ('saveSource', ['..']),
+                             ('saveSource', ['C:/Users']), ('modFolder', ['profiles', 'other', 'mod'])]:
+            with self.subTest(field=field, value=value):
+                self.add('first', rows, **{**opts, field: value})
+                self.reject('games/first')
+
     def test_invalid_rows_block_the_build(self):
         for bad in [dict(ROW, game='other'), ROW, dict(ROW, id='bad id'),
                     dict(ROW, id='next', step=0), dict(ROW, id='next', value=-1),
-                    dict(ROW, id='next', canStopBusy=True), dict(ROW, id='next', unitLabel='')]:
+                    dict(ROW, id='next', canStopBusy=True), dict(ROW, id='next', unitLabel=''),
+                    dict(ROW, id='next', warning=''), dict(ROW, id='next', warning=None)]:
             with self.subTest(row=bad):
                 self.add('first', [ROW, bad], default=True)
                 self.reject('games/first')
+
+    def test_paired_hotkeys_are_distinct_per_chord(self):
+        primary = dict(ROW, id='base', kind='toggle', mode='external', defaultKey=97)
+        paired = dict(ROW, mode='external', defaultKey=97, defaultMod=2, decreaseKey=97, decreaseMod=3)
+        folder = self.add('trainer', [primary, paired], steamId='350', kind='trainer')
+        (folder / 'engine').mkdir()
+        (folder / 'engine/Module.cs').touch()
+        self.assertEqual(collect(self.root)[1][1]['decreaseMod'], 3)
+        for bad in [dict(paired, defaultMod=0), dict(paired, decreaseMod=2),
+                    dict(paired, decreaseMod=8), dict(paired, defaultMod=True),
+                    dict(paired, kind='toggle'), dict(paired, decreaseKey=0),
+                    dict(ROW, defaultMod=2), dict(ROW, decreaseKey=98)]:
+            with self.subTest(row=bad):
+                write_json(folder / 'features.json', [primary, bad])
+                self.reject('games/trainer')
 
     def test_duplicate_keys_are_not_silently_overwritten(self):
         (self.root / 'first' / 'game.json').write_text('{"schema":1,"schema":2}', encoding='utf8')

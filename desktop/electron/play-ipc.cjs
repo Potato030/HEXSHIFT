@@ -1,7 +1,8 @@
 'use strict';
 const fs = require('node:fs');
 const { gameExecutable } = require('./preferences.cjs');
-const { isTrainer } = require('./game-catalog.cjs');
+const { games, isTrainer } = require('./game-catalog.cjs');
+const { assistedLaunch } = require('./assisted-launch.cjs');
 const { steamExecutable, gameInfo, steamUri } = require('./game-info.cjs');
 
 function registerPlay({ handle, state, closing, broadcast, engine, preferences, dialog, shell, mainWindow }) {
@@ -12,7 +13,7 @@ function registerPlay({ handle, state, closing, broadcast, engine, preferences, 
     progress: (data) => broadcast({ event: 'play', data }),
     notice: (message) =>
       broadcast({ event: 'notice', data: { heading: '자동 연결 중지', message, error: true } }),
-    async prepareLaunch(game, source, valid) {
+    async prepareLaunch(game, source, valid, auto) {
       const opts = preferences.get();
       const local = source === 'local';
       const target = local ? opts.customFiles[game] : await steamExecutable(game);
@@ -28,8 +29,11 @@ function registerPlay({ handle, state, closing, broadcast, engine, preferences, 
           await engine.request('setGamePath', { game, path: target });
         }
       }
+      const assisted = auto && games[game]?.assistedLaunch && valid() && !closing()
+        ? await assistedLaunch(game, target, local, engine) : null;
       return async () => {
         if (!valid() || closing()) return;
+        if (assisted) return assisted();
         if (local) {
           const error = await shell.openPath(target);
           if (error) throw Error(error);

@@ -86,6 +86,8 @@ def check_zip(z):
                 "resources/app/shared/catalog.generated.json", "resources/app/electron/recording.cjs",
                 "resources/app/electron/preferences.cjs", "resources/app/electron/game-info.cjs",
                 "resources/app/electron/game-catalog.cjs", "resources/app/electron/play-session.cjs",
+                "resources/app/electron/assisted-launch.cjs",
+                "resources/app/electron/save-import.cjs",
                 "resources/app/electron/desktop-features.cjs", "resources/app/electron/game-tools.cjs"}
     required.update("resources/engine/" + name for name in ENGINE_PARTS)
     check(required <= files.keys(), f"Missing application files {required - files.keys()}")

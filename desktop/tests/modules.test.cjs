@@ -30,6 +30,7 @@ test('tools are scoped to the selected game and accept no filesystem input', asy
     opened = [];
   let selected = 'eu5';
   registerGameTools({
+    profileRoot: root,
     handle: (name, f) => {
       calls[name] = f;
     },

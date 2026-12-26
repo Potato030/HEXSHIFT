@@ -3,7 +3,10 @@ import type { Run } from '../controlModel';
 import type { Feature } from '../../shared/types';
 import { hotkeyFromEvent } from './bindings';
 import { Modal } from '../ui/Modal';
-export function HotkeyModal({ feature, run, onClose }: { feature: Feature; run: Run; onClose: () => void }) {
+export function HotkeyModal({
+  feature, decrease, run, onClose,
+}: { feature: Feature; decrease: boolean; run: Run; onClose: () => void }) {
+  const binding = decrease ? feature.decreaseHotkey : feature.hotkey;
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState(0);
@@ -16,14 +19,14 @@ export function HotkeyModal({ feature, run, onClose }: { feature: Feature; run: 
   const save = useCallback(
     async (vk: number, mod: number) => {
       setSaving(true);
-      const result = await run('setHotkey', { id: feature.id, vk, mod });
+      const result = await run('setHotkey', { id: feature.id, vk, mod, ...(decrease && { decrease }) });
       if (result) onClose();
       else {
         setSaving(false);
         setError('단축키를 저장하지 못했습니다. 다른 조합을 선택해 주세요.');
       }
     },
-    [feature.id, run, onClose]
+    [feature.id, decrease, run, onClose]
   );
   useEffect(() => {
     let lastShiftUp = -Infinity;
@@ -75,7 +78,7 @@ export function HotkeyModal({ feature, run, onClose }: { feature: Feature; run: 
   }, [save, saving, onClose, selected]);
   return (
     <Modal title="단축키 지정" onClose={onClose}>
-      <p className="modal-description">{feature.label}</p>
+      <p className="modal-description">{feature.label}{feature.stepKeys && (decrease ? ' 감소' : ' 증가')}</p>
       <div className="key-capture">
         <strong>{saving ? '저장 중…' : '조합을 직접 누르거나 아래에서 선택하세요'}</strong>
         <div className="mod-choices" role="group" aria-label="보조키 복수 선택">
@@ -94,7 +97,7 @@ export function HotkeyModal({ feature, run, onClose }: { feature: Feature; run: 
             </button>
           ))}
         </div>
-        <span>현재 {feature.hotkey?.label || '지정된 단축키 없음'}</span>
+        <span>현재 {binding?.label || '지정된 단축키 없음'}</span>
       </div>
       <div className="pad-choices" role="group" aria-label="숫자패드 선택 즉시 저장">
         {[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => (
@@ -119,7 +122,7 @@ export function HotkeyModal({ feature, run, onClose }: { feature: Feature; run: 
       </div>
       <button
         className="secondary-button full-width"
-        disabled={saving || !feature.hotkey}
+        disabled={saving || !binding}
         onClick={() => void save(0, 0)}
       >
         단축키 해제

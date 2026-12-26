@@ -115,12 +115,17 @@ export function QuickSettings({ ctx }: { ctx: Context }) {
           <Icon name="arrow" size={14} />
         </button>
       ))}
-      {ctx.gameTool && (
+      {[
+        ctx.gameTool?.importSave && { icon: 'download' as const, label: '세이브 가져오기', onClick: ctx.gameTool.importSave },
+        ctx.gameTool && { icon: 'folder' as const, ...ctx.gameTool },
+      ].map((item) => item && (
         <button
+          key={item.icon}
           type="button"
           role="menuitem"
           className="menu-action"
-          data-game-tool
+          data-game-tool={item.icon === 'folder' ? true : undefined}
+          data-import-save={item.icon === 'download' ? true : undefined}
           onMouseEnter={() => {
             cancel();
             setSub(null);
@@ -129,12 +134,12 @@ export function QuickSettings({ ctx }: { ctx: Context }) {
             cancel();
             setSub(null);
           }}
-          onClick={ctx.gameTool.onClick}
+          onClick={item.onClick}
         >
-          <Icon name="folder" size={17} />
-          <span>{ctx.gameTool.label}</span>
+          <Icon name={item.icon} size={17} />
+          <span>{item.label}</span>
         </button>
-      )}
+      ))}
       <div className="fly-divider" />
       <MenuAction icon="settings" title="전체 설정" on={() => ctx.open('general')} />
       {sub && (

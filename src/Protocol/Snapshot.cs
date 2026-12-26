@@ -21,19 +21,19 @@ namespace HEXSHIFT.Engine
             return !fixture && !scanning && !draining && settings.Offline && SupportsTraining && f.game == game && f.mode == "external" && Active.Connected && Active.Ready(f);
         }
 
+        object DescribeBinding(string key)
+        {
+            Binding binding;
+            return settings.Keys.TryGetValue(key, out binding)
+                ? new { vk = binding.Vk, mod = binding.Mod, label = KeyLabel(binding) }
+                : null;
+        }
+
         object Describe(Feature f)
         {
             var module = catalog.Modules[f.game];
             var hold = module.Hold(f.id);
-            Binding binding;
-            var hotkey = module.Spec.kind == "trainer" && settings.Keys.TryGetValue(BindingKey(f), out binding) ? new
-            {
-                vk = binding.Vk,
-                mod = binding.Mod,
-                label = KeyLabel(binding)
-            }
-
-            : null;
+            var hotkey = module.Spec.kind == "trainer" ? DescribeBinding(BindingKey(f)) : null;
             return new
             {
                 f.id,
@@ -43,6 +43,7 @@ namespace HEXSHIFT.Engine
                 f.kind,
                 f.mode,
                 f.unitLabel,
+                f.warning,
                 f.canStopBusy,
                 status = hold != null ? "experimental-validation-hold" : f.status,
                 f.step,
@@ -54,6 +55,8 @@ namespace HEXSHIFT.Engine
                 ready = Ready(f),
                 current = f.game == game ? module.Current(f) : null,
                 hotkey,
+                stepKeys = f.decreaseKey > 0,
+                decreaseHotkey = f.decreaseKey > 0 ? DescribeBinding(BindingKey(f) + ":decrease") : null,
                 pinned = settings.Pins.Contains(f.game + ":" + f.id),
                 hint = hold ?? module.Hint(f)
             };

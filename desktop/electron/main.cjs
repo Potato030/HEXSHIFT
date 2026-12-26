@@ -145,7 +145,10 @@ if (!app.requestSingleInstanceLock()) {
         shell,
         locked: () => closing || playSession?.status(),
       });
-      registerGameTools({ app, shell, handle, state });
+      registerGameTools({
+        app, shell, handle, state, dialog, mainWindow, broadcast, profileRoot: identity.root,
+        prepareSaves: (game) => engine.request('prepareSaveFolder', { game }),
+      });
       recording = require('./desktop-features.cjs').configureRecording({
         win: mainWindow,
         app,

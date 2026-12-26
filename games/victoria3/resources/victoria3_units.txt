@@ -1,0 +1,44 @@
+hexshift_v3_unit_health = {
+    icon = gfx/interface/icons/timed_modifier_icons/modifier_flag_positive.dds
+    unit_morale_loss_mult = -1
+    unit_morale_recovery_mult = 1
+    military_formation_attrition_risk_mult = -1
+    unit_recovery_rate_add = 1
+}
+
+hexshift_v3_fast_build = {
+    icon = gfx/interface/icons/timed_modifier_icons/modifier_flag_positive.dds
+    country_max_weekly_construction_progress_add = 5000
+    country_construction_add = 5000
+}
+
+hexshift_v3_fast_ships = {
+    icon = gfx/interface/icons/timed_modifier_icons/modifier_flag_positive.dds
+    # Extra general shipbuilding points spill into the automatic supply queue.
+    # Accelerate only military projects, leaving supply efficiency and capacity alone.
+    country_ship_group_capital_ships_construction_efficiency_add = 10000
+    country_ship_group_cruisers_construction_efficiency_add = 10000
+    country_ship_group_torpedo_craft_construction_efficiency_add = 10000
+    country_ship_construction_progress_max_add = 5000
+}
+
+hexshift_v3_fast_enact = {
+    icon = gfx/interface/icons/timed_modifier_icons/modifier_flag_positive.dds
+    country_law_enactment_speed_mult = 1000
+}
+
+hexshift_v3_fast_incorporate = {
+    icon = gfx/interface/icons/timed_modifier_icons/modifier_flag_positive.dds
+    state_incorporation_speed_mult = 10000
+}
+
+hexshift_v3_fast_institutions = {
+    icon = gfx/interface/icons/timed_modifier_icons/modifier_flag_positive.dds
+    country_institution_size_change_speed_mult = 1000
+}
+
+hexshift_v3_fast_movements = {
+    icon = gfx/interface/icons/timed_modifier_icons/modifier_flag_positive.dds
+    military_formation_army_movement_speed_mult = 500
+    military_formation_fleet_movement_speed_mult = 500
+}

@@ -1,11 +1,28 @@
 {
   "schema": 1,
-  "kind": "library",
+  "kind": "trainer",
   "title": "Victoria 3",
   "steamId": "529340",
   "genres": [
     "시뮬레이션",
     "전략"
   ],
-  "initials": "V3"
+  "initials": "V3",
+  "subtitle": "국정, 군사, 자금과 연구",
+  "badge": "게임 연결",
+  "installDir": "Victoria 3",
+  "executable": "binaries/victoria3.exe",
+  "preferSteamArt": true,
+  "assistedLaunch": true,
+  "saveExtension": "v3",
+  "saveSource": ["Paradox Interactive", "Victoria 3", "save games"],
+  "integers": true,
+  "tool": "mods",
+  "modFolder": ["profiles", "victoria3", "mod"],
+  "help": [
+    "플레이로 연동용 프로필을 열고 국가를 선택해 게임을 시작하세요.",
+    "⋯ 메뉴의 세이브 가져오기로 선택한 저장 파일만 복사할 수 있습니다. 원본은 그대로 유지됩니다.",
+    "가속 기능은 같은 버튼으로 다시 끌 수 있습니다. AI 적용 여부는 기능명 옆에 표시됩니다.",
+    "골드 리저브와 투자 풀에는 원하는 최종 금액을 입력하세요."
+  ]
 }
