@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       publish_tag:
-        description: "Enter the exact tag (vX.Y.Z) to publish after verification. Leave empty for a draft."
+        description: "Manual main build only. Enter the next vX.Y.Z to publish, or leave empty for a draft."
         type: string
         required: false
 
@@ -16,11 +16,48 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tree: ${{ steps.plan.outputs.tree }}
+      version: ${{ steps.plan.outputs.version }}
+      stable: ${{ steps.plan.outputs.stable }}
+      label: ${{ steps.plan.outputs.label }}
+      artifact: ${{ steps.plan.outputs.artifact }}
+      develop: ${{ steps.plan.outputs.develop }}
+      source_run: ${{ steps.plan.outputs.source_run }}
+      source_commit: ${{ steps.plan.outputs.source_commit }}
+      build: ${{ steps.plan.outputs.build }}
+      reuse: ${{ steps.plan.outputs.reuse }}
+      release: ${{ steps.plan.outputs.release }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check for a verified develop build of this exact source tree
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_TAG: ${{ inputs.publish_tag }}
+        run: node .github/scripts/release-plan.cjs
+
   build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     runs-on: windows-2022
     timeout-minutes: 25
     env:
       PYTHONUTF8: "1"
+      RELEASE_VERSION: ${{ needs.plan.outputs.version }}
+      SOURCE_COMMIT: ${{ github.sha }}
+      SOURCE_RUN: ${{ github.run_id }}
+      SOURCE_TREE: ${{ needs.plan.outputs.tree }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,6 +76,7 @@ jobs:
           python -m pip install --only-binary=:all: ziglang==0.14.1 pillow==11.3.0
           if ($LASTEXITCODE) { exit 1 }
           python -c "import ziglang, pathlib; print(pathlib.Path(ziglang.__file__).parent)" >> $env:GITHUB_PATH
+      - run: node .github/scripts/installer.cjs stamp
       - run: npm ci --prefix desktop
       - name: Build, test and verify ZIP
         run: ./desktop/build-release.ps1
@@ -66,86 +104,93 @@ jobs:
         run: |
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted runner required.' }
           ./desktop/scripts/build-installer.ps1
+      - name: Bind the installer digest to this verified Windows run
+        run: node .github/scripts/installer.cjs attest
       - uses: actions/upload-artifact@v7
         with:
-          name: windows-x64
-          path: desktop/release/HEXSHIFT-Setup.exe
+          name: ${{ needs.plan.outputs.artifact }}
+          path: |
+            desktop/release/HEXSHIFT-Setup.exe
+            desktop/release/verified.json
           compression-level: 0
           if-no-files-found: error
+          retention-days: ${{ needs.plan.outputs.develop == 'true' && 30 || 7 }}
+          overwrite: true
+      - name: Create the portable development build
+        if: needs.plan.outputs.develop == 'true'
+        env:
+          LABEL: ${{ needs.plan.outputs.label }}
+        run: node desktop/scripts/package-test.cjs "$env:LABEL"
+      - uses: actions/upload-artifact@v7
+        if: needs.plan.outputs.develop == 'true'
+        with:
+          name: HEXSHIFT-TEST-v${{ needs.plan.outputs.label }}-win-x64
+          path: desktop/release/HEXSHIFT TEST-${{ needs.plan.outputs.label }}/
+          if-no-files-found: error
           retention-days: 7
+          overwrite: true
+
+  development-tag:
+    needs: [plan, build]
+    if: needs.plan.outputs.develop == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - name: Tag only the tested develop commit, without a GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABEL: ${{ needs.plan.outputs.label }}
+        run: |
+          set -euo pipefail
+          [[ "$LABEL" =~ ^[0-9]+\.[0-9]+\.[0-9]+[a-z]+$ ]]
+          ref="tags/v$LABEL"
+          repo="repos/$GITHUB_REPOSITORY"
+          if [[ "$(gh api "$repo/git/ref/$ref" --jq .object.sha 2>/dev/null || true)" != "$GITHUB_SHA" ]]; then
+            gh api -X POST "$repo/git/refs" -f ref="refs/$ref" -f sha="$GITHUB_SHA" --silent
+          fi
 
   release:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: build
+    needs: [plan, build]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      needs.plan.result == 'success' && needs.plan.outputs.release == 'true' &&
+      (needs.build.result == 'success' ||
+       (needs.build.result == 'skipped' && needs.plan.outputs.reuse == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency: stable-release
     permissions:
       contents: write
+      actions: read
+    env:
+      RELEASE_VERSION: ${{ needs.plan.outputs.version }}
+      PREVIOUS_VERSION: ${{ needs.plan.outputs.stable }}
+      SOURCE_RUN: ${{ needs.plan.outputs.source_run }}
+      SOURCE_COMMIT: ${{ needs.plan.outputs.source_commit }}
+      SOURCE_TREE: ${{ needs.plan.outputs.tree }}
+      PUBLISH: ${{ needs.plan.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: windows-x64
-      - name: Create and verify draft, then publish only when requested
-        shell: bash
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.plan.outputs.source_run }}
+          name: ${{ needs.plan.outputs.artifact }}
+          path: download
+          digest-mismatch: error
+      - name: Verify the installer and its source commit
+        run: |
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          node .github/scripts/installer.cjs verify
+      - name: Verify the draft and publish on main
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PUBLISH_TAG: ${{ inputs.publish_tag }}
-        run: |
-          set -euo pipefail
-          version=$(jq -er '.version' desktop/package.json)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          tag="v$version"
-          [[ -z "$PUBLISH_TAG" || "$PUBLISH_TAG" == "$tag" ]]
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')" == "$GITHUB_SHA" ]]
-          file=HEXSHIFT-Setup.exe
-          hash=$(sha256sum "$file" | cut -d ' ' -f 1)
-          cat > notes.md <<'NOTES'
-          ## Windows x64 설치 및 업데이트
-
-          1. 아래 **HEXSHIFT-Setup.exe** 한 개를 받아 실행하세요. 설치 중 **바탕화면에 바로가기 만들기**를 선택할 수 있습니다. 시작 메뉴에는 항상 HEXSHIFT가 등록됩니다.
-          2. 새 정식 버전이 있으면 앱에서 안내합니다. **업데이트**를 누르고 다운로드가 끝나면 앱을 종료하세요. 설치가 끝난 뒤 다시 실행하면 됩니다.
-
-          이 설치 파일은 Windows 코드 서명이 없어 보안 경고가 표시될 수 있습니다. 기존 개발판은 먼저 종료하고 이 설치 파일로 한 번 설치하세요.
-
-          비철인 오프라인 싱글플레이 전용입니다. 세이브를 백업하세요. EU4와 EU5의 일부 기능은 실게임 검증이 진행 중이며, 엘든 링은 목록만 지원합니다.
-          NOTES
-          printf '\nSHA-256 `%s`\n' "$hash" >> notes.md
-          gh release create "$tag" "$file" --target "$GITHUB_SHA" --title "HEXSHIFT $version" --draft --notes-file notes.md
-          id=$(gh release view "$tag" --json databaseId --jq '.databaseId')
-          gh api "repos/$GITHUB_REPOSITORY/releases/$id" | jq -e --arg digest "sha256:$hash" --arg tag "$tag" '
-            .draft and (.prerelease == false) and .tag_name == $tag and
-            (.assets | length == 1) and .assets[0].name == "HEXSHIFT-Setup.exe" and
-            .assets[0].state == "uploaded" and .assets[0].digest == $digest'
-          if [[ -n "$PUBLISH_TAG" ]]; then
-            gh release edit "$tag" --draft=false --latest
-          fi
-      - name: Confirm public update feed and installer download
-        if: inputs.publish_tag != ''
-        shell: bash
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3 4 5; do
-            if node <<'NODE'
-          const {getRelease,download}=require('./desktop/electron/updates.cjs');
-          const {version}=require('./desktop/package.json');
-          const repo=process.env.GITHUB_REPOSITORY;
-          const signal=AbortSignal.timeout(90000);
-          (async()=>{
-            const r=await getRelease(repo,'2.0.14',fetch,signal);
-            if(!r?.asset || r.version!==version) throw Error('Waiting for latest stable release');
-            await download(repo,r.asset,'public-installer.exe',fetch,signal);
-          })().catch(error=>{console.error(error.message);process.exitCode=1;});
-          NODE
-            then
-              cmp HEXSHIFT-Setup.exe public-installer.exe
-              sha256sum public-installer.exe
-              exit 0
-            fi
-            rm -f public-installer.exe
-            sleep 12
-          done
-          exit 1
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/publish.sh
+      - name: Confirm the public update feed and installer download
+        if: needs.plan.outputs.publish == 'true'
+        run: node .github/scripts/verify-update.cjs
