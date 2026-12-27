@@ -81,8 +81,7 @@ def validate_meta(game, info):
         require(key in STORE_HOSTS and text(url) and urlsplit(url).scheme == "https"
                 and urlsplit(url).netloc == STORE_HOSTS[key], "Invalid store URL")
     require(isinstance(info.get("help", []), list) and all(map(text, info.get("help", []))), "Invalid help")
-    for key in ("pendingHint", "profile"):
-        require(key not in info or text(info[key]), f"Invalid {key}")
+    require("profile" not in info or text(info["profile"]), "Invalid profile")
 
 
 def validate_features(game, kind, rows):
@@ -112,6 +111,8 @@ def validate_features(game, kind, rows):
                     all(text(label) for label in options) and len(set(options)) == len(options),
                     f"Invalid targets on {key}")
         require("warning" not in f or text(f["warning"]), f"Invalid warning on {key}")
+        require("hint" not in f or (text(f["hint"]) and len(f["hint"].splitlines()) == 1),
+                f"Invalid hint on {key}")
         require(type(f.get("canStopBusy", False)) is bool, f"Invalid stop flag on {key}")
         if f.get("canStopBusy"):
             require(kind == "trainer" and f["kind"] in ("modifier", "toggle"), f"Cannot stop {key}")

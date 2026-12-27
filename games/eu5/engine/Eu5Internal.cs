@@ -24,20 +24,24 @@ namespace HEXSHIFT.Engine
         }
         bool Linked { get { return CurrentLinkBuild && link != null && !link.Stale; } }
 
-        static string LinkHint(string id)
+        static string LinkHint(Feature feature)
         {
             Eu5Bonus bonus;
-            if (Eu5Bonus.ById.TryGetValue(id, out bonus)) return bonus.Hint + " 연결 해제 시 보정을 제거합니다.";
+            if (Eu5Bonus.ById.TryGetValue(feature.id, out bonus)) return bonus.Hint;
             Eu5OneShot action;
-            if (Eu5OneShot.ById.TryGetValue(id, out action)) return action.Hint;
-            switch (id)
+            if (Eu5OneShot.ById.TryGetValue(feature.id, out action)) return action.Hint;
+            switch (feature.id)
             {
-                case "A10": return "플레이어 지상군의 사기를 자동으로 채웁니다.";
-                case "A11": return "게임 내 날짜가 바뀔 때마다 영지와 지상군에 식량을 보급합니다.";
-                case "court_999": return "일시정지 후 궁정에 능력치 99/99/99인 인물을 한 명 추가합니다.";
-                case "B6": return "일시정지 후 지휘관이 없는 지상군과 해상군을 충원합니다.";
-                case "B8": return "일시정지 후 재화 상세 화면에서 선택한 재화를 자국 전용 수도 시장에 추가합니다.";
-                default: return "일시정지 후 적용하세요. 연결을 끊으면 HEXSHIFT로 적용한 보정이 해제됩니다.";
+                case "A10": return "지상군 사기 최대치 유지";
+                case "A11": return "영지·지상군 식량 매일 보급";
+                case "A12": return "식량 생산량 증가";
+                case "A13": return "인구 성장률 증가";
+                case "A16": return "월간 금화 수입 추가";
+                case "A20": return "해상군이 주는 피해 조정";
+                case "court_999": return "궁정에 99/99/99 인물 1명 추가";
+                case "B6": return "지상군·해상군 지휘관 공석 충원";
+                case "B8": return "자국 전용 수도 시장에 선택한 재화 추가";
+                default: return feature.label + (feature.min < 0 ? " 조정" : " 증가");
             }
         }
 
@@ -115,7 +119,7 @@ namespace HEXSHIFT.Engine
                     if (value == 0) modifiers.Remove(f.id);
                     else modifiers[f.id] = value;
                 }
-                string message = !persistent ? "게임 처리 완료" : value == 0 ? "꺼짐" :
+                string message = !persistent ? "적용 완료" : value == 0 ? "꺼짐" :
                     f.id == "A10" ? "켜짐" : "적용값 " + value;
                 Notice(f.label, message, false);
             }

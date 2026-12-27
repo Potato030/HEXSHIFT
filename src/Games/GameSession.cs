@@ -138,7 +138,7 @@ namespace HEXSHIFT.Engine
                     selected = null;
                     string problem = matches.Count > 1 ? "여러 게임 프로세스 감지 · 하나만 실행하세요" :
                         unverified ? "실행 중인 게임의 경로와 권한을 확인하세요." : null;
-                    status = problem ?? (File.Exists(path) ? "설치 확인 · 게임 꺼짐" : "설치되지 않음 / 경로 미등록");
+                    status = problem ?? (File.Exists(path) ? "게임 실행 전" : "실행 파일 미등록");
                     UnregisterKeys();
                     return problem;
                 }

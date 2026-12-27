@@ -23,9 +23,7 @@ export function SavedReview({
   return (
     <>
       <p className="modal-description">
-        {state.connected
-          ? '현재 국가 ' + state.country + '에 복원할 항목을 선택하세요. 이미 켜진 기능은 유지됩니다.'
-          : '게임에 연결하면 복원할 항목을 선택할 수 있습니다.'}
+        {state.connected ? [state.country, '복원할 항목 선택'].filter(Boolean).join(' · ') : '게임 연결 후 복원 가능'}
       </p>
       <div className="saved-review">
         {rows.map(({ feature: f, value, available }) => (

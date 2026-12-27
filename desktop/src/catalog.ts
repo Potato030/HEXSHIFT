@@ -18,7 +18,6 @@ type GameDefinition = {
   diagnostics?: boolean;
   repeat?: boolean;
   profile?: string;
-  pendingHint?: string;
   preferSteamArt?: boolean;
   stores?: Partial<Record<Store, string>>;
   help?: string[];

@@ -12,14 +12,13 @@ function ResetItems({ ctx }: { ctx: Context }) {
   if (confirm)
     return (
       <div className="reset-confirm">
-        <strong>{labels[confirm]}</strong>
+        <strong>{titleFor(game)}</strong>
         <p>
-          {titleFor(game)}의{' '}
           {confirm === 'pins'
-            ? '고정을 모두 해제합니다.'
+            ? '고정을 모두 해제할까요?'
             : confirm === 'values'
-              ? '입력값과 저장한 지속 효과를 초기화합니다. 게임 세이브는 바뀌지 않습니다.'
-              : '단축키를 기본값으로 되돌립니다.'}
+              ? '입력값과 저장한 지속 효과를 초기화할까요? 게임 세이브는 유지됩니다.'
+              : '단축키를 기본값으로 되돌릴까요?'}
         </p>
         <div>
           <button className="fine-button" disabled={working} onClick={() => set(null)}>
@@ -32,7 +31,7 @@ function ResetItems({ ctx }: { ctx: Context }) {
               if (await run('resetGameSettings', { game, section: confirm })) set(null);
             }}
           >
-            확인
+            {confirm === 'pins' ? '모두 해제' : '초기화'}
           </button>
         </div>
       </div>
@@ -53,16 +52,16 @@ function ResetItems({ ctx }: { ctx: Context }) {
           on={() => set(key)}
         />
       ))}
-      {state?.connected && <p className="fly-note">초기화하려면 연결을 해제하세요.</p>}
+      {state?.connected && <p className="fly-note">연결 해제 후 초기화 가능</p>}
     </>
   );
 }
 
 const groups: [Group, IconName, string][] = [
   ['source', 'screen', '게임 출처'],
-  ['display', 'eye', '디스플레이 옵션'],
-  ['mods', 'sliders', '모드 옵션'],
-  ['alerts', 'bell', '알림 옵션'],
+  ['display', 'eye', '화면'],
+  ['mods', 'sliders', '모드'],
+  ['alerts', 'bell', '알림'],
 ];
 
 export function QuickSettings({ ctx }: { ctx: Context }) {
@@ -111,7 +110,6 @@ export function QuickSettings({ ctx }: { ctx: Context }) {
         >
           <Icon name={icon} size={17} />
           <span>{label}</span>
-          {id === 'source' && ctx.info?.installed && <small>STEAM</small>}
           <Icon name="arrow" size={14} />
         </button>
       ))}
@@ -143,8 +141,13 @@ export function QuickSettings({ ctx }: { ctx: Context }) {
       <div className="fly-divider" />
       <MenuAction icon="settings" title="전체 설정" on={() => ctx.open('general')} />
       {sub && (
-        <div className="menu-surface sub-fly" key={sub} onMouseEnter={cancel}>
-          <div className="fly-heading">{groups.find((g) => g[0] === sub)?.[2]}</div>
+        <div
+          className="menu-surface sub-fly"
+          key={sub}
+          role="group"
+          aria-label={groups.find(([id]) => id === sub)?.[2]}
+          onMouseEnter={cancel}
+        >
           {sub === 'source' && <SourcePanel ctx={ctx} />}
           {sub === 'display' && <GameDisplay ctx={ctx} />}
           {sub === 'mods' && (
@@ -157,13 +160,13 @@ export function QuickSettings({ ctx }: { ctx: Context }) {
             <>
               <SwitchRow
                 title="이 게임의 알림"
-                detail={state?.settings.toasts ? undefined : '전체 알림이 꺼져 있습니다.'}
+                detail={state && !state.settings.toasts ? '전체 알림 꺼짐' : undefined}
                 value={!o.mutedToasts.includes(game)}
                 on={() => toggleList('mutedToasts')}
               />
               <div className="fly-heading">알림 위치</div>
               <PositionPicker ctx={ctx} />
-              <MenuAction title="알림 설정" icon="bell" on={() => ctx.open('alerts')} />
+              <MenuAction title="전체 알림 설정" icon="bell" on={() => ctx.open('alerts')} />
             </>
           )}
         </div>

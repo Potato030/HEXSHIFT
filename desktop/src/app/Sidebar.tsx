@@ -83,6 +83,19 @@ export function Sidebar({
 }: Props) {
   const attached = !progress && playReady(snapshot);
   const plainOnly = !isTrainer(game) || currentGame.incompatible;
+  function playAction() {
+    if (plain) {
+      if (plainStatus === 'running') return '실행 중';
+      if (plainStatus === 'opening') return '실행 대기';
+      if (plain.id === 'bsg_eft') return '런처 열기';
+      return plain.installed ? '모드 없이 실행' : '상점 열기';
+    }
+    if (progress || snapshot?.scanning || snapshot?.connected) return endPlayLabel(snapshot, progress);
+    if (snapshot?.processRunning) return plainOnly ? '실행 중' : '실행 중인 게임에 연결';
+    if (source === 'local') return '등록된 게임 실행';
+    return canLaunch ? 'Steam에서 플레이' : '게임 출처 확인';
+  }
+  const playLabel = playAction();
   const sidebar = (items: LibraryGame[], favorite: boolean) => (
     <section className={favorite ? 'sidebar-favorites' : 'sidebar-others'}>
       <div className="library-label">
@@ -91,7 +104,7 @@ export function Sidebar({
         <span>{items.length}</span>
         {!favorite && options && (
           <button
-            title={options.librarySort === 'recent' ? '이름 순으로 정렬' : '최근 플레이 순으로 정렬'}
+            data-tooltip={options.librarySort === 'recent' ? '이름순 정렬' : '최근 플레이순 정렬'}
             aria-label="내 게임 정렬"
             onClick={() => change({ librarySort: options.librarySort === 'recent' ? 'title' : 'recent' })}
           >
@@ -105,12 +118,11 @@ export function Sidebar({
             key={item.id}
             className={'game-link ' + (item.id === currentGame.id && view !== 'library' ? 'selected' : '')}
             data-game={item.id}
-            title={item.title}
             disabled={(working && !progress) || progress?.phase === 'canceling' || opening || plainBusy}
             onClick={() => void openGame(item).catch(report)}
           >
             <GameArt item={item} kind="icon" />
-            <span>{item.title}</span>
+            <span data-tooltip={item.title} data-tooltip-clipped>{item.title}</span>
             {item.game === game && attached && <i className="status-dot connected" />}
           </button>
         ))}
@@ -121,33 +133,14 @@ export function Sidebar({
     <aside className="sidebar">
       <div className="selected-game">
         <GameArt item={currentGame} kind="icon" />
-        <span title={currentGame.title}>{currentGame.title}</span>
-        <button className="mini-options" aria-label="선택한 게임 설정" onClick={() => setSection('game')}>
+        <span data-tooltip={currentGame.title} data-tooltip-clipped>{currentGame.title}</span>
+        <button className="mini-options" aria-label="선택한 게임 설정" data-tooltip="게임 설정" onClick={() => setSection('game')}>
           <Icon name="more" size={15} />
         </button>
         <button
           className="mini-connect"
-          aria-label={
-            plain
-              ? plainStatus === 'running'
-                ? '실행 중'
-                : plainStatus === 'opening'
-                  ? '실행 대기'
-                  : plain.id === 'bsg_eft'
-                    ? '런처 열기'
-                    : plain.installed
-                      ? '모드 없이 실행'
-                      : '상점 열기'
-              : progress || snapshot?.scanning || snapshot?.connected
-                ? endPlayLabel(snapshot, progress)
-                : snapshot?.processRunning
-                  ? plainOnly ? '실행 중' : '실행 중인 게임에 연결'
-                  : source === 'local'
-                    ? '등록된 게임 실행'
-                    : canLaunch
-                      ? 'Steam에서 플레이'
-                      : '게임 출처 확인'
-          }
+          aria-label={playLabel}
+          data-tooltip={playLabel}
           disabled={
             plain
               ? plainBusy || plainStatus !== 'idle'

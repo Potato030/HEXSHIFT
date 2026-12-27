@@ -30,7 +30,7 @@ export function PlayControl({ ctx }: { ctx: Context }) {
     : running
       ? '실행 중인 게임에 연결'
       : canLaunch
-        ? (source === 'steam' ? 'Steam' : '등록된 실행 파일') + '에서 실행 후 자동 연결'
+        ? (source === 'steam' ? 'Steam' : '등록 파일') + ' 실행 후 연결'
         : '게임 출처 선택';
   const endLabel = endPlayLabel(state, progress);
   useEffect(() => {
@@ -86,7 +86,7 @@ export function PlayControl({ ctx }: { ctx: Context }) {
             <button
               className="connect-dropdown play-disconnect"
               aria-label={endLabel}
-              data-tip={endLabel}
+              data-tooltip={endLabel}
               disabled={progress?.phase === 'canceling' || (!progress && working && !state?.scanning)}
               onClick={ctx.endPlay}
             >
@@ -99,7 +99,7 @@ export function PlayControl({ ctx }: { ctx: Context }) {
               className="connect-button"
               aria-label={label}
               onClick={start}
-              data-tip={text}
+              data-tooltip={text}
               disabled={!state || working || (running && plainOnly)}
             >
               <Icon name="play" size={17} />
@@ -109,6 +109,7 @@ export function PlayControl({ ctx }: { ctx: Context }) {
               ref={dropdown}
               className="connect-dropdown"
               aria-label="게임 연결 메뉴"
+              data-tooltip="게임 출처"
               data-trigger="connect"
               aria-haspopup="menu"
               aria-expanded={open}
@@ -163,7 +164,7 @@ export function PlayControl({ ctx }: { ctx: Context }) {
                 aria-checked={installed ? chosen : undefined}
                 disabled={installed && locked}
                 data-store={id}
-                title={installed ? 'Steam에서 실행하도록 선택' : '공식 상점 열기'}
+                data-tooltip={installed ? 'Steam 선택' : '상점 열기'}
                 onClick={() => store(id)}
               >
                 <i>{chosen && <Icon name="check" size={17} />}</i>
@@ -187,7 +188,7 @@ export function PlayControl({ ctx }: { ctx: Context }) {
               aria-checked={source === 'local'}
               className="menu-action store-choice"
               disabled={locked}
-              title={local}
+              data-tooltip={local}
               onClick={() => {
                 ctx.selectSource('local');
                 setOpen(false);
@@ -219,16 +220,11 @@ export function PlayControl({ ctx }: { ctx: Context }) {
             >
               <span>
                 <Icon name="plus" size={16} />
-                게임 .exe 추가
+                {canLaunch ? '게임 .exe 추가' : executableName(game) + ' 추가'}
               </span>
-              <small>또는 여기에 파일 끌어 놓기</small>
             </button>
           )}
-          {running && isTrainer(game) ? (
-            <p className="fly-note">게임을 종료한 뒤 변경하세요.</p>
-          ) : !canLaunch && isTrainer(game) ? (
-            <p className="fly-note">{executableName(game)} 파일을 선택하세요.</p>
-          ) : null}
+          {running && isTrainer(game) && <p className="fly-note">게임 종료 후 변경 가능</p>}
         </div>
       )}
     </div>

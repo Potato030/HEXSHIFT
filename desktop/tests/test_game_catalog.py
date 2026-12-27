@@ -45,6 +45,13 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(rows, [dict(ROW, game=name) for name in ('alpha', 'zulu')])
         self.assertEqual(collect(self.root), (catalog, rows, files))
 
+    def test_single_line_feature_hints(self):
+        self.add('first', [dict(ROW, hint='룬 설정')], default=True)
+        self.assertEqual(collect(self.root)[1][0]['hint'], '룬 설정')
+        for hint in ('', '첫째\n둘째', 10):
+            self.add('first', [dict(ROW, hint=hint)], default=True)
+            self.reject('Invalid hint')
+
     def test_steam_id_and_default_are_unique(self):
         self.add('other')
         self.reject('Duplicate Steam app ID')

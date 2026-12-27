@@ -23,8 +23,7 @@ export function ToolDialogs({
             <li>제독 · 9999 / 9999 / 9999 / 30</li>
           </ul>
           <p className="modal-description">
-            런처에서 HEXSHIFT Leaders를 켜고 게임을 다시 시작하세요. 결정 탭에서 장군이나 제독을 모집할 수
-            있습니다.
+            런처에서 HEXSHIFT Leaders 켜기 → 게임 재시작 → 결정 탭에서 모집
           </p>
           <div className="eu4-confirm-actions">
             <button onClick={() => setLeadersOpen(false)}>닫기</button>

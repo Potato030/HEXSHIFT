@@ -170,9 +170,13 @@ namespace HEXSHIFT.Engine.Victoria3
 
         public override string Hint(Feature f)
         {
-            if (f.id == "V3_interests" && Connected && !widget.HasRegions)
-                return "게임의 전략 지역 정보를 찾을 수 없습니다.";
             return VictoriaActions.Explanation(f.id);
+        }
+
+        public override string UnavailableReason(Feature f)
+        {
+            return f.id == "V3_interests" && Connected && !widget.HasRegions
+                ? "전략 지역 정보 없음" : null;
         }
 
         static void CheckResult(string id, decimal value, bool on, VictoriaState before, VictoriaState after)

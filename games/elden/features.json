@@ -1,6 +1,7 @@
 [
   {
     "id": "god",
+    "hint": "피격과 피해 무시",
     "label": "무적 / 피격 무시",
     "group": "플레이어",
     "mode": "pending",
@@ -14,6 +15,7 @@
   },
   {
     "id": "hp",
+    "hint": "HP 소모 방지",
     "label": "무제한 HP",
     "group": "플레이어",
     "mode": "pending",
@@ -27,6 +29,7 @@
   },
   {
     "id": "fp",
+    "hint": "FP 소모 방지",
     "label": "무제한 FP",
     "group": "플레이어",
     "mode": "pending",
@@ -40,6 +43,7 @@
   },
   {
     "id": "stamina",
+    "hint": "스태미나 소모 방지",
     "label": "무한 스태미나",
     "group": "플레이어",
     "mode": "pending",
@@ -53,6 +57,7 @@
   },
   {
     "id": "weight",
+    "hint": "장비 무게를 0으로 고정",
     "label": "장비 무게 0",
     "group": "플레이어",
     "mode": "pending",
@@ -66,6 +71,7 @@
   },
   {
     "id": "drop",
+    "hint": "아이템 드롭 확률을 100%로 설정",
     "label": "100% 드롭률",
     "group": "플레이어",
     "mode": "pending",
@@ -79,6 +85,7 @@
   },
   {
     "id": "stealth",
+    "hint": "적의 감지 차단",
     "label": "스텔스 모드",
     "group": "플레이어",
     "mode": "pending",
@@ -92,7 +99,8 @@
   },
   {
     "id": "defense",
-    "label": "방어 배수 (%) · 10% 단위",
+    "hint": "방어 배수 설정",
+    "label": "방어 배수 (%)",
     "group": "플레이어",
     "mode": "pending",
     "step": 10,
@@ -105,6 +113,7 @@
   },
   {
     "id": "immunity",
+    "hint": "상태 이상 방지",
     "label": "모든 부정적 상태 면역",
     "group": "플레이어",
     "mode": "pending",
@@ -118,6 +127,7 @@
   },
   {
     "id": "runes",
+    "hint": "보유 룬 설정",
     "label": "룬 편집",
     "group": "인벤토리",
     "mode": "pending",
@@ -131,6 +141,7 @@
   },
   {
     "id": "rune_multiplier",
+    "hint": "룬 획득 배수 설정",
     "label": "룬 배수기",
     "group": "인벤토리",
     "mode": "pending",
@@ -144,6 +155,7 @@
   },
   {
     "id": "keep_runes",
+    "hint": "사망 시 보유 룬 유지",
     "label": "사망 시 룬 손실 없음",
     "group": "인벤토리",
     "mode": "pending",
@@ -157,6 +169,7 @@
   },
   {
     "id": "items",
+    "hint": "아이템 소모 방지",
     "label": "무제한 아이템 사용",
     "group": "인벤토리",
     "mode": "pending",
@@ -170,6 +183,7 @@
   },
   {
     "id": "max_hp",
+    "hint": "최대 HP 설정",
     "label": "최대 HP 편집",
     "group": "능력치",
     "mode": "pending",
@@ -183,6 +197,7 @@
   },
   {
     "id": "max_fp",
+    "hint": "최대 FP 설정",
     "label": "최대 FP 편집",
     "group": "능력치",
     "mode": "pending",
@@ -196,6 +211,7 @@
   },
   {
     "id": "max_stamina",
+    "hint": "최대 스태미나 설정",
     "label": "최대 스태미나 편집",
     "group": "능력치",
     "mode": "pending",
@@ -209,6 +225,7 @@
   },
   {
     "id": "level",
+    "hint": "레벨 설정",
     "label": "레벨 편집",
     "group": "능력치",
     "mode": "pending",
@@ -222,6 +239,7 @@
   },
   {
     "id": "vigor",
+    "hint": "생명력 설정",
     "label": "생명력 (활력)",
     "group": "능력치",
     "mode": "pending",
@@ -235,6 +253,7 @@
   },
   {
     "id": "mind",
+    "hint": "정신력 설정",
     "label": "정신력 (마음)",
     "group": "능력치",
     "mode": "pending",
@@ -248,6 +267,7 @@
   },
   {
     "id": "endurance",
+    "hint": "지구력 설정",
     "label": "지구력 (인내)",
     "group": "능력치",
     "mode": "pending",
@@ -261,6 +281,7 @@
   },
   {
     "id": "strength",
+    "hint": "근력 설정",
     "label": "근력 (힘)",
     "group": "능력치",
     "mode": "pending",
@@ -274,6 +295,7 @@
   },
   {
     "id": "dexterity",
+    "hint": "기량 설정",
     "label": "기량 (민첩성)",
     "group": "능력치",
     "mode": "pending",
@@ -287,6 +309,7 @@
   },
   {
     "id": "intelligence",
+    "hint": "지력 설정",
     "label": "지력 (지능)",
     "group": "능력치",
     "mode": "pending",
@@ -300,6 +323,7 @@
   },
   {
     "id": "faith",
+    "hint": "신앙 설정",
     "label": "신앙 (신념)",
     "group": "능력치",
     "mode": "pending",
@@ -313,6 +337,7 @@
   },
   {
     "id": "arcane",
+    "hint": "신비 설정",
     "label": "신비 (비전)",
     "group": "능력치",
     "mode": "pending",
@@ -326,6 +351,7 @@
   },
   {
     "id": "horse_hp",
+    "hint": "탈것의 HP 유지",
     "label": "무제한 말 HP",
     "group": "탈것",
     "mode": "pending",
@@ -339,7 +365,8 @@
   },
   {
     "id": "one_hit",
-    "label": "초강력 데미지 / 원 히트 킬",
+    "hint": "한 번의 공격으로 적 처치",
+    "label": "일격 처치",
     "group": "적",
     "mode": "pending",
     "step": 1,
@@ -352,6 +379,7 @@
   },
   {
     "id": "damage",
+    "hint": "공격 피해 배수 설정",
     "label": "피해 배수",
     "group": "적",
     "mode": "pending",
@@ -365,7 +393,8 @@
   },
   {
     "id": "freeze_time",
-    "label": "시간대 고정 (날짜 고정)",
+    "hint": "게임 시간 고정",
+    "label": "시간대 고정",
     "group": "게임",
     "mode": "pending",
     "step": 1,
@@ -378,6 +407,7 @@
   },
   {
     "id": "advance_time",
+    "hint": "게임 시간 1시간 진행",
     "label": "1시간 앞으로 이동",
     "group": "게임",
     "mode": "pending",
@@ -391,6 +421,7 @@
   },
   {
     "id": "speed",
+    "hint": "게임 배속 설정",
     "label": "게임 속도",
     "group": "게임",
     "mode": "pending",
@@ -404,6 +435,7 @@
   },
   {
     "id": "freeze_enemies",
+    "hint": "적 이동 정지",
     "label": "적들의 위치 고정",
     "group": "게임",
     "mode": "pending",

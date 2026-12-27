@@ -16,7 +16,7 @@ namespace HEXSHIFT.Engine
     // Public data shared with the desktop. The build assigns ownership from the module's directory.
     public sealed class Feature
     {
-        public string id, label, group, game, mode, status, kind, unitLabel, warning;
+        public string id, label, group, game, mode, status, kind, unitLabel, warning, hint;
         public decimal step, min, max, value;
         public int unitScale, defaultKey, defaultMod, decreaseKey, decreaseMod;
         public bool canStopBusy;
@@ -27,7 +27,7 @@ namespace HEXSHIFT.Engine
 
     public sealed class GameSpec
     {
-        public string kind, installDir, executable, profile, pendingHint, legacyKey, saveExtension;
+        public string kind, installDir, executable, profile, legacyKey, saveExtension;
         public bool confirmSolo, integers, repeat, diagnostics, assistedLaunch;
     }
 
@@ -92,7 +92,7 @@ namespace HEXSHIFT.Engine
         {
             get
             {
-                return Connected ? "직접 연결 · " + Country : "게임 실행됨 · 트레이너 연결 전";
+                return Connected ? "직접 연결 · " + Country : "게임 실행 중";
             }
         }
 
@@ -146,7 +146,18 @@ namespace HEXSHIFT.Engine
 
         public virtual string Hint(Feature feature)
         {
-            return "";
+            return feature.hint ?? feature.label;
+        }
+
+        public virtual string Warning(Feature feature)
+        {
+            return feature.warning;
+        }
+
+        // A temporary block describes the disabled action, not the feature.
+        public virtual string UnavailableReason(Feature feature)
+        {
+            return null;
         }
 
         public virtual string Hold(string id)
@@ -232,11 +243,6 @@ namespace HEXSHIFT.Engine
         public override bool Ready(Feature f)
         {
             return false;
-        }
-
-        public override string Hint(Feature f)
-        {
-            return Spec.pendingHint ?? "치트 미구현";
         }
 
         public override Task Connect(Process process, string path, CancellationToken cancellation)

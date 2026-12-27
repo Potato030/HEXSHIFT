@@ -8,6 +8,9 @@ import { GameDisplay, GameKeys, SourcePanel } from './GamePreferences';
 import { PositionPicker, Volume } from '../notifications/Preferences';
 import { Sessions } from '../sessions/Sessions';
 import { UpdateBlock } from '../updates/UpdateBlock';
+const themeNames: Record<DesktopOptions['theme'], string> = {
+  mint: '민트', violet: '보라', blue: '파랑', amber: '주황',
+};
 export function Settings({ ctx, section, close }: { ctx: Context; section: Section; close: () => void }) {
   const { options: o, change, state, run, working, game } = ctx;
   const ref = useRef<HTMLDivElement>(null);
@@ -15,9 +18,8 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
   const disabled = !state || working;
   const flag = (
     key: 'minimizeOnClose' | 'alwaysOnTop' | 'startInLibrary' | 'reduceMotion' | 'contrast' | 'largeText',
-    title: string,
-    detail?: string
-  ) => <SwitchRow title={title} detail={detail} value={o[key]} on={(value) => change({ [key]: value })} />;
+    title: string
+  ) => <SwitchRow title={title} value={o[key]} on={(value) => change({ [key]: value })} />;
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     ref.current?.focus();
@@ -64,9 +66,7 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
       <div className="pref-scroll" ref={content}>
         <div className="pref-content">
           <div className="settings-heading">
-            <div>
-              <h1>{sections.find(([key]) => key === section)?.[1]}</h1>
-            </div>
+            <h1>{sections.find(([key]) => key === section)?.[1]}</h1>
           </div>
           {section === 'general' && (
             <>
@@ -74,21 +74,21 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
               {flag('alwaysOnTop', '항상 위에 표시')}
               {flag('startInLibrary', '라이브러리에서 시작')}
               <UpdateBlock ctx={ctx} />
-              <SettingLine label="HEXSHIFT 종료">
+              <div className="pref-line">
                 <button
                   className="fine-button"
                   disabled={working}
                   onClick={() => void window.hexshift.windowAction('quit').catch(ctx.report)}
                 >
-                  앱 종료
+                  HEXSHIFT 종료
                 </button>
-              </SettingLine>
+              </div>
             </>
           )}
           {section === 'custom' && (
             <>
               <SwitchRow
-                title="전체 단축키 사용"
+                title="전체 단축키"
                 disabled={disabled}
                 value={!!state?.settings.hotkeys}
                 on={(hotkeys) => void run('setPreferences', { hotkeys })}
@@ -104,10 +104,11 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
               </SettingLine>
               <SettingLine label="테마">
                 <div className="theme-choices">
-                  {(['mint', 'violet', 'blue', 'amber'] as DesktopOptions['theme'][]).map((theme, i) => (
+                  {(Object.keys(themeNames) as DesktopOptions['theme'][]).map((theme) => (
                     <button
                       key={theme}
-                      aria-label={['민트', '보라', '파랑', '주황'][i]}
+                      aria-label={themeNames[theme]}
+                      data-tooltip={themeNames[theme]}
                       className={'tone-' + theme}
                       aria-pressed={o.theme === theme}
                       onClick={() => change({ theme })}
@@ -179,21 +180,21 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
                   ))}
                 </select>
               </SettingLine>
-              <SettingLine label="미리보기">
-                <button
-                  className="fine-button"
-                  onClick={() => void window.hexshift.previewNotice().catch(ctx.report)}
-                >
-                  테스트 알림
-                </button>
-              </SettingLine>
               <SettingLine label="최근 알림">
-                <button className="fine-button" disabled={!ctx.events.length} onClick={ctx.clearEvents}>
-                  지우기
-                </button>
+                <div className="review-actions">
+                  <button
+                    className="fine-button"
+                    onClick={() => void window.hexshift.previewNotice().catch(ctx.report)}
+                  >
+                    미리보기
+                  </button>
+                  <button className="fine-button" disabled={!ctx.events.length} onClick={ctx.clearEvents}>
+                    지우기
+                  </button>
+                </div>
               </SettingLine>
               {ctx.events.map((v, i) => (
-                <SettingLine key={i} label={v.heading} detail={v.message}>
+                <SettingLine key={i} label={v.heading} detail={v.message !== v.heading ? v.message : undefined}>
                   <time>{new Date(v.time).toLocaleTimeString('ko-KR')}</time>
                 </SettingLine>
               ))}
@@ -202,7 +203,7 @@ export function Settings({ ctx, section, close }: { ctx: Context; section: Secti
         </div>
       </div>
       <div className="modal-heading settings-close">
-        <button type="button" className="icon-button" onClick={close} aria-label="설정 닫기">
+        <button type="button" className="icon-button" onClick={close} aria-label="설정 닫기" data-tooltip="닫기">
           <Icon name="close" size={17} />
         </button>
       </div>

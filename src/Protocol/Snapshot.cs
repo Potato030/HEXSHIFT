@@ -33,6 +33,7 @@ namespace HEXSHIFT.Engine
         {
             var module = catalog.Modules[f.game];
             var hold = module.Hold(f.id);
+            bool ready = Ready(f);
             var hotkey = module.Spec.kind == "trainer" ? DescribeBinding(BindingKey(f)) : null;
             return new
             {
@@ -45,7 +46,7 @@ namespace HEXSHIFT.Engine
                 f.unitLabel,
                 f.targets,
                 f.targetIndex,
-                f.warning,
+                warning = module.Warning(f),
                 canStopBusy = module.CanStopBusy(f),
                 status = hold != null ? "experimental-validation-hold" : f.status,
                 f.step,
@@ -54,13 +55,15 @@ namespace HEXSHIFT.Engine
                 f.value,
                 f.unitScale,
                 enabled = f.game == game && module.Enabled(f),
-                ready = Ready(f),
+                ready,
+                unavailableReason = !ready && f.game == game && module.Connected
+                    ? hold ?? module.UnavailableReason(f) : null,
                 current = f.game == game ? module.Current(f) : null,
                 hotkey,
                 stepKeys = f.decreaseKey > 0,
                 decreaseHotkey = f.decreaseKey > 0 ? DescribeBinding(BindingKey(f) + ":decrease") : null,
                 pinned = settings.Pins.Contains(f.game + ":" + f.id),
-                hint = hold ?? module.Hint(f)
+                hint = module.Hint(f)
             };
         }
 

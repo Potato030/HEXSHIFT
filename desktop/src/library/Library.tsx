@@ -21,7 +21,7 @@ export function Star({ on, toggle, title }: { on: boolean; toggle: () => void; t
       className="favorite-btn"
       aria-pressed={on}
       aria-label={title + ' ' + label}
-      title={label}
+      data-tooltip={label}
       onClick={toggle}
     >
       <Icon name="star" size={18} />
@@ -76,7 +76,7 @@ export function Library({ items, options: o, query, setQuery, change, open, star
         <div className="library-group layout-group" role="group" aria-label="라이브러리 보기">
           <button
             aria-label="격자 보기"
-            title="격자 보기"
+            data-tooltip="격자 보기"
             aria-pressed={o.libraryLayout === 'grid'}
             onClick={() => change({ libraryLayout: 'grid' })}
           >
@@ -84,7 +84,7 @@ export function Library({ items, options: o, query, setQuery, change, open, star
           </button>
           <button
             aria-label="목록 보기"
-            title="목록 보기"
+            data-tooltip="목록 보기"
             aria-pressed={o.libraryLayout === 'list'}
             onClick={() => change({ libraryLayout: 'list' })}
           >
@@ -140,7 +140,6 @@ export function Library({ items, options: o, query, setQuery, change, open, star
             즐겨찾기
           </button>
         </div>
-        <span className="library-sort-label">정렬 기준</span>
         <div className="library-group" role="group" aria-label="정렬 기준">
           <button aria-pressed={o.librarySort === 'recent'} onClick={() => change({ librarySort: 'recent' })}>
             최근 플레이한 게임
@@ -197,20 +196,19 @@ export function Library({ items, options: o, query, setQuery, change, open, star
                       className="open-game"
                       disabled={working}
                       onClick={() => open(item)}
-                      title={item.title}
                     >
                       <span className="library-image">
                         <GameArt item={item} kind={o.libraryLayout === 'grid' ? 'cover' : 'header'} />
                       </span>
-                      <strong>{item.title}</strong>
-                      <span className="library-genres">
+                      <strong data-tooltip={item.title} data-tooltip-clipped>{item.title}</strong>
+                      <span className="library-genres" data-tooltip={item.genres} data-tooltip-clipped>
                         {item.genres ||
                           (item.minutes == null
                             ? ''
                             : (item.minutes / 60).toLocaleString('ko', { maximumFractionDigits: 1 }) +
                               '시간 플레이')}
                       </span>
-                      <span className="library-platform" title={item.source}>
+                      <span className="library-platform" data-tooltip={item.source}>
                         {item.source === 'Steam' ? (
                           <SteamMark />
                         ) : (
@@ -312,10 +310,10 @@ export function PlainGame({
           <GameArt item={item} kind="cover" />
         </div>
         <div className="game-heading">
-          <h1 title={item.title}>{item.title}</h1>
+          <h1 data-tooltip={item.title} data-tooltip-clipped>{item.title}</h1>
           <div className="play-control toolbar" ref={ref}>
             <div className="connect-pill">
-              <button className="connect-button" title={running ? '실행 중' : action} disabled={loading || running} onClick={play}>
+              <button className="connect-button" data-tooltip={running || loading ? undefined : action} disabled={loading || running} onClick={play}>
                 {loading ? <span className="spinner small" aria-hidden="true" /> : !running && (
                   <Icon name={item.installed ? 'play' : 'external'} size={17} />
                 )}
@@ -324,6 +322,7 @@ export function PlainGame({
               <button
                 className="connect-dropdown"
                 aria-label="게임 출처"
+                data-tooltip="게임 출처"
                 aria-expanded={show}
                 onClick={() => set(!show)}
               >
@@ -355,14 +354,14 @@ export function PlainGame({
           <div className="favorite-alert">
             <Star on={item.favorite} title={item.title} toggle={star} />
           </div>
-          <button className="action-circle" aria-label="게임 설정" title="게임 설정" onClick={settings}>
+          <button className="action-circle" aria-label="게임 설정" data-tooltip="게임 설정" onClick={settings}>
             <Icon name="more" />
           </button>
         </div>
         <dl className="game-facts" aria-label="게임 정보">
           <div>
             <dt>게임 출처</dt>
-            <dd title={item.source}>
+            <dd data-tooltip={item.source} data-tooltip-clipped>
               {item.source === 'Steam' && <SteamMark />}
               {item.source}
             </dd>
@@ -383,7 +382,7 @@ export function PlainGame({
           </div>
           <div>
             <dt>장르</dt>
-            <dd title={item.genres}>{item.genres || '-'}</dd>
+            <dd data-tooltip={item.genres} data-tooltip-clipped>{item.genres || '-'}</dd>
           </div>
         </dl>
       </header>

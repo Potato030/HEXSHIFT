@@ -5,9 +5,6 @@ namespace HEXSHIFT.Engine {
  sealed partial class Eu4Module {
   CancellationTokenSource officerRequest;
   static bool IsOfficer(string id){return id=="EU4_general"||id=="EU4_admiral";}
-  static string OfficerHint(string id){
-   return "게임 내부에서 무료 모집 · "+Eu4Leader.Command(id)+" · 일시정지 후 사용하세요.";
-  }
   async Task Recruit(Feature f){
    int type=f.id=="EU4_general"?0:1;
    var data=eu4Data;long player=eu4Player;string tag=country;
@@ -30,7 +27,7 @@ namespace HEXSHIFT.Engine {
       throw new InvalidOperationException("1명이 추가됐지만 능력치가 다릅니다. 추가 모집 전 명단을 확인하세요.");
      if(data.Value(dip)!=oldDip||data.Value(mil)!=oldMil)
       throw new InvalidOperationException("1명이 추가됐지만 군사력 또는 외교력이 달라졌습니다. 점수를 확인하세요.");
-     Notice(f.label,"1명 모집 확인 · 능력치 확인 · 비용 0",false);
+     Notice(f.label,"1명 모집 완료",false);
     }finally{officerRequest=null;busy=false;}
    }
   }

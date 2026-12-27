@@ -23,7 +23,7 @@ export function HotkeyModal({
       if (result) onClose();
       else {
         setSaving(false);
-        setError('단축키를 저장하지 못했습니다. 다른 조합을 선택해 주세요.');
+        setError('단축키 저장 실패 · 다른 조합을 선택하세요.');
       }
     },
     [feature.id, decrease, run, onClose]
@@ -80,7 +80,7 @@ export function HotkeyModal({
     <Modal title="단축키 지정" onClose={onClose}>
       <p className="modal-description">{feature.label}{feature.stepKeys && (decrease ? ' 감소' : ' 증가')}</p>
       <div className="key-capture">
-        <strong>{saving ? '저장 중…' : '조합을 직접 누르거나 아래에서 선택하세요'}</strong>
+        <strong>{saving ? '저장 중…' : binding?.label ? '현재 ' + binding.label : '키를 누르세요'}</strong>
         <div className="mod-choices" role="group" aria-label="보조키 복수 선택">
           {choices.map(([name, bit]) => (
             <button
@@ -97,7 +97,6 @@ export function HotkeyModal({
             </button>
           ))}
         </div>
-        <span>현재 {binding?.label || '지정된 단축키 없음'}</span>
       </div>
       <div className="pad-choices" role="group" aria-label="숫자패드 선택 즉시 저장">
         {[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((n) => (
@@ -112,16 +111,10 @@ export function HotkeyModal({
         ))}
       </div>
       {error && <p className="field-error">{error}</p>}
-      <div className="key-instructions">
-        <span>
-          <kbd>Esc</kbd> 취소
-        </span>
-        <span>
-          <kbd>Delete</kbd> 지정 해제
-        </span>
-      </div>
       <button
         className="secondary-button full-width"
+        data-tooltip="Delete"
+        aria-keyshortcuts="Delete"
         disabled={saving || !binding}
         onClick={() => void save(0, 0)}
       >

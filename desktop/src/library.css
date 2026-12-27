@@ -62,9 +62,8 @@
 .store-choice i.outbound{border-radius:50%;background:#ffffff18;width:24px;height:24px}
 .store-mark{width:20px;height:20px;font-size:14px;line-height:1;font-family:'Segoe UI',sans-serif;display:grid;place-items:center;color:#202225;background:#fff;border-radius:4px;font-weight:850}
 .store-mark.steam{border-radius:6px}
-.game-file.drop-path{width:100%;margin:8px 0;display:flex;flex-direction:column;gap:2px;padding:11px 10px;border-radius:12px}
+.game-file.drop-path{width:100%;margin:8px 0;padding:11px 10px;border-radius:12px}
 .game-file.drop-path span{display:flex;align-items:center;gap:10px;font-size:14px}
-.game-file.drop-path small{font-size:12px;color:#b5b5b8}
 .play-control .fly-note{margin:10px 10px 6px;font-size:13px;line-height:1.6;color:#adb1b7;display:block;white-space:normal;overflow:visible}
 @media(max-height:730px){
   .play-control .pop-connect{top:calc(100% + 4px);max-height:calc(100vh - 208px)}
@@ -164,7 +163,6 @@
 .library-search input::placeholder{color:#b1b7bc}
 .library-search button{font-weight:600;background:#e3e5e8;color:#191b1d;border-radius:20px;padding:0 17px;height:40px}
 .library-filters{gap:12px;flex-wrap:wrap;margin-bottom:22px}
-.library-sort-label{padding-left:15px;border-left:1px solid #ffffff19;color:#a5a9af;font-size:13px}
 .only-plain{margin-left:auto;border-radius:18px;padding:10px 14px;color:#a7aeb4;font-size:12px;gap:6px}
 .only-plain:hover{background:#ffffff0c}
 .collection-section{margin:0 0 25px}
@@ -215,7 +213,6 @@
   .collection-grid .library-platform span{display:inline}
   .collection-list .library-platform{justify-self:center}
   .library-group button{padding:0 12px;font-size:12px}
-  .library-sort-label{font-size:12px}
   .library-filters{gap:9px}
   .collection{padding:22px 20px 42px}
   .only-plain{padding:9px}
