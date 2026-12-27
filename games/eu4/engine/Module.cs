@@ -57,12 +57,10 @@ namespace HEXSHIFT.Engine
         Eu4Data eu4Data;
         public override string Hint(Feature f)
         {
-            if (IsOfficer(f.id))
-                return OfficerHint(f.id);
-            if (f.id == "EU4_pp")
-                return "현재 값에 더합니다 (0~100). 게임이 세력 투사를 다시 계산하면 바뀔 수 있습니다.";
-            string unit = f.id == "EU4_manpower" ? "1 = 1,000명" : f.id == "EU4_sailors" ? "1 = 1명 · 현재 선원 수에 더할 값" : Eu4Data.Resource(f.id).Absolute ? "최종 수치 설정" : "현재 수치에 더할 값";
-            return unit;
+            if (IsOfficer(f.id)) return f.label;
+            if (f.id == "EU4_manpower") return "인력 추가 (천 명 단위)";
+            if (f.id == "EU4_pp") return "세력 투사 추가 (최대 100)";
+            return f.label + (Eu4Data.Resource(f.id).Absolute ? " 설정" : " 추가");
         }
 
         public override void Disconnect()

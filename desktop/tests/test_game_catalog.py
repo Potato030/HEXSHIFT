@@ -45,6 +45,30 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(rows, [dict(ROW, game=name) for name in ('alpha', 'zulu')])
         self.assertEqual(collect(self.root), (catalog, rows, files))
 
+    def test_single_line_feature_hints(self):
+        self.add('first', [dict(ROW, hint='룬 설정')], default=True)
+        self.assertEqual(collect(self.root)[1][0]['hint'], '룬 설정')
+        for hint in ('', '첫째\n둘째', 10):
+            self.add('first', [dict(ROW, hint=hint)], default=True)
+            self.reject('Invalid hint')
+
+    def test_effect_templates_are_scoped_to_each_module(self):
+        self.add('first', [dict(ROW, effect={'text': '레벨 {value} 설정'})], default=True)
+        self.add('second', [dict(ROW, effect={'text': '선원 {value} {change}', 'unit': '명'})], steamId='101')
+        catalog, rows, _ = collect(self.root)
+        self.assertEqual(catalog['games']['first']['effects']['test']['text'], '레벨 {value} 설정')
+        self.assertEqual(catalog['games']['second']['effects']['test']['unit'], '명')
+        self.assertTrue(all('effect' not in row for row in rows))
+        for effect in (None, {}, {'text': '수치'}, {'text': '{input}'}, {'text': '{target} {value}'},
+                       {'text': '{value}\n추가'}, {'text': '{value}', 'scale': False},
+                       {'text': '{value}', 'negative': '{value}{value}'}):
+            self.add('first', [dict(ROW, effect=effect)], default=True)
+            self.reject('Invalid effect')
+        self.add('first', [dict(ROW, min=-10, effect={'text': '잔액 {value} 추가'})], default=True)
+        self.reject('Invalid effect direction')
+        self.add('first', default=True, effects={})
+        self.reject('Declare effects on individual features')
+
     def test_steam_id_and_default_are_unique(self):
         self.add('other')
         self.reject('Duplicate Steam app ID')

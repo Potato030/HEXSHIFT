@@ -1,14 +1,22 @@
 import type { Context } from '../controlModel';
 export function UpdateBlock({ ctx }: { ctx: Context }) {
   const update = ctx.update;
+  const versionHint =
+    update?.status === 'current'
+      ? update.latest === update.current ? '최신' : '업데이트 없음'
+      : update?.latest && update.latest !== update.current
+        ? '최신 버전 ' + update.latest
+        : null;
   return (
     <section className="update-info" aria-live="polite">
       <div>
         <strong>
           설치 버전 {update?.current || '…'}
-          {update?.latest && '  ·  최신 버전 ' + update.latest}
+          {versionHint && ' · ' + versionHint}
         </strong>
-        <p>{update?.description || '버전 정보를 확인하고 있습니다.'}</p>
+        {update?.description && !['checking', 'current'].includes(update.status) && (
+          <p>{update.description}</p>
+        )}
       </div>
       <button
         className="fine-button"

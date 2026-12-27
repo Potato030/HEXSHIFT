@@ -58,6 +58,11 @@ def run():
                 assert expected.get('unitLabel') == actual.get('unitLabel')
                 assert expected.get('targets') == actual.get('targets') and actual['targetIndex'] == 0
                 assert expected.get('warning') == actual.get('warning')
+                if expected['game'] == 'eu5':
+                    if expected['id'] in ('culture_tradition', 'culture_influence'):
+                        assert actual['warning'] == '같은 문화의 AI 국가에도 적용'
+                    elif expected['id'] == 'B8':
+                        assert not actual['warning']  # No legacy shared market selected in this fixture.
                 assert expected.get('canStopBusy', False) == actual['canStopBusy']
                 assert actual['stepKeys'] is ('decreaseKey' in expected)
                 for slot, prefix in [('hotkey', 'default'), ('decreaseHotkey', 'decrease')]:
@@ -66,8 +71,13 @@ def run():
                         assert actual[slot]['mod'] == expected.get(prefix + 'Mod', 0)
                     elif prefix == 'decrease':
                         assert actual[slot] is None
+                hint = actual['hint']
+                assert hint.strip() and '\n' not in hint and '재검증 대기' not in hint, (expected['id'], hint)
+                if expected.get('hint'):
+                    assert hint == expected['hint']
+                assert not actual['unavailableReason']  # No game connected in this fixture.
                 if held:
-                    assert not actual['ready'] and '재검증 대기' in actual['hint']
+                    assert not actual['ready']
             catalog = json.loads((BUNDLE / 'resources/catalog.json').read_text(encoding='utf-8-sig'))
             assert state['game'] == catalog['defaultGame']
             assert set(state['settings']['paths']) == set(catalog['games'])

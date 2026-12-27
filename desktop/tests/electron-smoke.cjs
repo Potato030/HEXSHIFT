@@ -171,15 +171,34 @@ app.whenReady().then(async()=>{
     if(event.level==='error'||event.level===3){errors.push(event.message);console.error(event.message);}
   });
   window.webContents.on('render-process-gone',(_e,details)=>errors.push(JSON.stringify(details)));
-  await window.loadFile(path.join(root,'dist/index.html'));await pause(500);
+  // Exercise the local bundle with the test session offline, including its first font load.
+  window.webContents.session.enableNetworkEmulation({offline:true});
+  try{
+    await window.loadFile(path.join(root,'dist/index.html'));await pause(500);
+    await window.webContents.executeJavaScript(`(async()=>{
+      const firstLabel=()=>document.querySelector('[data-feature=A1] .feature-name > span');
+      for(let i=0;i<60&&!firstLabel();i++)await new Promise(resolve=>setTimeout(resolve,50));
+      const label=firstLabel();
+      if(!label)throw Error('Missing Korean feature label');
+      const style=getComputedStyle(label),family='HEXSHIFT Feature';
+      const font=style.fontWeight+' '+style.fontSize+' "'+family+'"';
+      await document.fonts.ready;
+      // check() alone also succeeds when no matching @font-face was declared.
+      const faces=await document.fonts.load(font,label.textContent);
+      if(style.fontFamily.split(',')[0].trim().replace(/["']/g,'')!==family ||
+         !faces.length || !document.fonts.check(font,label.textContent) ||
+         !faces.every(face=>face.status==='loaded' && face.family.replace(/["']/g,'')===family))
+        throw Error('The Korean feature font did not load offline');
+    })()`);
+  }finally{window.webContents.session.disableNetworkEmulation();}
   const eu5Rows=(await engine.request('snapshot')).features.filter(f=>f.game==='eu5');
   const eu5Count=eu5Rows.length;
   if(eu5Count!==57)throw Error('Unexpected EU5 row count: '+eu5Count);
   const unlocked=eu5Rows.filter(f=>/^A(1[2-9]|20)$/.test(f.id));
   if(unlocked.length!==9||unlocked.some(f=>f.status==='experimental-validation-hold'))throw new Error('Test channel still holds country modifiers');
   if(!await window.webContents.executeJavaScript(`!document.querySelector('.modifier-session-notice') && !document.querySelector('.test-badge')`))throw new Error('Integrated release identity missing');
-  const food=await engine.request('snapshot').then(state=>state.features.find(f=>f.game==='eu5'&&f.id==='A11'));
-  if(!food||food.status==='experimental-validation-hold'||!food.hint.includes('반복 실행과 꺼짐 후 중단 확인')||!food.hint.includes('부족한 식량의 실제 충전량은 미검증'))throw new Error('Food availability/validation scope is incorrect');
+  const food=eu5Rows.find(f=>f.id==='A11');
+  if(!food||food.status==='experimental-validation-hold'||food.hint!=='영지·지상군 식량 매일 보급')throw new Error('Food availability or compact hint is incorrect');
   const dragLayout=await window.webContents.executeJavaScript(`({ratio:devicePixelRatio,titlebar:getComputedStyle(document.querySelector('.titlebar')).getPropertyValue('-webkit-app-region'),search:getComputedStyle(document.querySelector('.global-search')).getPropertyValue('-webkit-app-region'),button:getComputedStyle(document.querySelector('.back-button')).getPropertyValue('-webkit-app-region'),width:innerWidth,height:innerHeight})`);
   // The GitHub runner can constrain a 1440px window to a smaller screen.
   // Sample the actual gap between controls, not a fixed x coordinate inside search.
@@ -200,6 +219,35 @@ app.whenReady().then(async()=>{
   if((nativeFrame.style&0x40000)===0||(nativeFrame.style&0x10000)===0)throw new Error('Native resize/maximize style missing');
   if(nativeFrame.hits[0]!==2 || nativeFrame.hits[2]===2 || nativeFrame.hits[3]===2)throw new Error('Titlebar is not native HTCAPTION: '+native.stdout);
   const results=[];
+  function checkHotkeyLayout(paired){
+    const measure=button=>{
+      const box=button.getBoundingClientRect(),row=button.closest('.feature-row').getBoundingClientRect();
+      if(!box.width || !box.height || button.scrollWidth>button.clientWidth+1 || button.scrollHeight>button.clientHeight+1 ||
+         box.left<row.left-1 || box.right>row.right+1 || box.top<row.top-1 || box.bottom>row.bottom+1)
+        throw Error('Clipped shortcut at '+innerWidth+': '+button.innerText);
+      return box;
+    };
+    if(!paired){
+      const short=measure(document.querySelector('[data-feature=A1] .hotkey-button'));
+      const unassigned=measure(document.querySelector('[data-feature=A2] .hotkey-button'));
+      if(short.width>=unassigned.width)throw Error('Num 8 and 단축키 지정 must fit their own labels at '+innerWidth);
+      return;
+    }
+    for(const keys of document.querySelectorAll('.step-keys')){
+      const [up,down]=keys.querySelectorAll('.hotkey-button');
+      const a=measure(up),b=measure(down);
+      if(down.innerText.length>up.innerText.length+2 && b.width<=a.width)
+        throw Error('Shortcut pair uses a fixed width: '+keys.innerText);
+      // Force a line break independent of the runner's screen size, then restore the fixture.
+      const previous=keys.style.maxWidth;
+      try{
+        keys.style.maxWidth=Math.ceil(Math.max(a.width,b.width)+1)+'px';
+        const first=measure(up),second=measure(down);
+        if(second.top<first.bottom-1 || second.bottom>keys.getBoundingClientRect().bottom+1 || keys.scrollWidth>keys.clientWidth+1)
+          throw Error('Wrapped shortcut pair overlaps or overflows: '+keys.innerText);
+      }finally{keys.style.maxWidth=previous;}
+    }
+  }
   for(const [width,height] of [[1440,900],[1920,1080],[960,620],[1000,650],[1200,700],[1201,700],[1600,900],[1920,1080]]){
     window.setSize(width,height);
     // The runner may constrain the native window, and hidden renderers can
@@ -216,6 +264,23 @@ app.whenReady().then(async()=>{
     if(!state.text.includes('두카트'))throw new Error('Feature list missing: '+state.text.slice(0,200));
     if(state.scrollWidth>state.width)throw new Error('Horizontal overflow: '+JSON.stringify({...state,text:undefined}));
     if(state.bridge!=='function'||state.node!=='undefined')throw new Error('Bridge isolation failure');
+    state.visibleFeatureNames=await window.webContents.executeJavaScript(`(async()=>{
+      await document.fonts.ready;
+      const pane=document.querySelector('.feature-scroll').getBoundingClientRect();
+      const labels=Array.from(document.querySelectorAll('.feature-name > span')).filter(label=>{
+        const row=label.closest('.feature-row').getBoundingClientRect();
+        return row.top>=pane.top && row.bottom<=pane.bottom;
+      });
+      if(!labels.length)throw Error('No visible feature labels at '+innerWidth);
+      for(const label of labels){
+        const family=getComputedStyle(label).fontFamily.split(',')[0].trim().replace(/["']/g,'');
+        if(family!=='HEXSHIFT Feature')throw Error('Wrong feature font: '+family);
+        if(!label.clientWidth || !label.clientHeight || label.scrollWidth>label.clientWidth+1 || label.scrollHeight>label.clientHeight+1)
+          throw Error('Feature name clipped at '+innerWidth+': '+label.textContent);
+      }
+      return labels.length;
+    })()`);
+    await window.webContents.executeJavaScript(`(${checkHotkeyLayout.toString()})(false)`);
     const searchBox=await window.webContents.executeJavaScript(`(()=>{
       const label=document.querySelector('.global-search'),hint=label.querySelector('kbd');
       const bar=label.closest('.titlebar').getBoundingClientRect(),box=label.getBoundingClientRect();
@@ -240,6 +305,15 @@ app.whenReady().then(async()=>{
   const evaluate=code=>window.webContents.executeJavaScript(code).catch(error=>{throw Error(code+' '+error.message);});
   async function click(selector) {
     await evaluate("document.querySelector("+JSON.stringify(selector)+").click()");await pause(95);
+  }
+  async function clickBack(label) {
+    await verify(`(()=>{
+      const button=document.querySelector('.back-button:enabled');
+      if(!button||button.ariaLabel!==${JSON.stringify(label)}||button.dataset.tooltip!==button.ariaLabel)return false;
+      const box=button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
+    })()`,'Missing or obscured Back action: '+label);
+    await click('.back-button');
   }
   async function verify(code,reason) {if(!await evaluate(code)) throw Error(reason);}
   // Inspect the same rows before and after a state change, allowing the user to scroll.
@@ -355,6 +429,135 @@ app.whenReady().then(async()=>{
   await verify("document.activeElement===document.querySelector('.global-search input') && !document.querySelector('.global-search kbd').clientWidth","Ctrl+F should focus search and make room for the query");
   await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
   await verify("document.activeElement!==document.querySelector('.global-search input') && document.querySelector('.global-search kbd').clientWidth>0","Escape should restore the shortcut hint");
+  function yellowInfo(node){
+    const [r,g,b]=getComputedStyle(node).color.match(/\d+/g).map(Number);
+    return r>=190 && g>=150 && r>=g && g>b+30;
+  }
+  async function checkFeatureHints(rows){
+    const controls=await evaluate(`Array.from(document.querySelectorAll('[data-feature] .feature-info'),button=>({
+      id:button.closest('[data-feature]').dataset.feature, label:button.ariaLabel,
+      closed:button.ariaExpanded==='false' && !button.hasAttribute('aria-describedby'),
+      popup:button.hasAttribute('title') || button.getAttributeNames().some(name=>name.startsWith('data-tooltip'))
+    }))`);
+    if(controls.length!==rows.length)throw Error('Missing info controls');
+    for(const row of rows){
+      const info=controls.find(item=>item.id===row.id);
+      if(!info?.closed || info.popup || !info.label?.includes(row.label) || (row.warning && !info.label.includes(row.warning)))
+        throw Error('Incorrect inline help control for '+row.game+' '+row.id);
+    }
+  }
+  async function waitForHelp(condition,reason){
+    for(let i=0;i<40;i++){
+      if(await evaluate(condition))return;
+      await pause(25);
+    }
+    throw Error(reason);
+  }
+  const element=selector=>'document.querySelector('+JSON.stringify(selector)+')';
+  const hoverHelp=(selector,enter)=>evaluate(`(()=>{
+    const button=${element(selector)},box=button.getBoundingClientRect();
+    const target=button.querySelector('svg')||button;
+    const init={bubbles:true,pointerType:'mouse',isPrimary:true,relatedTarget:document.body,
+      clientX:box.left+box.width/2,clientY:box.top+box.height/2};
+    target.dispatchEvent(new PointerEvent('${enter?'pointerover':'pointerout'}',init));
+  })()`);
+  // A hidden BrowserWindow can move activeElement without firing the focus events React needs.
+  const focusHelp=(selector,focus)=>evaluate(`(()=>{
+    const node=${element(selector)},event=${focus?"'focusin'":"'focusout'"};
+    let fired=false;
+    node.addEventListener(event,()=>{fired=true},{once:true});
+    if(event==='focusin'){
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}));
+      node.focus({preventScroll:true});
+    }else node.blur();
+    if(!fired)node.dispatchEvent(new FocusEvent(event,{bubbles:true}));
+  })()`);
+  async function checkTooltip(selector,expected){
+    const button=element(selector);
+    await verify(`(()=>{const b=${button};return b?.dataset.tooltip && !b.closest('[title]') && !b.querySelector('[title]')})()`,'Missing custom or duplicate native tooltip: '+selector);
+    await hoverHelp(selector,true);
+    await waitForHelp("document.querySelector('[role=tooltip]')?.offsetWidth>0",'Missing tooltip for '+selector);
+    await verify(`(()=>{
+      const tips=document.querySelectorAll('[role=tooltip]'),tip=tips[0],button=${button};
+      if(tips.length!==1 || !tip.offsetHeight || tip.innerText.trim()!==${JSON.stringify(expected)})return false;
+      const bounds=tip.getBoundingClientRect();
+      if(bounds.left<0 || bounds.top<0 || bounds.right>innerWidth || bounds.bottom>innerHeight)return false;
+      if(tip.dataset.side!=='left' || bounds.right>=button.getBoundingClientRect().left)return false;
+      if(!button.getAttribute('aria-describedby')?.split(/\\s+/).includes(tip.id))return false;
+      return ['::before','::after'].every(part=>{
+        const style=getComputedStyle(tip,part);
+        return style.display==='none'||['none','normal'].includes(style.content);
+      });
+    })()`,'Expected one left-side tooltip without a tail for '+selector+': '+expected);
+    await hoverHelp(selector,false);
+    await waitForHelp("!document.querySelector('[role=tooltip]') && !"+button+".hasAttribute('aria-describedby')",'Tooltip did not close on pointer exit');
+  }
+  async function checkInline(selector,expected,warning=false){
+    const button=element(selector);
+    await waitForHelp(`${button}.ariaExpanded==='true' && ${button}.closest('.feature-name').querySelector('.feature-effect')?.innerText.includes(${JSON.stringify(expected)})`,'Missing inline help for '+selector+': '+expected);
+    await verify(`(()=>{
+      const button=${button},effect=button.closest('.feature-name').querySelector('.feature-effect');
+      if(document.querySelector('[role=tooltip]') || document.querySelectorAll('.feature-effect').length!==1 ||
+         !effect.id || !button.getAttribute('aria-describedby')?.split(/\\s+/).includes(effect.id) ||
+         !effect.getBoundingClientRect().width || !effect.getBoundingClientRect().height)return false;
+      const rect=effect.getBoundingClientRect(),icon=button.getBoundingClientRect();
+      const controls=button.closest('.feature-row').querySelector('.feature-controls').getBoundingClientRect();
+      if(rect.left<=icon.right || (rect.right>controls.left && rect.bottom>controls.top) ||
+        effect.scrollWidth>effect.clientWidth+1 || effect.scrollHeight>effect.clientHeight+1)return false;
+      const warning=effect.querySelector('.feature-effect-warning');
+      if(${warning})return warning?.innerText.includes(${JSON.stringify(expected)}) && (${yellowInfo.toString()})(warning);
+      return !warning && effect.innerText.trim()===${JSON.stringify(expected)};
+    })()`,'Wrong inline effect for '+selector+': '+expected);
+  }
+  const closedHelp=selector=>waitForHelp(`!document.querySelector('.feature-effect') && ${element(selector)}.ariaExpanded==='false' && !${element(selector)}.hasAttribute('aria-describedby')`,'Inline help did not close: '+selector);
+  async function checkHover(selector,expected,warning=false){
+    await hoverHelp(selector,true);
+    await checkInline(selector,expected,warning);
+    await hoverHelp(selector,false);
+    await closedHelp(selector);
+  }
+  const ducatsInfo='[data-feature=A1] .feature-info',ducatsInput='[data-feature=A1] .step-input input';
+  const ducatsHint='국고에 10,000두카트 추가';
+  const beforeHelp=gameWrites.length;
+  await checkHover(ducatsInfo,ducatsHint);
+  await hoverHelp(ducatsInfo,true);
+  await checkInline(ducatsInfo,ducatsHint);
+  await click(ducatsInfo);
+  await hoverHelp(ducatsInfo,false);
+  await checkInline(ducatsInfo,ducatsHint);
+  const stabilityInfo='[data-feature=A2] .feature-info';
+  await hoverHelp(stabilityInfo,true);
+  await waitForHelp(`${element(stabilityInfo)}.ariaExpanded==='true' && ${element(ducatsInfo)}.ariaExpanded==='false' && document.querySelectorAll('.feature-effect').length===1`,'Hover preview must temporarily replace pinned help');
+  await hoverHelp(stabilityInfo,false);
+  await checkInline(ducatsInfo,ducatsHint);
+  await click(ducatsInfo);
+  await closedHelp(ducatsInfo);
+  await focusHelp(ducatsInfo,true);
+  await checkInline(ducatsInfo,ducatsHint);
+  await evaluate(`${element(ducatsInfo)}.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}))`);
+  await closedHelp(ducatsInfo);
+  await focusHelp(ducatsInfo,false);
+  for(const [value,expected] of [[-10000,'국고에서 10,000두카트 차감'],[0,'수치 변화 없음'],[10000,ducatsHint]]){
+    await focusHelp(ducatsInput,true);
+    await waitForHelp(`(()=>{
+      const effect=document.querySelector('[data-feature=A1] .feature-name .feature-effect');
+      return effect?.id && ${element(ducatsInput)}.getAttribute('aria-describedby')===effect.id &&
+        effect.innerText.includes('범위 −1,000,000 ~ 1,000,000') && effect.innerText.includes('조절 단위 10,000');
+    })()`,'Ducat input focus must show the range and step');
+    await evaluate(`(()=>{
+      const input=${element(ducatsInput)};
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'${value}');
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    await evaluate(`${element(ducatsInput)}.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true}))`);
+    await waitForHelp(`document.activeElement!==${element(ducatsInput)} && !${element(ducatsInput)}.disabled`,'Enter did not release the ducat input');
+    if(!await evaluate('document.hasFocus()'))await focusHelp(ducatsInput,false);
+    await checkInline(ducatsInfo,expected);
+  }
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+  await closedHelp(ducatsInfo);
+  if(gameWrites.length!==beforeHelp)throw Error('Reading or editing help applied a cheat');
+  await checkTooltip('.titlebar-status [aria-label="알림 기록"]','알림 기록');
   async function checkSingleList(){
     await verify("document.querySelectorAll('.main-nav button').length===1 && document.querySelector('.main-nav button span').textContent==='맞춤설정'", "Keep one stable game menu");
     await verify("!document.querySelector('.view-tabs,.view-supported,.list-toolbar') && !/고정한 기능|테스트 기능|전체 기능|지원 기능/.test(document.querySelector('.main-content').innerText)", "Feature tabs should not reappear");
@@ -362,7 +565,8 @@ app.whenReady().then(async()=>{
   async function checkCleanView(){
     await checkSingleList();
     await verify("!document.querySelector('.remember-solo') && !/싱글플레이 확인|이 게임에서 선택 기억/.test(document.body.innerText)","Unexpected play confirmation");
-    await verify("![document.body.innerText,...Array.from(document.querySelectorAll('[title]'),el=>el.title)].some(text=>/비철인|오프라인 싱글플레이|싱글플레이에서만|싱글플레이 전용/.test(text))","Repeated play-mode copy in the UI or a tooltip");
+    await verify("!document.querySelector('body [title],body [data-tip],body svg title')","Native tooltip left in the app");
+    await verify("![document.body.innerText,...Array.from(document.querySelectorAll('[data-tooltip]'),el=>el.dataset.tooltip)].some(text=>/비철인|오프라인 싱글플레이|싱글플레이에서만|싱글플레이 전용/.test(text))","Repeated play-mode copy in the UI or a tooltip");
     await verify("!document.querySelector('.pad-tip') && !/숨겨도 지정한 키|끌어 놓아도 됩니다|최근 20건을 표시/.test(document.body.innerText)","Unnecessary static tips");
     await verify("!document.querySelector('.modifier-session-notice,.build-support,.inline-banner:not(.error),[data-trigger=camera],.rec-stop')","Unwanted banner or recording action");
     await verify("!document.querySelector('.sidebar').innerText.match(/오프라인 싱글플레이 전용|내부 모드 폴더|선택 모드 설치/)","Global game tool or extra sidebar copy");
@@ -508,8 +712,11 @@ app.whenReady().then(async()=>{
   await click('.favorite-alert .favorite-btn');
   await verify("document.querySelectorAll('.sidebar-favorites [data-game=eu5]').length===1&&!document.querySelector('.sidebar-others [data-game=eu5]')","Favorite was duplicated");
   if(!createPreferences(path.join(output,'data')).get().favorites.includes('eu5'))throw Error('Favorites not saved');
+  await evaluate("document.querySelector('.feature-scroll').scrollTop=0");
   window.setSize(960,620);await pause(200);
   await saveScreen('header-small');
+  await checkHover(ducatsInfo,ducatsHint);
+  await checkTooltip('[data-feature=A1] .pin-button','상단 고정');
   await click('[data-trigger=options]');
   await click('.quick-wrap>button:nth-child(3)');
   await verify("['.game-pop','.sub-fly','.game-facts','.game-actions'].every(selector=>{const r=document.querySelector(selector).getBoundingClientRect();return r.left>=document.querySelector('.main-content').getBoundingClientRect().left && r.right<=innerWidth && r.bottom<=innerHeight;})","Minimum window overflow");
@@ -570,14 +777,26 @@ app.whenReady().then(async()=>{
   await verify("document.querySelector('.plain-header .connect-button').disabled","Vendor title launch repeated");
   await click('.sidebar-others [data-game=ms_jigsaw]');
   await verify("document.querySelector('.game-facts').innerText.includes('Microsoft Store') && !!document.querySelector('.unimplemented')","Microsoft Store entry missing");
+  await clickBack('라이브러리로 돌아가기');
+  await verify("!!document.querySelector('.library-view .collection-item[data-game=ms_jigsaw]')","Back from a launch-only game must open the library");
+  await clickBack('맞춤설정으로 돌아가기');
+  await verify("!!document.querySelector('.plain-view .unimplemented')","Library must preserve the last launch-only game");
   await click('.sidebar-others [data-game=eu5]');
-  await click('.utility-nav button:first-child');
+  await searchFeatures('두카트');
+  await click('.feature-row .hotkey-button');
+  await clickBack('단축키 지정 닫기');
+  await verify("!document.querySelector('.modal-backdrop') && document.querySelector('.global-search input').value==='두카트'","Closing a dialog must preserve the underlying game search");
+  await clickBack('라이브러리로 돌아가기');
+  await verify("!!document.querySelector('.library-view .collection-item[data-game=eu5]') && !document.querySelector('.library-search input').value && !!document.querySelector('.utility-nav .active')","Back must open the library without applying the cheat query");
+  await click('.titlebar-status [aria-label="일반 설정"]');
+  await clickBack('설정 닫기');
+  await verify("!document.querySelector('.settings-screen') && !!document.querySelector('.library-view')","Closing settings must keep the active library view");
   window.setSize(1000,650);await pause(200);
   if (await window.webContents.executeJavaScript(`document.querySelector('.library-view').scrollWidth > document.querySelector('.library-view').clientWidth`))
     throw Error('Library artwork exceeds available width');
   await saveScreen('library-small');
   window.setSize(1440,900);await pause(200);
-  await window.webContents.executeJavaScript(`document.querySelector('.back-button').click()`);await pause(50);
+  await clickBack('맞춤설정으로 돌아가기');
   if(await window.webContents.executeJavaScript(`document.querySelectorAll('[data-feature]').length`)!==eu5Count)throw new Error('Library navigation lost rows');
   await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.utility-nav button')).find(b=>b.textContent.includes('설정')).click()`);await pause(70);
   if(!await window.webContents.executeJavaScript(`document.querySelector('.update-info')?.innerText.includes('설치 버전 ${status.current}')`))throw new Error('Version box missing');
@@ -585,18 +804,44 @@ app.whenReady().then(async()=>{
   await saveScreen('settings');
   await verify("getComputedStyle(document.querySelector('.wordmark')).color==='rgb(255, 255, 255)' && getComputedStyle(document.querySelector('.wordmark span')).backgroundImage.includes('linear-gradient')","Wordmark gradient missing");
   const offer={...status,latest:nextVersion,status:'available',offerId:'verified-offer'};
+  const checkUpdateDialog=(title,buttons)=>verify(`(()=>{
+    const modal=document.querySelector('.update-dialog:modal');
+    const refs=modal?.getAttribute('aria-describedby');
+    return modal?.querySelector('h2')?.innerText===${JSON.stringify(title)} &&
+      modal.querySelector('.update-versions span')?.innerText==='v${status.current}' &&
+      modal.querySelector('.update-versions strong')?.innerText==='v${nextVersion}' &&
+      !modal.querySelector('p,#update-detail') &&
+      (refs===null||refs.trim().split(/\\s+/).every(id=>document.getElementById(id))) &&
+      Array.from(modal.querySelectorAll('button:enabled'),b=>b.innerText.trim()).join('|')===${JSON.stringify(buttons)};
+  })()`,'Unexpected update dialog: '+title);
   window.webContents.send('engine:event',{event:'update',data:offer});await pause(140);
-  await verify(`document.querySelector('.update-dialog:modal') && document.querySelector('.update-versions strong').innerText==='v${nextVersion}'`,"Update dialog or release missing");
+  await checkUpdateDialog('새 버전이 있습니다','나중에|업데이트');
   await saveScreen('update-offer');
   await click('.update-quiet');
   await verify("!document.querySelector('.update-dialog') && !!document.querySelector('.settings-screen')","Deferring closed settings");
   window.webContents.send('engine:event',{event:'update',data:offer});await pause(120);
   await click('.update-primary');
+  await checkUpdateDialog('업데이트 다운로드 중','취소');
+  await verify("document.querySelector('.update-stats strong')?.innerText==='30%' && document.querySelector('.update-stats span')?.innerText==='41.5 / 138.3 MB'","Download numbers missing");
   await verify("document.querySelector('.update-progress [role=progressbar]').getAttribute('aria-valuenow')==='30'","Approval did not show download progress");
   await saveScreen('update-progress');
   await click('.update-stats button');
   if(JSON.stringify(decisions)!==JSON.stringify([[offer.offerId,false],[offer.offerId,true],[offer.offerId,false]]))throw Error('Incorrect consent or cancel handling');
   await verify("!document.querySelector('.update-dialog')","Transfer cancel did not dismiss");
+  for(const [phase,description] of [['verifying','설치 파일 확인 중'],['installing','업데이트 설치 중']]){
+    window.webContents.send('engine:event',{event:'update',data:{...offer,status:phase,description}});await pause(120);
+    await checkUpdateDialog(description,'');
+    await verify(`(()=>{
+      const body=document.querySelector('.update-dialog .update-body');
+      return !body.querySelector('.update-stats') && body.querySelector('[role=progressbar]')?.offsetWidth>0 &&
+        body.innerText.replace(/\\s/g,'')===${JSON.stringify((description+'v'+status.current+'v'+nextVersion).replace(/\s/g,''))};
+    })()`,'Missing progress or duplicate update text: '+phase);
+  }
+  await saveScreen('update-installing');
+  window.webContents.send('engine:event',{event:'update',data:{...offer,status:'error',showError:true,description:'업데이트를 완료할 수 없습니다.'}});await pause(120);
+  await checkUpdateDialog('업데이트하지 못했습니다','닫기|다시 시도');
+  await click('.update-quiet');
+  await verify("!document.querySelector('.update-dialog') && !!document.querySelector('.settings-screen')","Update error did not dismiss");
   await click('.settings-rail nav button:nth-child(2)');
   await verify("document.querySelector('.settings-heading h1').textContent==='커스터마이징' && document.querySelector('.settings-rail [aria-current]').textContent==='커스터마이징'", "Customization heading and menu must agree");
   const soundSwitch='[role=switch][aria-label="효과음"]';
@@ -682,6 +927,7 @@ app.whenReady().then(async()=>{
     await verify("document.querySelectorAll('.feature-row .step-keys').length==="+pairs+
       " && [...document.querySelectorAll('.step-keys')].every(keys=>keys.querySelectorAll('.hotkey-button').length===2)",
       "Missing increment/decrement bindings "+id);
+    await evaluate(`(${checkHotkeyLayout.toString()})(true)`);
     if(!cache?.games[id]?.art?.cover&&!cache?.games[id]?.art?.hero)await checkArtwork(id);
     else await saveScreen(id);
   }
@@ -692,6 +938,7 @@ app.whenReady().then(async()=>{
     const preview=await engine.request('snapshot');
     if(preview.game!==id||preview.connected)throw Error('Incorrect selection '+id);
     const rows=preview.features.filter(row=>row.game===id);
+    await checkFeatureHints(rows);
     if(rows.some(row=>row.ready||row.mode!=='pending'))throw Error('Preview exposed actions '+id);
     await verify("document.querySelector('.game-heading h1').textContent==="+JSON.stringify(spec.title),"Preview title "+id);
     await verify("!document.querySelector('.feature-row .apply-button, .feature-row .hotkey-button, .saved-review')","Preview UI must remain read-only");
@@ -706,18 +953,42 @@ app.whenReady().then(async()=>{
     if(spec.kind!=='trainer')continue;
     const base=await engine.request('selectGame',{game:id});
     await pause(120);
-    const warnings=base.features.filter(f=>f.game===id&&f.warning).map(f=>[f.id,'['+f.warning+']']);
+    const rows=base.features.filter(f=>f.game===id);
+    await checkFeatureHints(rows);
+    const warnings=rows.filter(f=>f.warning).map(f=>[f.id,f.warning]);
     if(warnings.length){
-      const visibleWarnings=await window.webContents.executeJavaScript(`
-        [...document.querySelectorAll('.feature-warning')].map(node=>{
-          const name=node.closest('.feature-name'), limit=name.getBoundingClientRect(), bounds=node.getBoundingClientRect();
-          if(!bounds.width||!bounds.height||bounds.right>limit.right+1||bounds.bottom>limit.bottom+1)
-            throw Error('Clipped feature warning '+node.innerText);
-          return [node.closest('[data-feature]').dataset.feature,node.innerText];
-        })
-      `);
-      if(JSON.stringify(visibleWarnings.sort())!==JSON.stringify(warnings.sort()))throw Error('Missing impact warnings for '+id);
+      const markers=await evaluate(`(()=>{
+        const expected=Object.fromEntries(${JSON.stringify(warnings)});
+        return [...document.querySelectorAll('.feature-warning')].map(node=>{
+          const id=node.closest('[data-feature]').dataset.feature;
+          const name=node.closest('.feature-name'),bounds=node.getBoundingClientRect();
+          if(!node.matches('button.feature-info')||!node.ariaLabel?.includes(expected[id])||
+             name.innerText.includes(expected[id])||name.querySelector('.feature-effect-warning'))throw Error('Incorrect inline warning '+id);
+          const limit=name.getBoundingClientRect();
+          if(!bounds.width || !bounds.height || bounds.right>limit.right+1 || bounds.bottom>limit.bottom+1 ||
+             !(${yellowInfo.toString()})(node.querySelector('svg')))throw Error('Clipped or unstyled feature warning '+id);
+          return id;
+        });
+      })()`);
+      if(markers.sort().join()!==warnings.map(([key])=>key).sort().join())throw Error('Missing impact warnings for '+id);
       await saveScreen(id+'-warnings');
+      const [anchor,warning]=warnings[0];
+      const selector='[data-feature="'+anchor+'"] .feature-info';
+      await evaluate(`new Promise(resolve=>{
+        document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center',behavior:'instant'});
+        requestAnimationFrame(()=>resolve(true));
+      })`);
+      await checkHover(selector,warning,true);
+    }
+    if(id==='victoria3'){
+      await verify(`(()=>{
+        const info=id=>document.querySelector('[data-feature='+id+'] .feature-info');
+        const yellow=button=>(${yellowInfo.toString()})(button.querySelector('svg'));
+        const battle=info('V3_battle'),travel=info('V3_travels'),gold=info('V3_gold');
+        return [battle,travel].every(b=>b.matches('.feature-warning')&&yellow(b)) &&
+          battle.ariaLabel.includes('AI 플레이어에도 적용') && travel.ariaLabel.includes('AI 적용 가능') &&
+          !gold.matches('.feature-warning,[data-tooltip-warning]') && !yellow(gold);
+      })()`,'Victoria 3 must distinguish AI impact with yellow info icons only on affected rows');
     }
     if(spec.assistedLaunch)await checkTools(id);
     const pid=80+playControls.length;
@@ -740,6 +1011,12 @@ app.whenReady().then(async()=>{
     await emit(projected);
     await verify("document.querySelector('.play-stage').innerText==='플레이 중' && document.querySelector('.play-disconnect:enabled').ariaLabel==='치트 연결 해제' && !document.querySelector('.play-stage .spinner')","Ready state "+id);
     await saveScreen(id+'-playing');
+    await clickBack('라이브러리로 돌아가기');
+    await verify("!!document.querySelector('.library-view') && !!document.querySelector('.titlebar-status .connected')","Back lost the session in the library "+id);
+    await clickBack('맞춤설정으로 돌아가기');
+    await verify("document.querySelector('.play-stage')?.innerText==='플레이 중' && !!document.querySelector('.main-nav .active')","Back must restore the active game "+id);
+    if(detached.length!==stops || launched.length!==launches || attempts.length!==connections+1 || !projected.connected || projected.processId!==pid)
+      throw Error('Navigation must not disconnect, relaunch or reconnect '+id);
     if(id==='slotbound'){
       projected.features.find(f=>f.game===id&&f.id==='speed').ready=true;
       await emit(projected);
@@ -911,10 +1188,14 @@ app.whenReady().then(async()=>{
   projected.settings.savedModes={A10:0,A11:20,A12:210};
   for(const f of projected.features.filter(f=>f.game==='eu5')){
     f.ready=buildProfile.resourceIds.includes(f.id);
+    if(f.id==='A1')f.current=54321;
+    if(f.id==='land_speed')f.unavailableReason='지상군 이동 보정 파일을 확인하세요.';
     if(!f.ready)f.status='experimental-validation-hold';
   }
   await emit(projected);
   await eu5Controls(buildProfile.resourceIds,limitedLayout);
+  await verify("document.querySelector('[data-feature=A1] .step-input').dataset.tooltip?.replace(/,/g,'')==='현재 54321' && !document.querySelector('[data-feature=A1] .feature-info[data-tooltip]')", "Separate the current game value from the inline action description");
+  await verify("document.querySelector('[data-feature=land_speed] .toggle-segment').dataset.tooltip==='지상군 이동 보정 파일을 확인하세요.' && document.querySelector('[data-feature=raise_control] .apply-button').dataset.tooltip==='현재 사용 불가'", "Unavailable features should not say the game is disconnected");
   await verify("document.querySelectorAll('[data-feature] .apply-button:enabled').length===13 && !document.querySelector('.saved-review') && !document.querySelector('[data-feature=A11] .toggle-segment button:enabled')","EU5 connection should allow only 13 one-shot controls");
   const beforeDraft=gameWrites.length;
   await selectControlTarget('raise_control',2);

@@ -7,13 +7,14 @@ import {savedEffects} from './controlModel';
 test('the resource build marks advanced features unready without losing saved values or affecting other games',()=>{
   const state={game:'eu5',connected:false,settings:{savedModes:{A12:200}},features:[
     {id:'A1',game:'eu5',status:'normal',kind:'number'},
-    {id:'A12',game:'eu5',mode:'external',status:'normal',kind:'modifier',min:0,max:1000,enabled:true,ready:true},
+    {id:'A12',game:'eu5',mode:'external',status:'normal',kind:'modifier',min:0,max:1000,hint:'식량 생산 증가',enabled:true,ready:true},
     {id:'EU4_general',game:'eu4',status:'normal',kind:'action'}
   ]} as unknown as Snapshot;
   const profile={steamBuild:'27086590',resourceIds:['A1']};
   const limited=previewBuild(state,profile)!;
   assert.equal(limited.features[0],state.features[0]);
   assert.equal(limited.features[1].status,'experimental-validation-hold');
+  assert.equal(limited.features[1].hint,'식량 생산 증가');
   assert.equal(limited.features[1].ready,false);
   assert.equal(limited.features[1].enabled,false);
   assert.equal(limited.features[2],state.features[2]);

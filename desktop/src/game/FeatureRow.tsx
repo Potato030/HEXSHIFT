@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import type { Feature } from '../../shared/types';
 import { boundedValue, formatValue, steppedValue } from './values';
 import { definition } from '../catalog';
+import { FeatureEffect, type useFeatureHelp } from './FeatureEffect';
 import type { Run } from '../controlModel';
 export function FeatureRow({
   feature: f,
+  help,
   connected,
   processId,
   country,
@@ -15,6 +17,7 @@ export function FeatureRow({
   onPin,
 }: {
   feature: Feature;
+  help: ReturnType<typeof useFeatureHelp>;
   connected: boolean;
   processId: number;
   country: string;
@@ -27,6 +30,9 @@ export function FeatureRow({
   const [editing, setEditing] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const dirty = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  const effectId = useId();
+  const showEffect = help.active === f.id;
   useEffect(() => {
     if (!editing) setDraft(formatValue(f.value, f.step));
   }, [f.value, f.step, editing]);
@@ -62,9 +68,12 @@ export function FeatureRow({
     }
     return changeValue(value);
   };
-  const step = async (direction: number) => {
+  const step = (direction: number, keepFocus = false) => {
+    help.select(f.id);
     const value = steppedValue(boundedValue(draft, f) ?? f.value, direction, f);
-    await changeValue(value);
+    void changeValue(value);
+    // Stepping with a button ends editing. Arrow keys keep the input focused.
+    if (!keepFocus) input.current?.blur();
   };
   const apply = async () => {
     if (numeric && !(await commit())) return;
@@ -79,8 +88,9 @@ export function FeatureRow({
     }
     await run('setEnabled', { id: f.id, enabled });
   };
-  const hint =
-    `${f.hint || ''}${numeric ? `\n범위 ${f.min} ~ ${f.max} · ${f.step} 단위` : ''}${f.current != null ? `\n현재 값: ${f.current}` : ''}`.trim();
+  const reason = !connected ? '게임 연결 필요'
+    : !playable ? f.unavailableReason || '현재 사용 불가'
+    : working ? '처리 중' : undefined;
   return (
     <div
       className={`feature-row ${f.enabled ? 'enabled' : ''} ${unavailable ? 'unavailable' : ''}`}
@@ -88,24 +98,38 @@ export function FeatureRow({
     >
       <div className="feature-name">
         <Icon name="bolt" size={15} />
-        {f.warning ? (
-          <span className="feature-caption">
-            <span>{f.label}</span>
-            <small className="feature-warning">[{f.warning}]</small>
-          </span>
-        ) : <span>{f.label}</span>}
-        {f.unitLabel && <small style={{ color: '#87bfb7', whiteSpace: 'nowrap' }}>{f.unitLabel}</small>}
+        <span>{f.label}</span>
+        {f.unitLabel && <small>{f.unitLabel}</small>}
         <button
-          className="feature-info"
-          aria-label={`${f.label} 설명`}
-          title={hint || '게임을 먼저 연결해 주세요.'}
+          className={f.warning ? 'feature-info feature-warning' : 'feature-info'}
+          aria-label={f.warning ? `${f.label} 설명 · ${f.warning}` : `${f.label} 설명`}
+          aria-description={connected && !playable ? reason : undefined}
+          aria-expanded={showEffect}
+          aria-describedby={showEffect ? effectId : undefined}
+          onPointerEnter={(event) => {
+            if (event.pointerType !== 'touch' && !document.activeElement?.matches('.step-input input')) {
+              help.preview(f.id);
+            }
+          }}
+          onPointerLeave={() => help.leave(f.id)}
+          onFocus={() => help.preview(f.id)}
+          onBlur={() => help.leave(f.id)}
+          onClick={() => help.toggle(f.id)}
         >
-          <Icon name="info" size={14} />
+          <Icon name="info" size={15} />
         </button>
+        {showEffect && (
+          <FeatureEffect
+            id={effectId}
+            feature={f}
+            value={boundedValue(draft, f) ?? f.value}
+            editing={editing}
+          />
+        )}
       </div>
       {blocked || f.mode === 'pending' ? (
         <div className="feature-controls">
-          <span className="pending-tag" title={hint}>
+          <span className="pending-tag">
             {blocked ? '재검증 대기' : '미구현'}
           </span>
         </div>
@@ -115,12 +139,13 @@ export function FeatureRow({
             <select
               className="feature-target"
               aria-label={f.label + ' 대상'}
-              title={f.targets[f.targetIndex ?? 0]}
+              data-tooltip={f.targets[f.targetIndex ?? 0]}
               value={f.targetIndex ?? 0}
               disabled={unavailable || working || (f.kind === 'modifier' && f.enabled)}
-              onChange={(event) => void run('setTarget', {
-                game: f.game, id: f.id, index: Number(event.currentTarget.value)
-              })}
+              onChange={(event) => {
+                help.select(f.id);
+                void run('setTarget', { game: f.game, id: f.id, index: Number(event.currentTarget.value) });
+              }}
             >
               {f.targets.map((label, i) => <option key={label} value={i}>{label}</option>)}
             </select>
@@ -128,19 +153,21 @@ export function FeatureRow({
           {numeric && (
             <div
               className={`step-input ${invalid ? 'invalid' : ''}`}
-              title={`${f.min} ~ ${f.max} · ${f.step} 단위`}
+              data-tooltip={connected && !editing && f.current != null ? `현재 ${f.current}` : undefined}
             >
               <button
                 aria-label={`${f.label} 감소`}
                 disabled={!canEditValue}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => void step(-1)}
+                onClick={() => step(-1)}
               >
                 −
               </button>
               <input
+                ref={input}
                 aria-label={`${f.label} 적용값`}
                 aria-invalid={invalid}
+                aria-describedby={editing && showEffect ? effectId : undefined}
                 inputMode="decimal"
                 value={draft}
                 disabled={!canEditValue}
@@ -149,7 +176,10 @@ export function FeatureRow({
                   setDraft(event.target.value);
                   setInvalid(false);
                 }}
-                onFocus={() => setEditing(true)}
+                onFocus={() => {
+                  help.select(f.id);
+                  setEditing(true);
+                }}
                 onBlur={() => {
                   setEditing(false);
                   if (dirty.current && canEditValue) void commit();
@@ -158,10 +188,11 @@ export function FeatureRow({
                   if (event.key === 'Enter') {
                     event.preventDefault();
                     void commit();
+                    if (boundedValue(draft, f) !== null) event.currentTarget.blur();
                   }
                   if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
                     event.preventDefault();
-                    void step(event.key === 'ArrowUp' ? 1 : -1);
+                    step(event.key === 'ArrowUp' ? 1 : -1, true);
                   }
                   if (event.key === 'Escape') {
                     dirty.current = false;
@@ -175,7 +206,7 @@ export function FeatureRow({
                 aria-label={`${f.label} 증가`}
                 disabled={!canEditValue}
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => void step(1)}
+                onClick={() => step(1)}
               >
                 +
               </button>
@@ -185,13 +216,7 @@ export function FeatureRow({
             <button
               className={`apply-button ${f.kind === 'action' ? 'text-apply' : ''}`}
               aria-label={`${f.label} ${actionLabel}`}
-              title={
-                disabled
-                  ? playable
-                    ? '요청 처리 중'
-                    : '게임 연결 후 적용할 수 있습니다'
-                  : f.kind === 'action' ? `${f.label} ${actionLabel}` : '현재 선택한 값 적용'
-              }
+              data-tooltip={reason || actionLabel}
               disabled={disabled}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => void apply()}
@@ -200,7 +225,7 @@ export function FeatureRow({
             </button>
           )}
           {persistent && (
-            <div className="toggle-segment" aria-label={`${f.label} 상태`}>
+            <div className="toggle-segment" aria-label={`${f.label} 상태`} data-tooltip={reason}>
               <button
                 aria-pressed={!f.enabled}
                 className={!f.enabled ? 'selected' : ''}
@@ -234,7 +259,7 @@ export function FeatureRow({
                     key={action}
                     className={`hotkey-button ${key ? 'assigned' : ''}`}
                     aria-label={`${f.label} ${action} 단축키 ${key?.label || '지정'}`}
-                    title={`${action} 단축키 변경`}
+                    data-tooltip={`${action} 단축키 ${key ? '변경' : '지정'}`}
                     disabled={unavailable || working}
                     onClick={() => onHotkey(index === 1)}
                   >
@@ -247,11 +272,7 @@ export function FeatureRow({
           ) : (
             <button
               className={`hotkey-button ${f.hotkey ? 'assigned' : ''}`}
-              title={
-                !definition(f.game).repeat
-                  ? '클릭하여 단축키 변경 · 한 번 누를 때마다 수치 1회 적용'
-                  : `클릭하여 단축키 변경 · ${f.kind === 'number' || f.kind === 'action' ? '꾹 누르면 0.4초 후부터 0.2초 간격으로 반복 적용. 키를 놓으면 추가 반복 중지.' : '한 번 누를 때마다 켜짐 / 꺼짐 전환.'}`
-              }
+              data-tooltip={f.hotkey ? '단축키 변경' : undefined}
               disabled={unavailable || working}
               onClick={() => onHotkey(false)}
             >
@@ -267,6 +288,7 @@ export function FeatureRow({
       <button
         className={`pin-button ${f.pinned ? 'pinned' : ''}`}
         aria-label={`${f.label} ${f.pinned ? '고정 해제' : '고정'}`}
+        data-tooltip={f.pinned ? '고정 해제' : '상단 고정'}
         aria-pressed={f.pinned}
         disabled={working}
         onClick={(event) => onPin(event.detail === 0)}

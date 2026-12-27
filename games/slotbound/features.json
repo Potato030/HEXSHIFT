@@ -155,6 +155,7 @@
   },
   {
     "id": "coins",
+    "effect": {"text": "캠페인 골드 보유량 {value} 설정"},
     "label": "돈 편집",
     "group": "인벤토리",
     "kind": "number",
@@ -172,6 +173,7 @@
   },
   {
     "id": "jungsu",
+    "effect": {"text": "정수 보유량 {value} 설정"},
     "label": "블루 크리스탈 편집",
     "group": "인벤토리",
     "kind": "number",
@@ -189,6 +191,7 @@
   },
   {
     "id": "originite",
+    "effect": {"text": "기원석 보유량 {value} 설정"},
     "label": "업그레이드 크리스탈 편집",
     "group": "인벤토리",
     "kind": "number",
@@ -221,6 +224,7 @@
   },
   {
     "id": "speed",
+    "effect": {"text": "전투 속도 {value}로 설정"},
     "label": "게임 속도 설정",
     "group": "게임",
     "kind": "modifier",

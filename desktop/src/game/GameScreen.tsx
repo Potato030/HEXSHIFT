@@ -8,6 +8,7 @@ import { PlayControl } from '../play/PlayControl';
 import { GameToolbar } from './GameToolbar';
 import { GameFacts } from './GameFacts';
 import { FeatureRow } from './FeatureRow';
+import { useFeatureHelp } from './FeatureEffect';
 import { Icon } from '../Icon';
 type Props = Pick<
   Workspace,
@@ -53,6 +54,7 @@ export function GameScreen({
   setKeyFeature,
 }: Props) {
   const connection = connectionStatus(snapshot, progress);
+  const featureHelp = useFeatureHelp(game);
   const groups = useMemo(
     () => featureGroups(displayState?.features ?? [], game, search),
     [displayState?.features, game, search]
@@ -98,7 +100,7 @@ export function GameScreen({
       <header className="game-header">
         <img className="game-cover" src={currentGame.cover} alt="" />
         <div className="game-heading">
-          <h1 title={currentGame.title}>{currentGame.title}</h1>
+          <h1 data-tooltip={currentGame.title} data-tooltip-clipped>{currentGame.title}</h1>
           {controls && <PlayControl ctx={controls} key={game} />}
         </div>
         {controls && (
@@ -154,11 +156,7 @@ export function GameScreen({
                   {index === 0 && isTrainer(game) && (
                     <label
                       className="subtle-check"
-                      title={
-                        snapshot?.settings.hotkeys
-                          ? '이 게임의 단축키 사용'
-                          : '설정에서 전체 단축키를 켜세요.'
-                      }
+                      data-tooltip={snapshot?.settings.hotkeys ? '게임 단축키' : '전체 단축키 꺼짐'}
                     >
                       <input
                         type="checkbox"
@@ -178,6 +176,7 @@ export function GameScreen({
                     <FeatureRow
                       key={`${game}:${feature.id}`}
                       feature={feature}
+                      help={featureHelp}
                       connected={connection.ready}
                       processId={snapshot?.processId ?? 0}
                       country={snapshot?.country ?? ''}
@@ -208,10 +207,6 @@ export function GameScreen({
             <Icon name="link" size={13} />
           )}
           {progress ? playHint(progress) : snapshot?.message || snapshot?.status || '연결 대기'}
-        </span>
-        <span className="statusbar-end">
-          {connection.label || '연결 대기'}
-          {connection.ready && snapshot?.country ? ' · ' + snapshot.country : ''}
         </span>
       </footer>
     </>

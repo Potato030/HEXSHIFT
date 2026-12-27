@@ -11,7 +11,7 @@ export function GameFacts({ ctx }: { ctx: Context }) {
     <dl className="game-facts" aria-label="게임 정보">
       <div>
         <dt>설치 출처</dt>
-        <dd title={source}>
+        <dd data-tooltip={source} data-tooltip-clipped>
           {source === 'Steam' && (
             <svg
               aria-hidden="true"
@@ -33,7 +33,7 @@ export function GameFacts({ ctx }: { ctx: Context }) {
       </div>
       <div>
         <dt>플레이 시간</dt>
-        <dd title={minutes == null ? 'Steam 기록 없음' : minutes.toLocaleString('ko-KR') + '분'}>
+        <dd data-tooltip={minutes == null ? '기록 없음' : minutes >= 60 ? minutes.toLocaleString('ko-KR') + '분' : undefined}>
           {minutes == null
             ? '-'
             : minutes < 60
@@ -43,13 +43,13 @@ export function GameFacts({ ctx }: { ctx: Context }) {
       </div>
       <div>
         <dt>마지막 플레이</dt>
-        <dd title={played?.toLocaleString('ko-KR') || '기록 없음'}>
+        <dd data-tooltip={played?.toLocaleString('ko-KR') || '기록 없음'}>
           {played?.toLocaleDateString('ko-KR', { year: 'numeric', month: 'numeric', day: 'numeric' }) || '-'}
         </dd>
       </div>
       <div>
         <dt>장르</dt>
-        <dd title={genres}>{genres}</dd>
+        <dd data-tooltip={genres} data-tooltip-clipped>{genres}</dd>
       </div>
     </dl>
   );

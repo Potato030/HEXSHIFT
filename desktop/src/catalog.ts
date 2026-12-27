@@ -2,6 +2,13 @@ import registry from '../shared/catalog.generated.json';
 import type { GameId, Snapshot, Store } from '../shared/types';
 
 export type GameTool = 'leaders' | 'mods';
+type FeatureEffect = {
+  text: string;
+  negative?: string;
+  zero?: string;
+  unit?: string;
+  scale?: number;
+};
 type GameDefinition = {
   title: string;
   initials: string;
@@ -18,10 +25,10 @@ type GameDefinition = {
   diagnostics?: boolean;
   repeat?: boolean;
   profile?: string;
-  pendingHint?: string;
   preferSteamArt?: boolean;
   stores?: Partial<Record<Store, string>>;
   help?: string[];
+  effects?: Record<string, FeatureEffect>;
 };
 
 // The generator validates enum values and module ownership before TypeScript runs.

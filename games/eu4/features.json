@@ -1,6 +1,7 @@
 [
   {
     "id": "EU4_cash",
+    "effect": {"text": "국고에 {value} 추가", "unit": "두캇", "negative": "국고에서 {value} 차감"},
     "label": "두캇",
     "group": "국가 자원",
     "mode": "external",
@@ -15,6 +16,7 @@
   },
   {
     "id": "EU4_manpower",
+    "effect": {"text": "인력 {value} {change}", "unit": "명", "scale": 1000},
     "label": "인력",
     "group": "국가 자원",
     "mode": "external",
@@ -29,6 +31,7 @@
   },
   {
     "id": "EU4_sailors",
+    "effect": {"text": "선원 {value} {change}", "unit": "명"},
     "label": "선원",
     "group": "국가 자원",
     "mode": "external",
@@ -43,6 +46,7 @@
   },
   {
     "id": "EU4_adm",
+    "effect": {"text": "행정력 {value} {change}"},
     "label": "행정력",
     "group": "군주 점수",
     "mode": "external",
@@ -57,6 +61,7 @@
   },
   {
     "id": "EU4_dip",
+    "effect": {"text": "외교력 {value} {change}"},
     "label": "외교력",
     "group": "군주 점수",
     "mode": "external",
@@ -71,6 +76,7 @@
   },
   {
     "id": "EU4_mil",
+    "effect": {"text": "군사력 {value} {change}"},
     "label": "군사력",
     "group": "군주 점수",
     "mode": "external",
@@ -85,6 +91,7 @@
   },
   {
     "id": "EU4_prestige",
+    "effect": {"text": "위신 {value} {change}"},
     "label": "위신",
     "group": "국가 관리",
     "mode": "external",
@@ -99,6 +106,7 @@
   },
   {
     "id": "EU4_stability",
+    "effect": {"text": "안정도 {value} {change}"},
     "label": "안정도",
     "group": "국가 관리",
     "mode": "external",
@@ -113,6 +121,7 @@
   },
   {
     "id": "EU4_legitimacy",
+    "effect": {"text": "정통성 {value} 설정"},
     "label": "정통성",
     "group": "국가 관리",
     "mode": "external",
@@ -127,6 +136,7 @@
   },
   {
     "id": "EU4_corrupt",
+    "effect": {"text": "부패도 {value} 설정"},
     "label": "부패도",
     "group": "국가 관리",
     "mode": "external",
@@ -141,6 +151,7 @@
   },
   {
     "id": "EU4_inflation",
+    "effect": {"text": "인플레이션 {value} {change}", "unit": "%p"},
     "label": "인플레이션",
     "group": "국가 관리",
     "mode": "external",
@@ -155,6 +166,7 @@
   },
   {
     "id": "EU4_exhaust",
+    "effect": {"text": "전쟁 피로도 {value} {change}"},
     "label": "전쟁 피로도",
     "group": "국가 관리",
     "mode": "external",
@@ -169,6 +181,7 @@
   },
   {
     "id": "EU4_pp",
+    "effect": {"text": "세력 투사 {value} {change} · 최대 100"},
     "label": "세력 투사",
     "group": "국가 관리",
     "mode": "external",
