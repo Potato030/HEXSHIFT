@@ -585,18 +585,44 @@ app.whenReady().then(async()=>{
   await saveScreen('settings');
   await verify("getComputedStyle(document.querySelector('.wordmark')).color==='rgb(255, 255, 255)' && getComputedStyle(document.querySelector('.wordmark span')).backgroundImage.includes('linear-gradient')","Wordmark gradient missing");
   const offer={...status,latest:nextVersion,status:'available',offerId:'verified-offer'};
+  const checkUpdateDialog=(title,buttons)=>verify(`(()=>{
+    const modal=document.querySelector('.update-dialog:modal');
+    const refs=modal?.getAttribute('aria-describedby');
+    return modal?.querySelector('h2')?.innerText===${JSON.stringify(title)} &&
+      modal.querySelector('.update-versions span')?.innerText==='v${status.current}' &&
+      modal.querySelector('.update-versions strong')?.innerText==='v${nextVersion}' &&
+      !modal.querySelector('p,#update-detail') &&
+      (refs===null||refs.trim().split(/\\s+/).every(id=>document.getElementById(id))) &&
+      Array.from(modal.querySelectorAll('button:enabled'),b=>b.innerText.trim()).join('|')===${JSON.stringify(buttons)};
+  })()`,'Unexpected update dialog: '+title);
   window.webContents.send('engine:event',{event:'update',data:offer});await pause(140);
-  await verify(`document.querySelector('.update-dialog:modal') && document.querySelector('.update-versions strong').innerText==='v${nextVersion}'`,"Update dialog or release missing");
+  await checkUpdateDialog('새 버전이 있습니다','나중에|업데이트');
   await saveScreen('update-offer');
   await click('.update-quiet');
   await verify("!document.querySelector('.update-dialog') && !!document.querySelector('.settings-screen')","Deferring closed settings");
   window.webContents.send('engine:event',{event:'update',data:offer});await pause(120);
   await click('.update-primary');
+  await checkUpdateDialog('업데이트 다운로드 중','취소');
+  await verify("document.querySelector('.update-stats strong')?.innerText==='30%' && document.querySelector('.update-stats span')?.innerText==='41.5 / 138.3 MB'","Download numbers missing");
   await verify("document.querySelector('.update-progress [role=progressbar]').getAttribute('aria-valuenow')==='30'","Approval did not show download progress");
   await saveScreen('update-progress');
   await click('.update-stats button');
   if(JSON.stringify(decisions)!==JSON.stringify([[offer.offerId,false],[offer.offerId,true],[offer.offerId,false]]))throw Error('Incorrect consent or cancel handling');
   await verify("!document.querySelector('.update-dialog')","Transfer cancel did not dismiss");
+  for(const [phase,description] of [['verifying','설치 파일 확인 중'],['installing','업데이트 설치 중']]){
+    window.webContents.send('engine:event',{event:'update',data:{...offer,status:phase,description}});await pause(120);
+    await checkUpdateDialog(description,'');
+    await verify(`(()=>{
+      const body=document.querySelector('.update-dialog .update-body');
+      return !body.querySelector('.update-stats') && body.querySelector('[role=progressbar]')?.offsetWidth>0 &&
+        body.innerText.replace(/\\s/g,'')===${JSON.stringify((description+'v'+status.current+'v'+nextVersion).replace(/\s/g,''))};
+    })()`,'Missing progress or duplicate update text: '+phase);
+  }
+  await saveScreen('update-installing');
+  window.webContents.send('engine:event',{event:'update',data:{...offer,status:'error',showError:true,description:'업데이트를 완료할 수 없습니다.'}});await pause(120);
+  await checkUpdateDialog('업데이트하지 못했습니다','닫기|다시 시도');
+  await click('.update-quiet');
+  await verify("!document.querySelector('.update-dialog') && !!document.querySelector('.settings-screen')","Update error did not dismiss");
   await click('.settings-rail nav button:nth-child(2)');
   await verify("document.querySelector('.settings-heading h1').textContent==='커스터마이징' && document.querySelector('.settings-rail [aria-current]').textContent==='커스터마이징'", "Customization heading and menu must agree");
   const soundSwitch='[role=switch][aria-label="효과음"]';
