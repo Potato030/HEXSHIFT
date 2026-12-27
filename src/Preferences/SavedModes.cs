@@ -64,6 +64,27 @@ namespace HEXSHIFT.Engine
                 throw new InvalidOperationException(Persistent(f) ? "대상을 선택하는 보정은 직접 켜세요." : "저장할 수 있는 지속 기능을 선택하세요.");
             if (Str(p, "game") != game || !settings.Offline || !Ready(f) || Active.Enabled(f) || !settings.SavedModes.TryGetValue(game, out saved) || !saved.TryGetValue(f.id, out value) || value < f.min || value > f.max || Str(p, "country") != Active.Country || selected == null || Num(p, "processId") != selected.Id)
                 throw new InvalidOperationException("현재 연결과 저장된 지속 기능을 확인하세요.");
+            await ApplyModeValue(f, value);
+        }
+
+        // Editing a running modifier must never turn it back on after a disconnect,
+        // a hotkey toggle, an ownership change or a change of the selected target.
+        async Task AdjustEnabled(Feature f, Dictionary<string, object> p)
+        {
+            RequireIdle();
+            decimal value = Num(p, "value");
+            ValidateValue(f, value);
+            if (f.kind != "modifier" || !Bool(p, "enabled") || Str(p, "game") != game ||
+                !Ready(f) || !Active.Enabled(f) || selected == null || selected.Id != Num(p, "processId") ||
+                !p.ContainsKey("country") || Str(p, "country") != (Active.Country ?? "") ||
+                f.targetIndex != Num(p, "targetIndex"))
+                throw new InvalidOperationException("현재 연결과 적용 대상을 확인하세요.");
+            if (value == f.value) return;
+            await ApplyModeValue(f, value);
+        }
+
+        async Task ApplyModeValue(Feature f, decimal value)
+        {
             decimal previous = f.value;
             f.value = value;
             try
@@ -75,7 +96,6 @@ namespace HEXSHIFT.Engine
                 f.value = previous;
                 throw;
             }
-
             settings.Values[f.game + ":" + f.id] = value;
             Save();
         }
@@ -86,7 +106,7 @@ namespace HEXSHIFT.Engine
             if (f.game != game || !SupportsTraining)
                 throw new InvalidOperationException("이 게임은 연결 준비 중입니다.");
             // A module can always accept cancellation, even during a pending operation.
-            if (!(enabled == false && module.TryStop(f)))
+            if (!(enabled == false && module.Connected && module.TryStop(f)))
             {
                 if (fixture)
                     throw new InvalidOperationException("테스트 모드에서는 기능을 실행하지 않습니다.");

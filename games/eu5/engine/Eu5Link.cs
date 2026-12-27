@@ -155,7 +155,8 @@ namespace HEXSHIFT.Engine.Eu5
             CancellationToken cancellation, string goods = null, int target = 0, Eu5Location location = null, string ticket = null)
         {
             ticket = ticket ?? Eu5Widget.Ticket();
-            string script = action == "pick" ? null : Eu5Effects.Script(tag, ticket, action, value, goods, touched, target, widget.Session, location);
+            bool editingSite = Eu5LocalCap.Selected(action, target) && value > 0 && widget.ActiveSite != null;
+            string script = action == "pick" ? null : Eu5Effects.Script(tag, ticket, action, value, goods, touched, target, widget.Session, location, editingSite);
             bool watch = action != "release" && ((Eu5Bonus.ById.ContainsKey(action) && value > 0) || WatchingCountry);
             string request = widget.Request(ticket, action, nextMorale, nextFood, files.Goods, goods, watch, location);
             cancellation.ThrowIfCancellationRequested();
@@ -218,14 +219,21 @@ namespace HEXSHIFT.Engine.Eu5
             return reply;
         }
 
+        internal static string ActionFor(string operation, decimal value, decimal currentFood)
+        {
+            if ((operation == "A10" || operation == "A11") && value == 0) return "stopped";
+            // Use the normal daily tick for edits, without an extra immediate delivery.
+            if (operation == "A11" && currentFood > 0) return "pulse";
+            return operation;
+        }
+
         async Task Send(string operation, decimal value, CancellationToken cancellation, int target = 0)
         {
             if (disposed || (Stale && operation != "release")) throw new InvalidOperationException("EU5에 다시 연결하세요.");
             bool stop = operation == "release" || operation == "stopped";
             bool nextMorale = !stop && (operation == "A10" ? value > 0 : Morale);
             decimal nextFood = stop ? 0 : operation == "A11" ? value : Food;
-            bool disable = (operation == "A10" || operation == "A11") && value == 0;
-            string action = disable ? "stopped" : operation;
+            string action = ActionFor(operation, value, Food);
             try
             {
                 string selected = null;

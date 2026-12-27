@@ -4,7 +4,7 @@ import { boundedValue, disconnectedSnapshot, previewBuild, formatValue, hotkeyFr
 import { featureGroups } from './game/featureGroups';
 import {savedEffects} from './controlModel';
 
-test('the resource build hides advanced controls without losing saved values or affecting the other games',()=>{
+test('the resource build marks advanced features unready without losing saved values or affecting other games',()=>{
   const state={game:'eu5',connected:false,settings:{savedModes:{A12:200}},features:[
     {id:'A1',game:'eu5',status:'normal',kind:'number'},
     {id:'A12',game:'eu5',mode:'external',status:'normal',kind:'modifier',min:0,max:1000,enabled:true,ready:true},

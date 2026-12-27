@@ -105,10 +105,27 @@ def run():
             request('setModeSave', {'game': 'eu5', 'enabled': 1}, False)
             state = request('setModeSave', {'game': 'eu5', 'enabled': True})
             assert state['settings']['savedModes'] == {}
-            state = request('setValue', {'id': 'control_cap', 'value': 108})
+            request('setValue', {'game': 'eu4', 'id': 'control_cap', 'value': 107}, False)
+            state = request('setValue', {'game': 'eu5', 'id': 'control_cap', 'value': 108})
             cap = next(f for f in state['features'] if f['id'] == 'control_cap')
             assert cap['targets'] == ['지도에서 선택', '국가 전체'] and cap['value'] == 108
-            request('setTarget', {'game': 'eu5', 'id': 'control_cap', 'index': 1}, False)
+            target = {'game': 'eu5', 'id': 'control_cap', 'index': 1}
+            state = request('setTarget', target)
+            cap = next(f for f in state['features'] if f['id'] == 'control_cap')
+            assert cap['targetIndex'] == 1 and not cap['ready'] and not cap['enabled']
+            for change in ({'index': -1}, {'index': 2}, {'index': 0.5}, {'game': 'eu4'}, {'id': 'A12'}):
+                request('setTarget', {**target, **change}, False)
+            request('apply', {'id': 'control_cap'}, False)
+            request('setEnabled', {'game': 'eu5', 'id': 'control_cap', 'enabled': True,
+                                   'value': 130, 'targetIndex': 1, 'country': 'KOR', 'processId': 1}, False)
+            request('setEnabled', {'id': 'A11', 'enabled': True}, False)
+            state = request('disconnect')
+            cap = next(f for f in state['features'] if f['id'] == 'control_cap')
+            assert cap['targetIndex'] == 1 and cap['value'] == 108 and not cap['enabled']
+            assert state['settings']['savedModes'] == {}
+            state = request('resetGameSettings', {'game': 'eu5', 'section': 'values'})
+            assert next(f for f in state['features'] if f['id'] == 'control_cap')['targetIndex'] == 0
+            request('setValue', {'id': 'control_cap', 'value': 108})
             for enabled in (True, False):
                 denied = request('setEnabled', {'id': 'control_cap', 'enabled': enabled}, False)
                 assert '테스트 모드' in denied['error']  # Valid toggle; fixture blocks execution.
@@ -147,7 +164,7 @@ def run():
             request('apply', {'id': 'A1'}, False)
             request('setEnabled', {'id': 'A12', 'enabled': True}, False)
             request('setEnabled', {'id': 'A1', 'enabled': True}, False)
-            request('setEnabled', {'id': 'A11', 'enabled': False})
+            request('setEnabled', {'id': 'A11', 'enabled': False}, False)
             request('diagnostics', ok=False)
             state = request('selectGame', {'game':'eu4'})
             assert not state['connected'] and not state['offline']

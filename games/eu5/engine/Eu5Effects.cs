@@ -75,7 +75,8 @@ namespace HEXSHIFT.Engine.Eu5
         }
 
         internal static string Script(string tag, string ticket, string id, decimal value, string goods = null,
-            IEnumerable<string> touched = null, int target = 0, string session = null, Eu5Location location = null)
+            IEnumerable<string> touched = null, int target = 0, string session = null, Eu5Location location = null,
+            bool editingSite = false)
         {
             Eu5Widget.CheckTicket(ticket);
             if (id == "control_cap" && target != 0 && target != 1) throw new ArgumentException("보정 범위를 확인하세요.");
@@ -89,7 +90,7 @@ namespace HEXSHIFT.Engine.Eu5
                 case "pick_location": body = Eu5Location.Lookup(ticket) + receipt("scanned"); break;
                 case "control_cap":
                     decimal amount = Scale(id, value);
-                    body = target == 0 ? Eu5LocalCap.Action(location, amount, session, receipt) :
+                    body = target == 0 ? Eu5LocalCap.Action(location, amount, session, receipt, editingSite) :
                         Eu5Stock.Action(id, amount, receipt, session);
                     break;
                 case "pulse": body = receipt("alive"); break;
