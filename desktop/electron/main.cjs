@@ -1,6 +1,6 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, screen, Menu, desktopCapturer } = require('electron');
 const path = require('node:path');
-const fs = require('node:fs');
+const { appendLog } = require('./local-log.cjs');
 const { pathToFileURL } = require('node:url');
 const { EngineClient } = require('./engine-client.cjs');
 let updater;
@@ -28,7 +28,6 @@ const { registerPlay } = require('./play-ipc.cjs');
 const { registerUpdater } = require('./update-ipc.cjs');
 const { registerPreferences } = require('./preferences-ipc.cjs');
 const { registerGameTools } = require('./game-tools.cjs');
-const preferences = createPreferences(dataRoot);
 let mainWindow,
   engine,
   lastState,
@@ -40,10 +39,7 @@ function broadcast(message) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('engine:event', message);
 }
 function log(message) {
-  try {
-    fs.mkdirSync(dataRoot, { recursive: true });
-    fs.appendFileSync(path.join(dataRoot, 'desktop.log'), new Date().toISOString() + ' ' + message + '\n');
-  } catch {}
+  appendLog(dataRoot, message);
 }
 function senderAllowed(event) {
   return (
@@ -62,7 +58,6 @@ function handle(name, callback) {
 
 const state = () => lastState;
 const isClosing = () => closing;
-const showNotice = createNotices({ preferences, BrowserWindow, screen, assetsRoot, state });
 
 async function safeClose() {
   if (closing) return;
@@ -79,13 +74,17 @@ async function safeClose() {
       }
     }
     playSession?.clear();
-    updater?.close();
     if (engine) await engine.shutdown();
+    updater?.close();
     quitting = true;
     app.quit();
   } catch (error) {
     closing = false;
     log(error.stack || error.message);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      broadcast({ event: 'notice', data: { heading: '종료 확인', message: error.message, error: true } });
+      return;
+    }
     dialog.showErrorBox(
       'HEXSHIFT 종료 확인 필요',
       '치트 엔진 정리를 확인하지 못했습니다. 게임 상태를 확인하고 다시 종료하세요.\n' + error.message
@@ -103,13 +102,16 @@ if (!app.requestSingleInstanceLock()) {
   });
   app
     .whenReady()
-    .then(() => {
+    .then(async () => {
       Menu.setApplicationMenu(null);
       try {
         migrateSettings(identity);
       } catch (error) {
         log('Settings migration failed: ' + error.message);
       }
+      const preferences = createPreferences(dataRoot, log);
+      await preferences.ready();
+      const showNotice = createNotices({ preferences, BrowserWindow, screen, assetsRoot, state });
       updater = registerUpdater({
         app,
         handle,
@@ -161,6 +163,9 @@ if (!app.requestSingleInstanceLock()) {
       });
       const exe = path.join(engineRoot, 'HEXSHIFT.Engine.exe');
       engine = new EngineClient(exe, ['--root', engineRoot, '--data', dataRoot], { cwd: engineRoot });
+      engine.on('shutdownComplete', () => {
+        if (!closing && !quitting) void safeClose();
+      });
       playSession = registerPlay({
         handle,
         state,
@@ -175,6 +180,7 @@ if (!app.requestSingleInstanceLock()) {
       registerEngine({
         handle,
         engine,
+        closing: isClosing,
         playSession,
         log,
         broadcast,

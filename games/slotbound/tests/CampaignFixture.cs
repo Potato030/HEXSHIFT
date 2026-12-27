@@ -13,6 +13,9 @@ sealed class CampaignFixture : ISlotData
     public long root, field, ui, scroll, spin, slot, report, weights, rules, player, enemy, shop, options, wallet, walletBalance;
     public int writes, optOuts;
     public bool reject, disposed, loading;
+    public long unavailable;
+    public int shortReads;
+    public string unconfirmed;
     public readonly List<string> log = new List<string>();
 
     long Allocate(int n)
@@ -216,6 +219,7 @@ sealed class CampaignFixture : ISlotData
     public bool Read(long p, byte[] bytes, int n)
     {
         if (disposed || p < 65536 || p + n > data.Length || bytes.Length < n) return false;
+        if (p == unavailable && shortReads > 0) { shortReads--; return false; }
         Array.Copy(data, p, bytes, 0, n);
         return true;
     }
@@ -239,7 +243,7 @@ sealed class CampaignFixture : ISlotData
             throw new InvalidOperationException("Unprotected write: " + f.Name);
         writes++;
         log.Add(f.Name);
-        Put(f.Address, value);
+        if (unconfirmed != f.Name) Put(f.Address, value);
         return true;
     }
     public void Dispose() { disposed = true; }

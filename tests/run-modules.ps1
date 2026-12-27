@@ -5,6 +5,14 @@ $root = Split-Path $PSScriptRoot -Parent
 & python "$root\desktop\scripts\game_catalog.py"
 if ($LASTEXITCODE) { throw 'Game catalog compilation failed' }
 if (!$Game) {
+    & $compiler /nologo /codepage:65001 /platform:x64 /r:System.Web.Extensions.dll "/out:$Target\RuntimeReliabilityTests.exe" "$root\src\Games\SteamLibraries.cs" "$root\src\Protocol\StateFeed.cs" "$root\src\Protocol\LocalLog.cs" "$PSScriptRoot\RuntimeReliabilityTests.cs"
+    if ($LASTEXITCODE) { throw 'Runtime tests failed to compile' }
+    & "$Target\RuntimeReliabilityTests.exe"
+    if ($LASTEXITCODE) { throw 'Runtime tests failed' }
+    & $compiler /nologo /codepage:65001 /platform:x64 /define:UNIT_TEST "/out:$Target\HotkeyRegistryTests.exe" "$root\src\Input\HotkeyRegistry.cs" "$root\src\Input\PadChords.cs" "$root\src\Input\HeldHotkey.cs" "$PSScriptRoot\HotkeyRegistryTests.cs"
+    if ($LASTEXITCODE) { throw 'Hotkey registry tests failed to compile' }
+    & "$Target\HotkeyRegistryTests.exe"
+    if ($LASTEXITCODE) { throw 'Hotkey registry tests failed' }
     foreach ($name in 'PadTests','HeldHotkeyTests') {
         $unit = @{PadTests='PadChords'; HeldHotkeyTests='HeldHotkey'}[$name]
         & $compiler /nologo /codepage:65001 /platform:x64 /define:UNIT_TEST "/out:$Target\$name.exe" "$root\src\Input\$unit.cs" "$PSScriptRoot\$name.cs"

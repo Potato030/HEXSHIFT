@@ -6,6 +6,13 @@ class Eu4FieldTest {
   if(field.Target(before,change)!=expected)throw new Exception(id);
  }
  static void Main(){
+  using(var game=new PreviewGame("test")){
+   try{Eu4Data.RequireLoadedCountry(0);throw new Exception("missing loading state");}
+   catch(GameLoadingException e){if(!game.CanWaitForGame(e))throw;}
+   Eu4Data.RequireLoadedCountry(1);
+   if(!game.CanWaitForGame(new GameLoadingException("localized text")))throw new Exception("loading depended on text");
+   if(game.CanWaitForGame(new InvalidOperationException("플레이 국가가 여러 개입니다.")))throw new Exception("unsafe retry");
+  }
   Check("cash",110062113,10000,120062113);
   Check("cash",120062113,-10000,110062113);
   Check("manpower",112511,50,162511);

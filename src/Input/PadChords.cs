@@ -12,6 +12,7 @@ namespace HEXSHIFT.Engine {
   public int Digits {get;private set;}
   public bool Handles(int vk){return vk>=96&&vk<=105&&(Digits&(1<<(vk-96)))!=0;}
   public void Reset(int digits,int initialShift){Digits=digits;down.Clear();shifts=initialShift;}
+  public void UpdateDigits(int digits){Digits=digits;down.RemoveWhere(vk=>!Handles(vk));}
   public bool ShiftDown {get{return shifts!=0;}}
   public bool Held(int vk){return down.Contains(vk);}
   public int Update(int scan,int flags,int vk){
@@ -51,6 +52,7 @@ namespace HEXSHIFT.Engine {
   bool padActive;
   bool SetPad(int digits){
    if(digits==0&&!padActive)return true;
+   if(digits!=0&&padActive&&pad.Digits!=0){pad.UpdateDigits(digits);return true;}
    var d=new Device{page=1,usage=6,flags=digits==0?1u:0x100u,target=digits==0?IntPtr.Zero:keysWindow.Handle};
    bool ok=RegisterRawInputDevices(ref d,1,(uint)Marshal.SizeOf(typeof(Device)));
    padActive=digits==0?!ok:ok;

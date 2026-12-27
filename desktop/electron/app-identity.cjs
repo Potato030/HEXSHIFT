@@ -8,7 +8,7 @@ function migrateSettings(identity) {
   if (identity.name !== 'HEXSHIFT') return;
   const fs = require('node:fs');
   const previous = path.join(path.dirname(identity.root), 'YhCheat', 'data');
-  if (fs.existsSync(path.join(identity.dataRoot,'settings.json'))) return;
+  if (['settings.json', 'settings.json.bak'].some(name => fs.existsSync(path.join(identity.dataRoot, name)))) return;
   for (const name of ['desktop-window.json','settings.json']) {
     const source=path.join(previous,name), target=path.join(identity.dataRoot,name);
     if (!fs.existsSync(source) || fs.existsSync(target)) continue;

@@ -20,19 +20,20 @@ namespace HEXSHIFT.Engine
         int sessionPid;
         long sessionTicks;
         CancellationTokenSource connectCancellation;
-        void SelectGame(string id)
+        async Task SelectGame(string id)
         {
             RequireIdle();
             if (!catalog.games.ContainsKey(id))
                 throw new ArgumentException("지원하지 않는 게임입니다.");
-            Detach();
+            if (Active.Connected) await CancelAndDetach();
+            else Detach();
             game = id;
             message = "";
             settings.Offline = !Spec.confirmSolo;
             RefreshProcess();
         }
 
-        void SetPath(string id, string raw)
+        async Task SetPath(string id, string raw)
         {
             RequireIdle();
             GameSpec spec;
@@ -42,7 +43,10 @@ namespace HEXSHIFT.Engine
             if (!File.Exists(path) || !String.Equals(Path.GetFileName(path), Path.GetFileName(spec.executable), StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("올바른 게임 실행 파일을 선택하세요.");
             if (id == game)
-                Detach();
+            {
+                if (Active.Connected) await CancelAndDetach();
+                else Detach();
+            }
             settings.AssignPath(id, spec, path);
             Save();
             RefreshProcess();
@@ -66,24 +70,25 @@ namespace HEXSHIFT.Engine
             {
             }
 
-            foreach (var path in roots.ToArray())
-            {
-                string vdf = Path.Combine(path, "steamapps", "libraryfolders.vdf");
-                if (File.Exists(vdf))
-                    foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(vdf), "\"path\"\\s+\"([^\"]+)\""))
-                        roots.Add(m.Groups[1].Value.Replace("\\\\", "\\"));
-            }
+            SteamLibraries.Expand(roots, Log);
 
             foreach (string path in roots)
                 foreach (var entry in catalog.games)
                 {
                     var spec = entry.Value;
-                    var exe = Path.Combine(path, "steamapps", "common", spec.installDir, spec.executable.Replace('/', '\\'));
-                    if (!File.Exists(settings.PathFor(entry.Key, spec)) && File.Exists(exe))
-                        settings.AssignPath(entry.Key, spec, exe);
+                    try
+                    {
+                        var exe = Path.Combine(path, "steamapps", "common", spec.installDir, spec.executable.Replace('/', '\\'));
+                        if (!File.Exists(settings.PathFor(entry.Key, spec)) && File.Exists(exe))
+                            settings.AssignPath(entry.Key, spec, exe);
+                    }
+                    catch (ArgumentException error) { Log("Steam path: " + error.Message); }
                 }
 
-            Save();
+            if (settingsFile.Blocked) return;
+            try { Save(); }
+            catch (IOException error) { Log("Discovery save: " + error.Message); }
+            catch (UnauthorizedAccessException error) { Log("Discovery save: " + error.Message); }
         }
 
         // A Play request needs to distinguish "not running" from an ambiguous
@@ -127,6 +132,7 @@ namespace HEXSHIFT.Engine
                         p.Dispose();
                     if (!busy && !scanning && Active.Connected)
                         Detach();
+                    if (!busy && !scanning) Active.CancelPreparation();
                     if (selected != null)
                         selected.Dispose();
                     selected = null;
@@ -202,6 +208,14 @@ namespace HEXSHIFT.Engine
                     connectCancellation.Token.ThrowIfCancellationRequested();
                 }
             }
+            catch (InvalidOperationException error)
+            {
+                // While waiting for a country keep only the inert startup
+                // widget, never the process handle or a pending action.
+                Detach(expectedProcess != 0 && Active.CanWaitForGame(error) &&
+                    !connectCancellation.IsCancellationRequested);
+                throw;
+            }
             catch
             {
                 Detach();
@@ -220,28 +234,46 @@ namespace HEXSHIFT.Engine
             message = String.IsNullOrWhiteSpace(Active.Country) ? "" : Active.Country + " · 직접 연결";
         }
 
-        void Detach()
+        void Detach(bool keepPreparation = false)
         {
             UnregisterKeys();
             if (connectCancellation != null)
                 connectCancellation.Cancel();
             Active.Disconnect();
+            if (!keepPreparation) Active.CancelPreparation();
             message = "";
             sessionPid = 0;
             sessionTicks = 0;
         }
 
-        async Task CancelAndDetach()
+        Task pendingDetach;
+        Task CancelAndDetach()
+        {
+            if (pendingDetach == null || pendingDetach.IsCompleted)
+                pendingDetach = DrainSession();
+            return pendingDetach;
+        }
+
+        async Task DrainSession()
         {
             draining = true;
             try
             {
+                var elapsed = Stopwatch.StartNew();
                 Active.Cancel();
                 UnregisterKeys();
                 if (connectCancellation != null)
                     connectCancellation.Cancel();
                 while (busy || scanning)
+                {
+                    // Native requests may already be in progress for 30 s.
+                    // Never dispose their session while the task is running.
+                    if (elapsed.ElapsedMilliseconds >= 40000)
+                        throw new TimeoutException("게임 응답을 기다리고 있습니다. 잠시 후 다시 종료하세요.");
                     await Task.Delay(25);
+                }
+                if (Active.Connected)
+                    await Active.BeforeDisconnect();
                 Detach();
                 RefreshProcess();
             }

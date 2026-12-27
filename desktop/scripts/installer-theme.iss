@@ -51,7 +51,7 @@ end;
 
 procedure InitializeWizard;
 var
-  W, H, Pad, BodyWidth, ButtonWidth, ButtonHeight, ButtonTop, Gap: Integer;
+  W, H, Pad, BodyWidth, FooterTop, ButtonWidth, ButtonHeight, ButtonTop, Gap: Integer;
 begin
   with WizardForm do begin
     W := ClientWidth;
@@ -61,7 +61,11 @@ begin
     Gap := W div 60;
     ButtonWidth := W * 16 div 100;
     ButtonHeight := H * 8 div 100;
-    ButtonTop := H * 87 div 100;
+    { Keep the notebook above the divider drawn at 398 of 480 in InstallerArtwork.cs.
+      Its default height overlaps the custom buttons at WizardSizePercent=125. }
+    FooterTop := H * 398 div 480;
+    OuterNotebook.Height := FooterTop - OuterNotebook.Top;
+    ButtonTop := FooterTop + (H - FooterTop - ButtonHeight) div 2;
     PlaceButton(CancelButton, W - Pad, ButtonTop, ButtonWidth, ButtonHeight);
     PlaceButton(NextButton, W - Pad - ButtonWidth - Gap, ButtonTop, ButtonWidth, ButtonHeight);
     PlaceButton(BackButton, Pad + ButtonWidth, ButtonTop, ButtonWidth, ButtonHeight);

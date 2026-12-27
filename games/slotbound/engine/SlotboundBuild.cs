@@ -97,22 +97,7 @@ namespace HEXSHIFT.Engine.Slotbound
         public bool Commit(SlotField field, ulong value)
         {
             var check = new byte[80];
-            if (!SlotReader.ValidAddress(field.Address) || !SlotReader.ValidAddress(field.Owner) ||
-                !Read(field.Owner, check, 56)) return false;
-            if (field.Nodes == 0)
-            {
-                if (field.Name != "originite" || field.Owner + 16 != field.Address ||
-                    check[9] != 5 || check[10] != 1 || check[11] != 0 ||
-                    BitConverter.ToInt64(check, 32) != field.Address) return false;
-            }
-            else
-            {
-                long index = field.Address - field.Nodes;
-                if (check[9] != 11 || BitConverter.ToInt64(check, 40) != field.Nodes || index < 0 ||
-                    index % 24 != 0 || index / 24 > BitConverter.ToInt32(check, 52) ||
-                    SlotField.Type(field.Key) != 4 ||
-                    SlotReader.Text(this, (long)(field.Key & SlotField.Mask), check) != field.Name) return false;
-            }
+            if (!SlotReader.ValidAddress(field.Address) || !SlotReader.ValidAddress(field.Owner)) return false;
             bool newBool = SlotField.Type(value) == 1 || SlotField.Type(value) == 2;
             if (field.Name == "enabled" && (!field.Boolean || SlotField.Type(value) != 1)) return false;
             if (!((field.Boolean && newBool) || (field.Tag >= 13 && SlotField.Type(value) >= 13))) return false;
@@ -130,8 +115,7 @@ namespace HEXSHIFT.Engine.Slotbound
                     throw new InvalidOperationException("Slotbound 값을 변경할 권한이 없습니다.");
                 }
             }
-            if (!Read(field.Address, check, 16) || BitConverter.ToUInt64(check, 0) != field.Raw ||
-                (field.Nodes != 0 && BitConverter.ToUInt64(check, 8) != field.Key)) return false;
+            if (!field.Matches(this, check, field.Raw)) return false;
             IntPtr written;
             if (!WriteProcessMemory(writer, (IntPtr)field.Address, BitConverter.GetBytes(value), (IntPtr)8, out written)
                 || written.ToInt64() != 8)

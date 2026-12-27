@@ -20,6 +20,7 @@ namespace HEXSHIFT.Engine
         readonly bool fixture;
         readonly JavaScriptSerializer json = new JavaScriptSerializer();
         readonly object outputLock = new object ();
+        readonly StateFeed stateFeed = new StateFeed();
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer
         {
             Interval = 750
@@ -83,6 +84,8 @@ namespace HEXSHIFT.Engine
             {
                 try
                 {
+                    if (settingsFile.Blocked && keyClock.ElapsedMilliseconds >= nextSettingsRead)
+                        RetrySettings();
                     RefreshProcess();
                     if (!fixture && !busy && !scanning && !draining && Active.Connected)
                         await Active.Poll();
@@ -147,7 +150,7 @@ namespace HEXSHIFT.Engine
             {
                 try
                 {
-                    dispatcher.BeginInvoke(new Action(async () => await Shutdown()));
+                    dispatcher.BeginInvoke(new Action(CloseAfterPipeLoss));
                 }
                 catch
                 {
@@ -171,7 +174,7 @@ namespace HEXSHIFT.Engine
                     outputClosed = true;
                     try
                     {
-                        dispatcher.BeginInvoke(new Action(async () => await Shutdown()));
+                        dispatcher.BeginInvoke(new Action(CloseAfterPipeLoss));
                     }
                     catch
                     {
@@ -183,7 +186,7 @@ namespace HEXSHIFT.Engine
         void EmitState()
         {
             if (!shuttingDown)
-                Write(new { @event = "state", data = Snapshot() });
+                Write(stateFeed.Next(Snapshot()));
         }
 
         void Notice(string heading, string text, bool error)
@@ -194,13 +197,20 @@ namespace HEXSHIFT.Engine
 
         void Log(string text)
         {
-            try
-            {
-                File.AppendAllText(Path.Combine(data, "errors.log"), DateTime.Now.ToString("s") + " " + text + Environment.NewLine);
-            }
-            catch
-            {
-            }
+            LocalLog.Append(data, "errors.log", text);
+        }
+
+        async void CloseAfterPipeLoss()
+        {
+            try { await Shutdown(); return; }
+            catch (Exception error) { Log("Shutdown: " + error.Message); }
+            // No desktop remains to handle input. Do not resume polling or
+            // dispose the session while an outstanding action is finishing.
+            shuttingDown = true;
+            timer.Stop();
+            holdTimer.Stop();
+            while (busy || scanning) await Task.Delay(250);
+            if (!disposed) ExitThread();
         }
 
         async Task Shutdown()
@@ -211,10 +221,17 @@ namespace HEXSHIFT.Engine
             timer.Stop();
             holdTimer.Stop();
             heldKey.Stop();
-            await CancelAndDetach();
+            try { await CancelAndDetach(); }
+            catch
+            {
+                shuttingDown = false;
+                timer.Start();
+                if (!fixture) holdTimer.Start();
+                throw;
+            }
             try
             {
-                Save();
+                if (!settingsFile.Blocked) Save();
             }
             catch (Exception e)
             {

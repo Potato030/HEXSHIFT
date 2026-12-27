@@ -3,14 +3,28 @@ import type { Notice } from '../../shared/types';
 import { pushEvent, type HistoryItem } from './history';
 export type Notify = (notice: Notice) => void;
 
+const engineErrorPrefix = "Error invoking remote method 'engine:request': Error: ";
+
+export function resolveNotice(next: Notice, previous?: Notice | null): Notice {
+  if (!next.error || !next.message.startsWith(engineErrorPrefix)) return next;
+  const message = next.message.slice(engineErrorPrefix.length);
+  // The engine can send a more specific notice just before the IPC request rejects.
+  if (previous?.error && previous.message === message) return previous;
+  return { ...next, message };
+}
+
 export function useNotifications() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [events, setEvents] = useState<HistoryItem[]>([]);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showNotice = useCallback((next: Notice) => {
-    const entry = { ...next, time: Date.now() };
-    setEvents((previous) => pushEvent(previous, entry));
-    setNotice(next);
+    const time = Date.now();
+    setEvents((previous) => {
+      const first = previous[0];
+      const recent = first && time - first.time < 1500 ? first : null;
+      return pushEvent(previous, { ...resolveNotice(next, recent), time });
+    });
+    setNotice((current) => resolveNotice(next, current));
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     if (!next.error) noticeTimer.current = setTimeout(() => setNotice(null), 5000);
   }, []);

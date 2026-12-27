@@ -35,6 +35,18 @@ export function useWorkspace() {
   const game = snapshot?.game || defaultGame;
   const video = useRecording(showNotice, report);
   const { options, change, reload } = usePreferences(report, setView);
+  const readOnly = !!(options?.settingsReadOnly || snapshot?.settingsReadOnly);
+  const warning = [options?.settingsWarning, snapshot?.settingsWarning].filter(Boolean).join(' ');
+  const wasReadOnly = useRef(false);
+  useEffect(() => {
+    if (warning || wasReadOnly.current)
+      showNotice({
+        heading: '설정',
+        message: warning || '설정 파일을 다시 불러왔습니다.',
+        error: readOnly,
+      });
+    wasReadOnly.current = readOnly;
+  }, [readOnly, warning, showNotice]);
   const { update, check, respond } = useUpdates(report);
   const library = useLibrary(game, options, change, report);
   const { currentGame, plain, info, setPlainId, star, pickPath } = library;

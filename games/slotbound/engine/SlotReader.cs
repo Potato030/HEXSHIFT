@@ -6,6 +6,12 @@ using System.Threading;
 
 namespace HEXSHIFT.Engine.Slotbound
 {
+    // A short read is distinct from a successfully read, incompatible object.
+    sealed class IncompleteStateException : IOException
+    {
+        internal IncompleteStateException() : base("Slotbound 상태를 읽지 못했습니다. 다시 연결하세요.") { }
+    }
+
     // Slotbound 1.0.5 uses the 64-bit LuaJIT data layout. Only existing numeric and
     // boolean fields are mutable. There are no object allocations in the game.
     interface ISlotData : IDisposable
@@ -30,6 +36,31 @@ namespace HEXSHIFT.Engine.Slotbound
             Nodes = nodes;
             Key = key;
             Raw = raw;
+        }
+
+        // The same ownership and value checks apply before a change and
+        // when confirming the result. A failed confirmation is not retried.
+        internal bool Matches(ISlotData source, byte[] check, ulong expected)
+        {
+            if (!SlotReader.ValidAddress(Address) || !SlotReader.ValidAddress(Owner) ||
+                !source.Read(Owner, check, 56)) return false;
+            if (Nodes == 0)
+            {
+                if (Name != "originite" || Owner + 16 != Address ||
+                    check[9] != 5 || check[10] != 1 || check[11] != 0 ||
+                    BitConverter.ToInt64(check, 32) != Address) return false;
+            }
+            else
+            {
+                long index = Address - Nodes;
+                if (check[9] != 11 || BitConverter.ToInt64(check, 40) != Nodes || index < 0 ||
+                    index % 24 != 0 || index / 24 > BitConverter.ToInt32(check, 52) ||
+                    Type(Key) != 4 ||
+                    SlotReader.Text(source, (long)(Key & Mask), check) != Name) return false;
+            }
+            if (!source.Read(Address, check, 16) || BitConverter.ToUInt64(check, 0) != expected ||
+                (Nodes != 0 && BitConverter.ToUInt64(check, 8) != Key)) return false;
+            return true;
         }
 
         internal static int Type(ulong value) { return (int)(~value >> 47); }
@@ -145,14 +176,24 @@ namespace HEXSHIFT.Engine.Slotbound
             return field == null || field.Tag != 4 ? "" : Text(data, field.Reference, text);
         }
 
-        internal SlotTable Table(long address)
+        internal SlotTable Table(long address, bool required = false)
         {
-            if (!ValidAddress(address) || !data.Read(address, header, 64) || header[9] != 11) return null;
+            if (!ValidAddress(address)) return null;
+            if (!data.Read(address, header, 64))
+            {
+                if (required) throw new IncompleteStateException();
+                return null;
+            }
+            if (header[9] != 11) return null;
             long node = BitConverter.ToInt64(header, 40);
             int mask = BitConverter.ToInt32(header, 52);
             if (!ValidAddress(node) || mask < 0 || mask > 4095 || (mask & (mask + 1)) != 0) return null;
             int count = (mask + 1) * 24;
-            if (!data.Read(node, nodes, count)) return null;
+            if (!data.Read(node, nodes, count))
+            {
+                if (required) throw new IncompleteStateException();
+                return null;
+            }
             var table = new SlotTable(address);
             for (int i = 0; i < count; i += 24)
             {
@@ -175,9 +216,9 @@ namespace HEXSHIFT.Engine.Slotbound
             return table;
         }
 
-        internal SlotTable Child(SlotTable parent, string name)
+        internal SlotTable Child(SlotTable parent, string name, bool required = false)
         {
-            return parent != null && parent.Is(name, 11) ? Table(parent[name].Reference) : null;
+            return parent != null && parent.Is(name, 11) ? Table(parent[name].Reference, required) : null;
         }
 
         internal long FindGame(CancellationToken cancel)

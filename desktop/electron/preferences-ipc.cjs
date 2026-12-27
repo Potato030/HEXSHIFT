@@ -1,6 +1,6 @@
 'use strict';
 function registerPreferences({ handle, preferences, mainWindow, showNotice }) {
-  handle('preferences:get', () => preferences.get());
+  handle('preferences:get', () => preferences.forDisplay());
   handle('preferences:patch', (delta) => {
     if (delta && Object.hasOwn(delta, 'customFiles')) throw Error('실행 파일 선택 메뉴를 이용하세요.');
     const saved = preferences.patch(delta);

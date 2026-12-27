@@ -112,6 +112,22 @@ class CatalogTests(unittest.TestCase):
                 self.add('first', [ROW, bad], default=True)
                 self.reject('games/first')
 
+    def test_targets_support_numbers_and_modifiers(self):
+        instant = dict(ROW, mode='external', targets=['자동 1곳', '정복지 전체', '지도에서 선택'])
+        persistent = dict(ROW, id='limit', mode='external', kind='modifier', targets=['지도에서 선택', '국가 전체'])
+        folder = self.add('first', [instant, persistent], kind='trainer', default=True)
+        (folder / 'engine').mkdir()
+        (folder / 'engine' / 'Module.cs').touch()
+        self.assertEqual(collect(self.root)[1], [dict(row, game='first') for row in (instant, persistent)])
+        for invalid in [
+            *(dict(persistent, kind=kind) for kind in ('toggle', 'action', 'percent')),
+            *(dict(persistent, targets=targets) for targets in (
+                [], ['x', 'x'], ['x', ''], ['x', None], 'text', [str(i) for i in range(65)])),
+        ]:
+            with self.subTest(row=invalid):
+                write_json(folder / 'features.json', [invalid])
+                self.reject('Invalid targets')
+
     def test_paired_hotkeys_are_distinct_per_chord(self):
         primary = dict(ROW, id='base', kind='toggle', mode='external', defaultKey=97)
         paired = dict(ROW, mode='external', defaultKey=97, defaultMod=2, decreaseKey=97, decreaseMod=3)

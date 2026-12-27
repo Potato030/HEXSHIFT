@@ -54,7 +54,7 @@ test('local desktop settings reject unknown fields and isolate different profile
   assert.equal(result.contrast,true);
   assert.deepEqual(createPreferences(second).get(),expected);
   fs.writeFileSync(path.join(first,'desktop-options.json'),'{bad');
-  assert.deepEqual(createPreferences(first).get(),expected);
+  assert.deepEqual(createPreferences(first).get(),result);
   assert.deepEqual(normalize({volume:'hi',theme:'any',duration:42,hiddenArt:'all'}),expected);
 });
 test('toast positions respect screen origin and local path checks use exact game executables',()=>{

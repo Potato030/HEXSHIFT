@@ -12,10 +12,11 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using HEXSHIFT.Trainer;
+using HEXSHIFT.Engine.Eu5;
 
 namespace HEXSHIFT.Engine
 {
-    sealed class Eu5Module : GameModule
+    sealed partial class Eu5Module : GameModule
     {
         sealed class Address
         {
@@ -62,7 +63,9 @@ namespace HEXSHIFT.Engine
         {
             get
             {
-                return profile == null ? null : profile.Summary();
+                if (profile == null) return null;
+                return Linked ? (object)new { profile.steamBuild, resourceIds = profile.fields.Select(f => f.id).ToArray(),
+                    sessionLink = true } : profile.Summary();
             }
         }
 
@@ -82,16 +85,26 @@ namespace HEXSHIFT.Engine
         // Runtime safety checks remain enabled for every build.
         public override string Hold(string id)
         {
+            if (Eu5Effects.Extended(id) && profile != null && !CurrentLinkBuild)
+                return "이 버전에서는 지원하지 않습니다.";
+            if (Linked && id == "land_speed" && !link.MovementAvailable)
+                return "지상군 이동 보정 파일을 확인하세요.";
+            if (Linked && Eu5Effects.Supports(id)) return null;
+            if (CurrentLinkBuild && Eu5Effects.Supports(id))
+                return linkHint;
             return profile == null ? null : profile.Hold(id);
         }
 
         public override bool Ready(Feature f)
         {
-            return profile != null && Hold(f.id) == null && f.mode == "external" && Connected && addresses.Count > 0 && (addresses.ContainsKey(f.id) || f.id == "A10" || Advanced(f.id));
+            return profile != null && Hold(f.id) == null && f.mode == "external" && Connected && addresses.Count > 0 &&
+                (addresses.ContainsKey(f.id) || f.id == "A10" || Advanced(f.id) || (Linked && Eu5Effects.Extended(f.id)));
         }
 
         public override bool Enabled(Feature f)
         {
+            if (CurrentLinkBuild && Eu5Effects.Supports(f.id))
+                return Linked && (f.id == "A10" ? link.Morale : f.id == "A11" ? link.Food > 0 : modifiers.ContainsKey(f.id));
             return f.id == "A10" ? morale != null && morale.Enabled : f.id == "A11" ? foodEnabled : modifiers.ContainsKey(f.id);
         }
 
@@ -106,6 +119,8 @@ namespace HEXSHIFT.Engine
 
         public override decimal AppliedValue(Feature f)
         {
+            if (Linked && f.id == "A11") return link.Food;
+            if (Linked && f.id == "A10") return link.Morale ? 1 : 0;
             return f.id == "A11" ? foodAmount : base.AppliedValue(f);
         }
 
@@ -113,6 +128,8 @@ namespace HEXSHIFT.Engine
         {
             if (Hold(f.id) != null)
                 return Hold(f.id);
+            if (Linked && Eu5Effects.Supports(f.id))
+                return LinkHint(f.id);
             if (f.mode == "internal")
                 return "기존 게임 내부 치트에서 사용하는 기능입니다.";
             if (f.id == "B8")
@@ -134,9 +151,10 @@ namespace HEXSHIFT.Engine
             var current = session;
             var matched = await Task.Run(() => profiles.Select(current.ImageHash()));
             token.ThrowIfCancellationRequested();
+            profile = matched;
+            if (CurrentLinkBuild) PrepareWidget(selected.Id, path);
             countryRoot = await Task.Run(() => current.LocalCountry(matched.playerManagerRva, matched.countryDatabaseRva, matched.playerVtableRva, matched.countryVtableRva));
             token.ThrowIfCancellationRequested();
-            profile = matched;
             country = Encoding.ASCII.GetString(current.Read(countryRoot + profile.countryTagOffset, 4)).TrimEnd('\0');
             profile.CheckTag(country);
             cultureId = BitConverter.ToInt32(current.Read(countryRoot + profile.countryCultureOffset, 4), 0);
@@ -153,7 +171,13 @@ namespace HEXSHIFT.Engine
                 features[field.id].unitScale = field.unitScale;
             }
 
-            Notice("EU5 직접 연결 · " + country, "국가·문화 수치 및 즉시 실행 " + addresses.Count + "개 준비 완료" + (profile.ResourcesOnly ? " · 빌드 " + profile.steamBuild : ""), false);
+            if (CurrentLinkBuild)
+                await ConnectInternal(token);
+            if (CurrentLinkBuild && !Linked)
+                Notice("EU5 · 기본 " + addresses.Count + "개 연결", linkHint, false);
+            else
+                Notice("EU5 연결 · " + country, "직접 연결 " + addresses.Count + "개" +
+                    (Linked ? " · 추가 기능 " + Eu5Effects.Ids.Count(id => Hold(id) == null) + "개" : ""), false);
         }
 
         long CheckedCountry()
@@ -166,9 +190,14 @@ namespace HEXSHIFT.Engine
             return local;
         }
 
+        public override bool CanStopBusy(Feature f)
+        {
+            return !CurrentLinkBuild && base.CanStopBusy(f);
+        }
+
         public override bool TryStop(Feature f)
         {
-            if (f.id != "A11" || Hold(f.id) != null)
+            if (CurrentLinkBuild || f.id != "A11" || Hold(f.id) != null)
                 return false;
             foodGeneration++;
             foodEnabled = false;
@@ -182,6 +211,12 @@ namespace HEXSHIFT.Engine
         {
             if (!Ready(f))
                 throw new InvalidOperationException("EU5에 먼저 연결하세요.");
+            if (Linked && Eu5Effects.Supports(f.id))
+            {
+                await ApplyInternal(f, enabled);
+                return;
+            }
+            if (Eu5Effects.Extended(f.id)) throw new InvalidOperationException(NoLink);
             if (f.id == "A10")
             {
                 bool on = enabled ?? !Enabled(f);
@@ -220,6 +255,12 @@ namespace HEXSHIFT.Engine
                 long raw = f.kind == "action" ? session.SetFixed(address.location, profile.scale, 0, field.min, field.max) : session.AddFixed(address.location, profile.scale, f.value / f.unitScale, field.min, field.max);
                 address.last = (decimal)raw / profile.scale;
                 Notice(f.label + " · " + country, "적용 확인 · " + (address.last * f.unitScale).ToString("0.#####"), false);
+            }
+            catch (ValueChangedBeforeApplyException)
+            {
+                // No change was attempted. The next manual attempt must pass
+                // the same session, country, culture and value checks again.
+                throw;
             }
             catch
             {
@@ -273,16 +314,7 @@ namespace HEXSHIFT.Engine
                     number = int.Parse(f.id.Substring(1));
                 long raw = checked((long)(value * (number == 16 ? 100000m : 1000m)));
                 string reply = await Task.Run(() => native.Execute(current, Path.Combine(root, "runtime", "HEXSHIFT.Native.dll"), operation, id, number, raw, cancellation));
-                try
-                {
-                    File.AppendAllText(Path.Combine(data, "native-actions.log"), DateTime.Now.ToString("s") + " " + f.id + " " + enabled + " " + value + " " + reply + Environment.NewLine);
-                }
-                catch (IOException)
-                {
-                }
-                catch (UnauthorizedAccessException)
-                {
-                }
+                LocalLog.Append(data, "native-actions.log", f.id + " " + enabled + " " + value + " " + reply);
 
                 CheckedCountry();
                 if (operation == 3 || operation == 4)
@@ -322,6 +354,13 @@ namespace HEXSHIFT.Engine
 
         public override async Task Poll()
         {
+            if (Linked && link.SiteLost())
+            {
+                modifiers.Remove("control_cap");
+                Notice("최대 지배도 보정", "지점의 소유권 또는 통제권이 바뀌어 보정을 해제했습니다.", false);
+            }
+            if (Linked && link.NeedsRefresh)
+                await RefreshInternal();
             if (session == null || profile == null || profile.ResourcesOnly || addresses.Count == 0)
                 return;
             try
@@ -396,6 +435,7 @@ namespace HEXSHIFT.Engine
 
         public override void Cancel()
         {
+            if (linkCancellation != null) linkCancellation.Cancel();
             StopAdvanced();
             if (morale != null && morale.Enabled)
             {
@@ -413,6 +453,9 @@ namespace HEXSHIFT.Engine
 
         public override void Disconnect()
         {
+            foreach (Feature item in features.Values)
+                if (item.game == Id && item.targets != null) item.targetIndex = 0;
+            CloseInternal();
             StopAdvanced();
             if (morale != null)
             {
@@ -444,6 +487,7 @@ namespace HEXSHIFT.Engine
 
         public override void Dispose()
         {
+            CancelPreparation();
             Disconnect();
             foodCancellation.Dispose();
         }

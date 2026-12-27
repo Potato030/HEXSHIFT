@@ -22,9 +22,27 @@ export function usePreferences(report: Report, setView: (view: View) => void) {
       active = false;
     };
   }, [report, setView]);
+  useEffect(() => {
+    if (!options?.settingsReadOnly) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void bridge.getOptions().then(value => {
+        if (active) setOptions(value);
+      }).catch(report);
+    }, 3000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [options, report]);
+  const reload = async () => setOptions(await bridge.getOptions());
   const change: Change = (patch) => {
+    // Never send a change based on placeholders while the file was locked.
+    if (!options || options.settingsReadOnly) {
+      void reload().catch(report);
+      return;
+    }
     void bridge.setOptions(patch).then(setOptions).catch(report);
   };
-  const reload = async () => setOptions(await bridge.getOptions());
   return { options, change, reload };
 }

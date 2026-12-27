@@ -23,7 +23,8 @@ namespace HEXSHIFT.Engine
         };
         readonly HeldHotkey heldKey = new HeldHotkey();
         readonly Stopwatch keyClock = Stopwatch.StartNew();
-        readonly Dictionary<int, Binding> registered = new Dictionary<int, Binding>();
+        readonly HotkeyRegistry shortcuts = new HotkeyRegistry();
+        Dictionary<int, Binding> registered { get { return shortcuts.Active; } }
         [DllImport("user32.dll")]
         static extern bool RegisterHotKey(IntPtr handle, int id, uint mods, uint vk);
         [DllImport("user32.dll")]
@@ -110,7 +111,7 @@ namespace HEXSHIFT.Engine
                 };
             }
 
-            UnregisterKeys();
+            RegisterKeys();
             Save();
         }
 
@@ -144,7 +145,6 @@ namespace HEXSHIFT.Engine
                 return;
             }
 
-            int digits = 0, id = 1;
             var active = new List<Binding>();
             foreach (var f in features.Where(x => x.game == game))
             {
@@ -154,31 +154,20 @@ namespace HEXSHIFT.Engine
                     Binding b;
                     if (!settings.Keys.TryGetValue(key, out b) || b.Key != f.id) continue;
                     active.Add(b);
-                    if ((b.Mod & 4) != 0 && b.Vk >= 96 && b.Vk <= 105)
-                        digits |= 1 << (b.Vk - 96);
                 }
             }
 
-            if (registered.Values.SequenceEqual(active)) return;
-            if (registered.Count != 0) UnregisterKeys();
-            if (!SetPad(digits))
-                message = "Shift 숫자패드 입력을 등록하지 못했습니다.";
-            foreach (var b in active)
-            {
-                if (pad.Handles(b.Vk) || RegisterHotKey(keysWindow.Handle, id, (uint)b.Mod | 0x4000, (uint)b.Vk))
-                    registered[id] = b;
-                id++;
-            }
+            var failed = shortcuts.Sync(active, keyClock.ElapsedMilliseconds, heldKey, SetPad,
+                (id, b) => RegisterHotKey(keysWindow.Handle, id, (uint)b.Mod | 0x4000, (uint)b.Vk),
+                id => UnregisterHotKey(keysWindow.Handle, id));
+            if (failed.Count != 0)
+                Notice("단축키 등록 실패", String.Join(", ", failed.Select(KeyLabel)) +
+                    " · 다른 앱의 단축키를 확인하세요. 자동으로 다시 시도합니다.", true);
         }
 
         void UnregisterKeys()
         {
-            heldKey.Stop();
-            foreach (var entry in registered)
-                if (!pad.Handles(entry.Value.Vk))
-                    UnregisterHotKey(keysWindow.Handle, entry.Key);
-            registered.Clear();
-            SetPad(0);
+            shortcuts.Clear(heldKey, SetPad, id => UnregisterHotKey(keysWindow.Handle, id));
         }
 
         async void OnHotkey(int id)

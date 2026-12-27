@@ -203,7 +203,7 @@ export function GameToolbar({
           </span>
           모드 저장
           <small>
-            {state?.buildProfile?.resourceIds ? '대기' : supported && modes != null ? 'ON' : '로컬'}
+            {!supported && state?.buildProfile?.resourceIds ? '대기' : supported && modes != null ? 'ON' : '로컬'}
           </small>
         </button>
         {pop(
@@ -216,7 +216,9 @@ export function GameToolbar({
                 {!isTrainer(game)
                   ? '치트 미구현'
                   : state?.buildProfile?.resourceIds
-                    ? '재검증 대기 · 이전에 저장한 값 유지'
+                    ? definition(game).assistedLaunch
+                      ? '연결 대기 · 이전에 저장한 값 유지'
+                      : '재검증 대기 · 이전에 저장한 값 유지'
                     : '일회성 기능만 지원'}
               </p>
             ) : remove ? (

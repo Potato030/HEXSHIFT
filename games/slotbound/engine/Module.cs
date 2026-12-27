@@ -59,7 +59,7 @@ namespace HEXSHIFT.Engine
                 try
                 {
                     session.Tick();
-                    timer.Change(session.Playing ? 20 : 300, Timeout.Infinite);
+                    timer.Change(session.NextDelay, Timeout.Infinite);
                 }
                 catch (Exception e)
                 {
@@ -73,6 +73,7 @@ namespace HEXSHIFT.Engine
             lock (gate)
             {
                 if (fault != null) throw new InvalidOperationException(fault);
+                if (session != null && session.Failure != null) throw new InvalidOperationException(session.Failure);
                 if (session != null && !session.Running) session.Tick();
             }
         }
@@ -89,7 +90,7 @@ namespace HEXSHIFT.Engine
 
         public override decimal? Current(Feature feature)
         {
-            lock (gate) return session == null ? null : session.Current(feature.id);
+            lock (gate) return session == null || session.WaitingForState || fault != null ? null : session.Current(feature.id);
         }
 
         public override decimal AppliedValue(Feature feature)
@@ -127,7 +128,11 @@ namespace HEXSHIFT.Engine
             {
                 if (session == null || fault != null) throw new InvalidOperationException("Slotbound에 다시 연결하세요.");
                 try { session.Apply(feature.id, enabled, feature.value); }
-                finally { timer.Change(session.Running ? 20 : Timeout.Infinite, Timeout.Infinite); }
+                finally
+                {
+                    fault = session.Failure;
+                    timer.Change(fault == null && session.Running ? session.NextDelay : Timeout.Infinite, Timeout.Infinite);
+                }
             }
             Notice(feature.label, Enabled(feature) ? "켜짐" : feature.kind == "number" ? "적용됨" : "꺼짐", false);
             return Task.FromResult(true);

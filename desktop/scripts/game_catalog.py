@@ -106,6 +106,11 @@ def validate_features(game, kind, rows):
         require(f["step"] > 0 and f["min"] <= f["value"] <= f["max"], f"Invalid bounds on {key}")
         require(type(f.get("unitScale")) is int and f["unitScale"] > 0, f"Invalid scale on {key}")
         require("unitLabel" not in f or text(f["unitLabel"]), f"Invalid unit label on {key}")
+        if "targets" in f:
+            options = f["targets"]
+            require(f["kind"] in ("number", "modifier") and isinstance(options, list) and 1 <= len(options) <= 64 and
+                    all(text(label) for label in options) and len(set(options)) == len(options),
+                    f"Invalid targets on {key}")
         require("warning" not in f or text(f["warning"]), f"Invalid warning on {key}")
         require(type(f.get("canStopBusy", False)) is bool, f"Invalid stop flag on {key}")
         if f.get("canStopBusy"):

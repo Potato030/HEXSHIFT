@@ -17,19 +17,16 @@ namespace HEXSHIFT.Engine
     sealed partial class EngineHost
     {
         Settings settings;
+        SettingsFile settingsFile;
+        long nextSettingsRead;
+
         void LoadSettings()
         {
-            try
-            {
-                settings = json.Deserialize<Settings>(File.ReadAllText(Path.Combine(data, "settings.json")));
-            }
-            catch
-            {
-                settings = new Settings();
-            }
-
-            if (settings == null)
-                settings = new Settings();
+            settingsFile = new SettingsFile(data, Log);
+            settings = settingsFile.Load();
+            var fresh = settings == null;
+            if (fresh) settings = new Settings();
+            nextSettingsRead = keyClock.ElapsedMilliseconds + 3000;
             if (settings.Values == null)
                 settings.Values = new Dictionary<string, decimal>();
             if (settings.Keys == null)
@@ -44,7 +41,6 @@ namespace HEXSHIFT.Engine
                 settings.Paths = new Dictionary<string, string>();
             if (settings.InitializedGames == null)
                 settings.InitializedGames = new List<string>();
-            var fresh = !File.Exists(Path.Combine(data, "settings.json"));
             foreach (var entry in catalog.games)
             {
                 foreach (var retired in catalog.Modules[entry.Key].RetiredFeatureIds)
@@ -90,12 +86,32 @@ namespace HEXSHIFT.Engine
 
         void Save()
         {
-            string file = Path.Combine(data, "settings.json"), temp = file + ".tmp";
-            File.WriteAllText(temp, json.Serialize(settings), new UTF8Encoding(false));
-            if (File.Exists(file))
-                File.Replace(temp, file, null);
-            else
-                File.Move(temp, file);
+            settingsFile.Save(settings);
+        }
+
+        void RetrySettings()
+        {
+            if (!settingsFile.Blocked || shuttingDown || busy || scanning || draining || Active.Connected)
+                return;
+            LoadSettings();
+            if (!settingsFile.Blocked && !fixture)
+                Discover();
+        }
+
+        void CheckSettingsAccess(string method)
+        {
+            if (!settingsFile.Blocked) return;
+            switch (method)
+            {
+                case "snapshot":
+                case "shutdown":
+                case "selectGame":
+                case "disconnect":
+                case "checkGameProcess":
+                    return;
+            }
+            RetrySettings();
+            settingsFile.RequireWritable();
         }
 
         void ResetGameSettings(Dictionary<string, object> p)
@@ -154,7 +170,7 @@ namespace HEXSHIFT.Engine
             settings.Toasts = Bool(p, "toasts", settings.Toasts);
             settings.Hotkeys = Bool(p, "hotkeys", settings.Hotkeys);
             settings.Offline = Bool(p, "offline", settings.Offline);
-            UnregisterKeys();
+            RegisterKeys();
             Save();
         }
     }

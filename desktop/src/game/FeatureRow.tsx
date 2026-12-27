@@ -6,12 +6,14 @@ import { definition } from '../catalog';
 import type { Run } from '../controlModel';
 export function FeatureRow({
   feature: f,
+  connected,
   working,
   run,
   onHotkey,
   onPin,
 }: {
   feature: Feature;
+  connected: boolean;
   working: boolean;
   run: Run;
   onHotkey: (decrease: boolean) => void;
@@ -83,11 +85,25 @@ export function FeatureRow({
       {held || f.mode === 'pending' ? (
         <div className="feature-controls">
           <span className="pending-tag" title={hint}>
-            {held ? '재검증 대기' : '미구현'}
+            {held ? (definition(f.game).assistedLaunch ? (connected ? '미연결' : '연결 대기') : '재검증 대기') : '미구현'}
           </span>
         </div>
       ) : (
         <div className="feature-controls">
+          {!!f.targets?.length && (
+            <select
+              className="feature-target"
+              aria-label={f.label + ' 대상'}
+              title={f.targets[f.targetIndex ?? 0]}
+              value={f.targetIndex ?? 0}
+              disabled={disabled || (f.kind === 'modifier' && f.enabled)}
+              onChange={(event) => void run('setTarget', {
+                game: f.game, id: f.id, index: Number(event.currentTarget.value)
+              })}
+            >
+              {f.targets.map((label, i) => <option key={label} value={i}>{label}</option>)}
+            </select>
+          )}
           {numeric && (
             <div
               className={`step-input ${invalid ? 'invalid' : ''}`}

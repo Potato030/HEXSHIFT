@@ -9,7 +9,14 @@ export function playReady(state: Snapshot | null) {
 
 export function connectionStatus(state: Snapshot | null, progress: PlayProgress | null) {
   if (progress) return { ready: false, label: playLabel(state, progress) };
-  if (playReady(state)) return { ready: true, label: '연결됨' };
+  if (playReady(state)) {
+    if (state?.buildProfile?.resourceIds) {
+      const rows = state.features.filter((f) => f.game === state.game && f.mode === 'external');
+      const ready = rows.filter((f) => f.ready && f.status !== 'experimental-validation-hold').length;
+      if (ready < rows.length) return { ready: true, label: `연결됨 ${ready}/${rows.length}` };
+    }
+    return { ready: true, label: '연결됨' };
+  }
   return { ready: false, label: state?.connected || state?.scanning ? '연결 중' : '' };
 }
 

@@ -8,7 +8,7 @@ export function savedEffects(state: Snapshot | null) {
         f.game === state.game &&
         f.mode === 'external' &&
         f.status !== 'experimental-validation-hold' &&
-        (f.kind === 'modifier' || f.kind === 'toggle') &&
+        ((f.kind === 'modifier' && f.targets == null) || f.kind === 'toggle') &&
         Object.hasOwn(saved, f.id) &&
         Number.isFinite(saved[f.id]) &&
         saved[f.id] >= f.min &&

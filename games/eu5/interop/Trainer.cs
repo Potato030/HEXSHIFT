@@ -1,15 +1,19 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Threading;
-using System.Linq;
 using System.Text;
 using System.Security.Cryptography;
 
 namespace HEXSHIFT.Trainer {
+ // Only this pre-commit conflict is safe for a fresh, explicit user retry.
+ public sealed class ValueChangedBeforeApplyException : InvalidOperationException {
+  internal ValueChangedBeforeApplyException() : base("게임 값이 변경 중입니다. 일시정지 후 다시 적용하세요.") {}
+  public static void RequireSameValue(long expected,long current){
+   if(expected!=current)throw new ValueChangedBeforeApplyException();
+  }
+ }
  public sealed partial class MemorySession : IDisposable {
   [StructLayout(LayoutKind.Sequential)] struct Region {public IntPtr BaseAddress,AllocationBase;public uint AllocationProtect;public UIntPtr RegionSize;public uint State,Protect,Type;}
   [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr OpenProcess(uint access,bool inherit,int pid);
@@ -45,20 +49,6 @@ namespace HEXSHIFT.Trainer {
    return DatabaseObject(countryDatabaseRva,countryId,countryVtableRva,16);
   }
   public bool IsCountry(long address,long vtableRva,int tagOffset,string tag){try{return ReadInt64(address)==ModuleBase+vtableRva&&Encoding.ASCII.GetString(Read(address+tagOffset,4)).TrimEnd('\0')==tag;}catch{return false;}}
-  public long FindCountry(long vtableRva,int tagOffset,string tag,CancellationToken cancel,Action<int> progress){return FindObject(vtableRva,a=>IsCountry(a,vtableRva,tagOffset,tag),cancel,progress);}
-  public long FindCulture(long vtableRva,int id,CancellationToken cancel){return FindObject(vtableRva,a=>BitConverter.ToInt32(Read(a+8,4),0)==id,cancel,null);}
-  unsafe long FindObject(long vtableRva,Func<long,bool> match,CancellationToken cancel,Action<int> progress){
-   Check();long pos=0;Region r;var regions=new List<Region>();long target=ModuleBase+vtableRva;
-   while(pos<0x7fffffff0000L&&VirtualQueryEx(handle,new IntPtr(pos),out r,(UIntPtr)Marshal.SizeOf(typeof(Region)))!=UIntPtr.Zero){long size=(long)r.RegionSize.ToUInt64(),begin=r.BaseAddress.ToInt64();if(size<=0||begin+size<=pos)break;if(r.State==0x1000&&r.Type==0x20000&&(r.Protect&0x104)==4)regions.Add(r);pos=begin+size;}
-   // Country arrays are medium sized private allocations. Search those first; never persist heap addresses.
-   regions=regions.OrderBy(x=>x.RegionSize.ToUInt64()>=2*1024*1024&&x.RegionSize.ToUInt64()<=64*1024*1024?0:1).ThenBy(x=>x.BaseAddress.ToInt64()).ToList();
-   byte[] buffer=new byte[1024*1024];int done=0;
-   foreach(var region in regions){cancel.ThrowIfCancellationRequested();long size=(long)region.RegionSize.ToUInt64(),begin=region.BaseAddress.ToInt64();
-    for(long offset=0;offset<size;offset+=buffer.Length){cancel.ThrowIfCancellationRequested();int length=(int)Math.Min(buffer.Length,size-offset);UIntPtr read;if(!ReadProcessMemory(handle,new IntPtr(begin+offset),buffer,(UIntPtr)length,out read))continue;
-     int n=(int)read.ToUInt64();fixed(byte* start=buffer){long* values=(long*)start;for(int j=0;j<n/8;j++){if(values[j]!=target)continue;long address=begin+offset+j*8;if(match(address))return address;}}
-    }if(progress!=null)progress(++done*100/regions.Count);
-   }throw new InvalidOperationException("현재 게임에서 대상 국가를 찾지 못했습니다. 국가 코드와 저장 게임 로드를 확인하세요.");
-  }
   public MemorySession(int pid,string expectedPath,bool readOnly=false) {
    process=Process.GetProcessById(pid);path=process.MainModule.FileName;
    if(!String.Equals(Path.GetFullPath(path),Path.GetFullPath(expectedPath),StringComparison.OrdinalIgnoreCase)||!String.Equals(Path.GetFileName(path),"eu5.exe",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("선택한 EU5 실행 파일과 프로세스가 다릅니다.");
@@ -76,25 +66,10 @@ namespace HEXSHIFT.Trainer {
    long old=ReadInt64(address);decimal current=(decimal)old/scale;
    if(current<floor||current>ceiling)throw new InvalidOperationException("현재 값이 유효 범위를 벗어났습니다. 주소를 다시 확인하세요.");
    decimal target=Math.Max(floor,Math.Min(ceiling,absolute?input:current+input));long value=checked((long)(target*scale));
-   if(ReadInt64(address)!=old)throw new InvalidOperationException("게임 값이 변경 중입니다. 일시정지 후 적용하세요.");
+   ValueChangedBeforeApplyException.RequireSameValue(old,ReadInt64(address));
    UIntPtr written;if(!WriteProcessMemory(handle,new IntPtr(address),BitConverter.GetBytes(value),(UIntPtr)8,out written)||written.ToUInt64()!=8)throw new Win32Exception(Marshal.GetLastWin32Error());
    long actual=ReadInt64(address);if(actual!=value)throw new InvalidOperationException("쓰기 후 값이 일치하지 않습니다. 게임에서 확인하세요.");return actual;
   }
-  public unsafe List<long> ScanFixed(decimal min,decimal max,long scale,CancellationToken cancel,Action<long> progress) {
-   Check();long lo=checked((long)(min*scale)),hi=checked((long)(max*scale));var found=new List<long>();long pos=0,total=0;Region r;byte[] buffer=new byte[1024*1024];
-   while(pos<0x7fffffff0000L&&VirtualQueryEx(handle,new IntPtr(pos),out r,(UIntPtr)Marshal.SizeOf(typeof(Region)))!=UIntPtr.Zero){
-    cancel.ThrowIfCancellationRequested();long size=(long)r.RegionSize.ToUInt64(),begin=r.BaseAddress.ToInt64();if(size<=0||begin+size<=pos)break;
-    if(r.State==0x1000&&r.Type==0x20000&&(r.Protect&0x104)==4){
-     for(long offset=0;offset<size;offset+=buffer.Length){
-      cancel.ThrowIfCancellationRequested();int length=(int)Math.Min(buffer.Length,size-offset);UIntPtr read;
-      if(ReadProcessMemory(handle,new IntPtr(begin+offset),buffer,(UIntPtr)length,out read)){
-       int n=(int)read.ToUInt64();fixed(byte* start=buffer){long* values=(long*)start;for(int j=0;j<n/8;j++){long value=values[j];if(value>=lo&&value<=hi){found.Add(begin+offset+j*8);if(found.Count>250000)throw new InvalidOperationException("후보가 너무 많습니다. 더 구체적인 값으로 검색하세요.");}}}
-      }total+=length;
-     }if(progress!=null)progress(total);
-    }pos=begin+size;
-   }return found;
-  }
-  public List<long> Filter(IEnumerable<long> candidates,decimal min,decimal max,long scale){Check();var found=new List<long>();foreach(long a in candidates){try{decimal v=(decimal)ReadInt64(a)/scale;if(v>=min&&v<=max)found.Add(a);}catch(InvalidOperationException){}}return found;}
   public void Dispose(){if(handle!=IntPtr.Zero){CloseHandle(handle);handle=IntPtr.Zero;}process.Dispose();}
  }
 }

@@ -49,7 +49,10 @@ test('tools are scoped to the selected game and accept no filesystem input', asy
     state: () => ({ game: selected }),
   });
   const use = calls['game:tool'];
-  await assert.rejects(use('eu5', 'mods'), /폴더가 없습니다/);
+  await assert.rejects(use('eu5', 'mods'), /현재 게임에 없는 메뉴/);
+  selected = 'victoria3';
+  await assert.rejects(use(selected, 'mods'), /폴더가 없습니다/);
+  selected = 'eu5';
   for (const params of [
     ['elden', 'mods'],
     ['eu4', 'leaders'],
@@ -113,7 +116,7 @@ test('engine IPC cancels pending launches before switching games, rejects privat
     broadcast: () => {},
     showNotice: () => {},
     log: () => {},
-    setState: (s) => calls.push(s.game),
+    setState: (s) => calls.push(s?.game ?? null),
     playSession: {
       status: () => true,
       cancel: async () => calls.push('cancel'),
@@ -127,7 +130,7 @@ test('engine IPC cancels pending launches before switching games, rejects privat
   assert.deepEqual(calls, []);
   await request('selectGame', { game: 'eu4' });
   engine.emit('event', { event: 'engineError', data: {} });
-  assert.deepEqual(calls, ['cancel', 'selectGame', 'eu4', 'clear']);
+  assert.deepEqual(calls, ['cancel', 'selectGame', 'eu4', 'clear', null]);
 });
 
 test('disabled recording neither registers video IPC nor offers a screen source', () => {

@@ -1,4 +1,4 @@
-const fs = require('node:fs');
+const { settingsFile } = require('./settings-file.cjs');
 const path = require('node:path');
 
 const { games, isTrainer, executableName, canonicalGameId } = require('./game-catalog.cjs');
@@ -46,16 +46,37 @@ function normalize(input) {
   return result;
 }
 
-function createPreferences(directory) {
-  const file = path.join(directory, 'desktop-options.json');
-  let value;
-  try {
-    value = normalize(JSON.parse(fs.readFileSync(file, 'utf8')));
-  } catch {
-    value = normalize({});
+function createPreferences(directory, log = () => {}) {
+  const file = settingsFile(path.join(directory, 'desktop-options.json'), log);
+  const locked = '화면 설정 파일을 읽을 수 없어 저장을 중지했습니다. 파일 잠금을 해제하세요.';
+  let value = normalize({}), blocked = false, refreshLists = false, warning;
+  function load() {
+    try {
+      const result = file.load();
+      value = normalize(result.options);
+      warning = result.warning;
+      blocked = false;
+    } catch (error) {
+      if (!blocked) log('Options read: ' + error.message);
+      blocked = true;
+      warning = locked;
+    }
   }
+  load();
   return {
     get: () => value,
+    async ready() {
+      for (const delay of [40, 120, 250]) {
+        if (!blocked) break;
+        await new Promise(resolve => setTimeout(resolve, delay));
+        load();
+      }
+    },
+    forDisplay() {
+      if (blocked) load();
+      if (!blocked) refreshLists = false;
+      return warning ? { ...value, settingsReadOnly: blocked, settingsWarning: warning } : value;
+    },
     patch(delta) {
       if (
         !delta ||
@@ -65,11 +86,20 @@ function createPreferences(directory) {
         JSON.stringify(delta).length > 32768
       )
         throw new Error('설정 형식이 올바르지 않습니다.');
+      if (blocked) {
+        load();
+        if (blocked) throw Error(locked);
+        refreshLists = true;
+      }
+      // A second click can arrive before the renderer receives the real
+      // favorites. Keep refusing stale arrays until the next full read.
+      if (refreshLists && Object.keys(delta).some(key => lists.includes(key) || key === 'customFiles'))
+        throw Error('화면 설정을 다시 읽었습니다. 목록을 확인한 후 다시 시도하세요.');
       const next = normalize({ ...value, ...delta });
-      fs.mkdirSync(directory, { recursive: true });
-      fs.writeFileSync(file + '.tmp', JSON.stringify(next), 'utf8');
-      fs.renameSync(file + '.tmp', file);
+      file.save(next);
       value = next;
+      refreshLists = false;
+      warning = undefined;
       return value;
     },
   };

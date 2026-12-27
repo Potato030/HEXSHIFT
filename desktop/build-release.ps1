@@ -25,6 +25,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Module tests failed' }
     & python ..\tests\engine_host_protocol.py
     if ($LASTEXITCODE -ne 0) { throw 'Engine protocol checks failed' }
+    & python ..\tests\settings_recovery.py
+    if ($LASTEXITCODE -ne 0) { throw 'Settings recovery checks failed' }
     & python tests\extract-update.py "$target\ExtractUpdate.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Update extraction checks failed' }
     Invoke-DesktopNpm run build

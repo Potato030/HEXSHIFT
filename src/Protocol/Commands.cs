@@ -60,6 +60,7 @@ namespace HEXSHIFT.Engine
                 if (shuttingDown)
                     throw new InvalidOperationException("종료 중입니다.");
                 string method = Str(request, "method");
+                CheckSettingsAccess(method);
                 object raw;
                 var p = request.TryGetValue("params", out raw) ? raw as Dictionary<string, object> : null;
                 p = p ?? new Dictionary<string, object>();
@@ -67,6 +68,7 @@ namespace HEXSHIFT.Engine
                 switch (method)
                 {
                     case "snapshot":
+                        stateFeed.Reset();
                         result = Snapshot();
                         break;
                     case "checkGameProcess":
@@ -98,7 +100,7 @@ namespace HEXSHIFT.Engine
                         break;
                     }
                     case "selectGame":
-                        SelectGame(Str(p, "game"));
+                        await SelectGame(Str(p, "game"));
                         break;
                     case "connect":
                         if (scanning)
@@ -123,7 +125,7 @@ namespace HEXSHIFT.Engine
                         }
                         catch (InvalidOperationException wait)
                         {
-                            if (!Active.WaitingForGame(wait.Message))
+                            if (!Active.CanWaitForGame(wait))
                                 throw;
                             result = new
                             {
@@ -138,10 +140,21 @@ namespace HEXSHIFT.Engine
                         await CancelAndDetach();
                         break;
                     case "setGamePath":
-                        SetPath(Str(p, "game"), Str(p, "path"));
+                        await SetPath(Str(p, "game"), Str(p, "path"));
                         break;
                     case "setValue":
                         SetValue(Find(p), Num(p, "value"));
+                        break;
+                    case "setTarget":
+                        RequireIdle();
+                        var choice = Find(p);
+                        decimal index = Num(p, "index");
+                        if (Str(p, "game") != game || !Ready(choice) || choice.targets == null ||
+                            decimal.Truncate(index) != index || index < 0 || index >= choice.targets.Length)
+                            throw new ArgumentException("적용 대상을 확인하세요.");
+                        if (choice.kind == "modifier" && index != choice.targetIndex && Active.Enabled(choice))
+                            throw new InvalidOperationException("보정을 끈 후 적용 대상을 변경하세요.");
+                        choice.targetIndex = (int)index;
                         break;
                     case "apply":
                         await Apply(Find(p), true);
