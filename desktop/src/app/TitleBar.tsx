@@ -7,7 +7,8 @@ import './TitleBar.css';
 type Props = Pick<
   Workspace,
   | 'asset'
-  | 'navigate'
+  | 'back'
+  | 'restoring'
   | 'searchRef'
   | 'search'
   | 'setSearch'
@@ -22,7 +23,8 @@ type Props = Pick<
 >;
 export function TitleBar({
   asset,
-  navigate,
+  back,
+  restoring,
   searchRef,
   search,
   setSearch,
@@ -45,9 +47,10 @@ export function TitleBar({
       </div>
       <button
         className="icon-button back-button"
-        aria-label="맞춤설정으로 돌아가기"
-        data-tooltip="맞춤설정으로 돌아가기"
-        onClick={() => navigate('custom')}
+        aria-label={back.label}
+        data-tooltip={back.label}
+        disabled={restoring}
+        onClick={back.go}
       >
         <Icon name="back" />
       </button>
