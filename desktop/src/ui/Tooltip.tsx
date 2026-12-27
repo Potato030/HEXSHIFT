@@ -10,6 +10,27 @@ function readTip(anchor: HTMLElement) {
   return text ? { anchor, text, range, warning } : null;
 }
 
+function positionTip(el: HTMLElement, anchor: HTMLElement) {
+  const box = anchor.getBoundingClientRect();
+  const edge = 10, gap = 9;
+  // The Windows caption buttons occupy the padded end of the custom title bar.
+  const titlebar = anchor.closest('.titlebar');
+  const reserved = titlebar ? parseFloat(getComputedStyle(titlebar).paddingRight) : 0;
+  const right = innerWidth - reserved - edge - box.right - gap;
+  const left = box.left - edge - gap;
+  el.style.maxWidth = '';
+  const onRight = right >= el.offsetWidth || right >= left;
+  const room = onRight ? right : left;
+  if (room < el.offsetWidth) el.style.maxWidth = Math.max(100, Math.floor(room)) + 'px';
+  const x = onRight ? box.right + gap : box.left - gap - el.offsetWidth;
+  const center = box.top + box.height / 2;
+  const top = Math.max(edge, Math.min(center - el.offsetHeight / 2, innerHeight - el.offsetHeight - edge));
+  el.style.left = Math.round(Math.max(edge, Math.min(x, innerWidth - edge - el.offsetWidth))) + 'px';
+  el.style.top = Math.round(top) + 'px';
+  el.style.setProperty('--tip-y', Math.max(13, Math.min(center - top, el.offsetHeight - 13)) + 'px');
+  el.dataset.side = onRight ? 'right' : 'left';
+}
+
 // Use one overlay outside the scrolling lists. Nested icons and disabled buttons
 // receive the same pointer handling without a listener on every row.
 export function Tooltip() {
@@ -84,16 +105,7 @@ export function Tooltip() {
     const el = bubble.current;
     if (!tip || !el) return;
     const { anchor } = tip;
-    const box = anchor.getBoundingClientRect();
-    const edge = 10, gap = 9;
-    const center = box.left + box.width / 2;
-    const left = Math.max(edge, Math.min(center - el.offsetWidth / 2, innerWidth - el.offsetWidth - edge));
-    const above = box.top - el.offsetHeight - gap >= edge;
-    const top = above ? box.top - el.offsetHeight - gap : box.bottom + gap;
-    el.style.left = Math.round(left) + 'px';
-    el.style.top = Math.max(edge, Math.min(Math.round(top), innerHeight - el.offsetHeight - edge)) + 'px';
-    el.style.setProperty('--tip-x', Math.max(13, Math.min(center - left, el.offsetWidth - 13)) + 'px');
-    el.dataset.side = above ? 'top' : 'bottom';
+    positionTip(el, anchor);
     const focus = document.activeElement;
     const owner = focus && anchor.contains(focus) ? focus : anchor;
     const previous = owner.getAttribute('aria-describedby');

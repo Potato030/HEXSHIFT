@@ -91,8 +91,8 @@ export function FeatureRow({
     >
       <div className="feature-name">
         <Icon name="bolt" size={15} />
-        <span data-tooltip={f.label} data-tooltip-clipped>{f.label}</span>
-        {f.unitLabel && <small style={{ color: '#87bfb7', whiteSpace: 'nowrap' }}>{f.unitLabel}</small>}
+        <span>{f.label}</span>
+        {f.unitLabel && <small>{f.unitLabel}</small>}
         <button
           className={f.warning ? 'feature-info feature-warning' : 'feature-info'}
           aria-label={f.warning ? `${f.label} 설명 · ${f.warning}` : `${f.label} 설명`}

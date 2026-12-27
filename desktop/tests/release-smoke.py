@@ -112,6 +112,13 @@ def check_archive(stage):
                 "electron/save-import.cjs",
                 "electron/desktop-features.cjs", "electron/game-tools.cjs"}
     check(required <= packed, f"Missing archived files {required - packed}")
+    for file in ("Pretendard-Medium.woff2", "LICENSE.txt"):
+        relative = Path("fonts/pretendard") / file
+        check((app / "dist" / relative).read_bytes() == (DESKTOP / "public" / relative).read_bytes(),
+              f"Missing or mismatched bundled font asset {file}")
+    font_license = (DESKTOP / "public/fonts/pretendard/LICENSE.txt").read_text(encoding="utf-8")
+    check(font_license in (stage / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8"),
+          "Missing Pretendard license in third-party notices")
     check(json.loads((app / "shared/catalog.generated.json").read_text(encoding="utf-8")) == CATALOG,
           "Outdated archived catalog")
     return app

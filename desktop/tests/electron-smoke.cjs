@@ -171,7 +171,26 @@ app.whenReady().then(async()=>{
     if(event.level==='error'||event.level===3){errors.push(event.message);console.error(event.message);}
   });
   window.webContents.on('render-process-gone',(_e,details)=>errors.push(JSON.stringify(details)));
-  await window.loadFile(path.join(root,'dist/index.html'));await pause(500);
+  // Exercise the local bundle with the test session offline, including its first font load.
+  window.webContents.session.enableNetworkEmulation({offline:true});
+  try{
+    await window.loadFile(path.join(root,'dist/index.html'));await pause(500);
+    await window.webContents.executeJavaScript(`(async()=>{
+      const firstLabel=()=>document.querySelector('[data-feature=A1] .feature-name > span');
+      for(let i=0;i<60&&!firstLabel();i++)await new Promise(resolve=>setTimeout(resolve,50));
+      const label=firstLabel();
+      if(!label)throw Error('Missing Korean feature label');
+      const style=getComputedStyle(label),family='HEXSHIFT Feature';
+      const font=style.fontWeight+' '+style.fontSize+' "'+family+'"';
+      await document.fonts.ready;
+      // check() alone also succeeds when no matching @font-face was declared.
+      const faces=await document.fonts.load(font,label.textContent);
+      if(style.fontFamily.split(',')[0].trim().replace(/["']/g,'')!==family ||
+         !faces.length || !document.fonts.check(font,label.textContent) ||
+         !faces.every(face=>face.status==='loaded' && face.family.replace(/["']/g,'')===family))
+        throw Error('The Korean feature font did not load offline');
+    })()`);
+  }finally{window.webContents.session.disableNetworkEmulation();}
   const eu5Rows=(await engine.request('snapshot')).features.filter(f=>f.game==='eu5');
   const eu5Count=eu5Rows.length;
   if(eu5Count!==57)throw Error('Unexpected EU5 row count: '+eu5Count);
@@ -216,6 +235,22 @@ app.whenReady().then(async()=>{
     if(!state.text.includes('두카트'))throw new Error('Feature list missing: '+state.text.slice(0,200));
     if(state.scrollWidth>state.width)throw new Error('Horizontal overflow: '+JSON.stringify({...state,text:undefined}));
     if(state.bridge!=='function'||state.node!=='undefined')throw new Error('Bridge isolation failure');
+    state.visibleFeatureNames=await window.webContents.executeJavaScript(`(async()=>{
+      await document.fonts.ready;
+      const pane=document.querySelector('.feature-scroll').getBoundingClientRect();
+      const labels=Array.from(document.querySelectorAll('.feature-name > span')).filter(label=>{
+        const row=label.closest('.feature-row').getBoundingClientRect();
+        return row.top>=pane.top && row.bottom<=pane.bottom;
+      });
+      if(!labels.length)throw Error('No visible feature labels at '+innerWidth);
+      for(const label of labels){
+        const family=getComputedStyle(label).fontFamily.split(',')[0].trim().replace(/["']/g,'');
+        if(family!=='HEXSHIFT Feature')throw Error('Wrong feature font: '+family);
+        if(!label.clientWidth || !label.clientHeight || label.scrollWidth>label.clientWidth+1 || label.scrollHeight>label.clientHeight+1)
+          throw Error('Feature name clipped at '+innerWidth+': '+label.textContent);
+      }
+      return labels.length;
+    })()`);
     const searchBox=await window.webContents.executeJavaScript(`(()=>{
       const label=document.querySelector('.global-search'),hint=label.querySelector('kbd');
       const bar=label.closest('.titlebar').getBoundingClientRect(),box=label.getBoundingClientRect();
@@ -399,6 +434,15 @@ app.whenReady().then(async()=>{
       const bounds=tip.getBoundingClientRect();
       if(bounds.left<0 || bounds.top<0 || bounds.right>innerWidth || bounds.bottom>innerHeight)return false;
       const button=${button},text=tip.innerText.trim(),warning=button.dataset.tooltipWarning;
+      if(button.matches('.feature-info')){
+        const icon=button.querySelector('svg').getBoundingClientRect();
+        const deltaY=(bounds.top+bounds.bottom-icon.top-icon.bottom)/2;
+        if(tip.dataset.side!=='right' || bounds.left<=icon.right || Math.abs(deltaY)>2)
+          throw Error('Feature tooltip must be centered to the right of its icon: '+button.dataset.tooltip);
+      }else if(button.matches('.pin-button,.titlebar-status button')){
+        if(tip.dataset.side!=='left' || bounds.right>=button.getBoundingClientRect().left)
+          throw Error('Right-edge controls must show their tooltip on the left: '+button.dataset.tooltip);
+      }
       if(!button.getAttribute('aria-describedby')?.split(/\\s+/).includes(tip.id))return false;
       if(!warning)return text===${JSON.stringify(expected)};
       return text.includes(button.dataset.tooltip) && warning===${JSON.stringify(expected)} &&
@@ -568,8 +612,11 @@ app.whenReady().then(async()=>{
   await click('.favorite-alert .favorite-btn');
   await verify("document.querySelectorAll('.sidebar-favorites [data-game=eu5]').length===1&&!document.querySelector('.sidebar-others [data-game=eu5]')","Favorite was duplicated");
   if(!createPreferences(path.join(output,'data')).get().favorites.includes('eu5'))throw Error('Favorites not saved');
+  await evaluate("document.querySelector('.feature-scroll').scrollTop=0");
   window.setSize(960,620);await pause(200);
   await saveScreen('header-small');
+  await checkTooltip('[data-feature=A1] .feature-info',ducatsHint);
+  await checkTooltip('[data-feature=A1] .pin-button','상단 고정');
   await click('[data-trigger=options]');
   await click('.quick-wrap>button:nth-child(3)');
   await verify("['.game-pop','.sub-fly','.game-facts','.game-actions'].every(selector=>{const r=document.querySelector(selector).getBoundingClientRect();return r.left>=document.querySelector('.main-content').getBoundingClientRect().left && r.right<=innerWidth && r.bottom<=innerHeight;})","Minimum window overflow");
@@ -797,21 +844,27 @@ app.whenReady().then(async()=>{
     await checkFeatureHints(rows);
     const warnings=rows.filter(f=>f.warning).map(f=>[f.id,f.warning]);
     if(warnings.length){
-      const visibleWarnings=await evaluate(`(()=>{
+      const markers=await evaluate(`(()=>{
         const expected=Object.fromEntries(${JSON.stringify(warnings)});
         return [...document.querySelectorAll('.feature-warning')].map(node=>{
           const id=node.closest('[data-feature]').dataset.feature;
-          const name=node.closest('.feature-name'), limit=name.getBoundingClientRect(), bounds=node.getBoundingClientRect();
+          const name=node.closest('.feature-name'),bounds=node.getBoundingClientRect();
           if(!node.matches('button.feature-info[data-tooltip]')||node.dataset.tooltipWarning!==expected[id]||
              !node.ariaLabel?.includes(expected[id])||node.dataset.tooltip.includes(expected[id])||
              name.innerText.includes(expected[id])||node.hasAttribute('title'))throw Error('Incorrect warning tooltip '+id);
-          if(!bounds.width||!bounds.height||bounds.right>limit.right+1||bounds.bottom>limit.bottom+1)
-            throw Error('Clipped feature warning '+id);
+          const limit=name.getBoundingClientRect();
+          if(!bounds.width || !bounds.height || bounds.right>limit.right+1 || bounds.bottom>limit.bottom+1 ||
+             !(${yellowInfo.toString()})(node.querySelector('svg')))throw Error('Clipped or unstyled feature warning '+id);
           return id;
         });
       })()`);
-      if(visibleWarnings.sort().join()!==warnings.map(([key])=>key).sort().join())throw Error('Missing impact warnings for '+id);
+      if(markers.sort().join()!==warnings.map(([key])=>key).sort().join())throw Error('Missing impact warnings for '+id);
       await saveScreen(id+'-warnings');
+      const [anchor,warning]=warnings[0];
+      const selector='[data-feature="'+anchor+'"] .feature-info';
+      await evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center',behavior:'instant'})`);
+      await pause(200);
+      await checkTooltip(selector,warning);
     }
     if(id==='victoria3'){
       await verify(`(()=>{
@@ -822,7 +875,6 @@ app.whenReady().then(async()=>{
           battle.dataset.tooltipWarning==='AI 플레이어에도 적용' && travel.dataset.tooltipWarning==='AI 적용 가능' &&
           !gold.matches('.feature-warning,[data-tooltip-warning]') && !yellow(gold);
       })()`,'Victoria 3 must distinguish AI impact with yellow info icons only on affected rows');
-      await checkTooltip('[data-feature=V3_battle] .feature-info','AI 플레이어에도 적용');
     }
     if(spec.assistedLaunch)await checkTools(id);
     const pid=80+playControls.length;
