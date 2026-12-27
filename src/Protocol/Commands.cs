@@ -100,7 +100,7 @@ namespace HEXSHIFT.Engine
                         break;
                     }
                     case "selectGame":
-                        SelectGame(Str(p, "game"));
+                        await SelectGame(Str(p, "game"));
                         break;
                     case "connect":
                         if (scanning)
@@ -140,10 +140,21 @@ namespace HEXSHIFT.Engine
                         await CancelAndDetach();
                         break;
                     case "setGamePath":
-                        SetPath(Str(p, "game"), Str(p, "path"));
+                        await SetPath(Str(p, "game"), Str(p, "path"));
                         break;
                     case "setValue":
                         SetValue(Find(p), Num(p, "value"));
+                        break;
+                    case "setTarget":
+                        RequireIdle();
+                        var choice = Find(p);
+                        decimal index = Num(p, "index");
+                        if (Str(p, "game") != game || !Ready(choice) || choice.targets == null ||
+                            decimal.Truncate(index) != index || index < 0 || index >= choice.targets.Length)
+                            throw new ArgumentException("적용 대상을 확인하세요.");
+                        if (choice.kind == "modifier" && index != choice.targetIndex && Active.Enabled(choice))
+                            throw new InvalidOperationException("보정을 끈 후 적용 대상을 변경하세요.");
+                        choice.targetIndex = (int)index;
                         break;
                     case "apply":
                         await Apply(Find(p), true);

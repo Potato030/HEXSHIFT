@@ -28,10 +28,9 @@ export function previewBuild(state: Snapshot | null, installed?: BuildProfile): 
             ready: false,
             enabled: false,
             status: 'experimental-validation-hold',
-            hint:
-              'Steam 빌드 ' +
-              installed.steamBuild +
-              '에서 재검증 대기 중입니다. 기존 단축키와 저장값은 유지됩니다.',
+            hint: definition(state.game).assistedLaunch
+              ? '국가를 불러오기 전에 플레이를 누르세요.'
+              : 'Steam 빌드 ' + installed.steamBuild + '에서 재검증 대기 중입니다. 기존 단축키와 저장값은 유지됩니다.',
           }
     ),
   };

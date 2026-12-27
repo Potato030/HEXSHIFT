@@ -227,7 +227,7 @@ export function Library({ items, options: o, query, setQuery, change, open, star
                         )}
                         <span>{item.source}</span>
                         {item.profile?.resourceIds ? (
-                          <small>지원 {item.profile.resourceIds.length}개</small>
+                          <small>기본 {item.profile.resourceIds.length}개</small>
                         ) : (
                           (!item.supported || item.incompatible) && (
                             <small>{item.incompatible ? '버전 미지원' : '미구현'}</small>
@@ -236,7 +236,7 @@ export function Library({ items, options: o, query, setQuery, change, open, star
                       </span>
                       <span className="library-link">
                         {item.profile?.resourceIds
-                          ? '지원 ' + item.profile.resourceIds.length + '개'
+                          ? '기본 ' + item.profile.resourceIds.length + '개'
                           : item.incompatible
                             ? '버전 미지원'
                             : item.supported

@@ -38,6 +38,15 @@ test('Play becomes active only when a supported control in the selected game is 
   assert.equal(playLabel(s,null),'플레이 중');
   assert.equal(playReady(s),true);
 });
+test('a partial game connection counts only active external rows of the current game',()=>{
+  const state=fixture();
+  state.buildProfile={steamBuild:'27086590',resourceIds:['A']};
+  state.features[1].ready=false;
+  assert.equal(connectionStatus(state,null).label,'연결됨 5/7');
+  assert.equal(playLabel(state,null),'플레이 중');
+  state.features=state.features.filter(f=>f.ready && f.status!=='experimental-validation-hold');
+  assert.equal(connectionStatus(state,null).label,'연결됨');
+});
 test('saved list shows the applied value independently of the current draft',()=>{
   const state=fixture();
   assert.deepEqual(savedEffects(state).map(v=>[v.feature.id,v.value,v.available]),[['A',38,true],['B',0,true],['H',3,false]]);
@@ -46,6 +55,17 @@ test('saved list shows the applied value independently of the current draft',()=
   state.settings.savedModes=null;
   assert.deepEqual(savedEffects(state),[]);
   assert.deepEqual(savedEffects(null),[]);
+});
+test('targeted modifiers never restore an old scalar in any scope',()=>{
+  const state=fixture();
+  state.settings.savedModes={...state.settings.savedModes,control_cap:125};
+  const cap={...state.features[0],id:'control_cap',max:200,targets:['지도에서 선택','국가 전체'],targetIndex:0};
+  state.features.push(cap);
+  for(const index of [0,1]){
+    cap.targetIndex=index;
+    assert.deepEqual(savedEffects(state).map(row=>row.feature.id),['A','B','H']);
+    assert.equal(state.settings.savedModes.control_cap,125);
+  }
 });
 test('review can never offer to restore in a missing or different session',()=>{
   const state=fixture();

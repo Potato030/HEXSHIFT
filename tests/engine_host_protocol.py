@@ -56,6 +56,7 @@ def run():
                     want = 'experimental-validation-hold' if name == 'status' and held else expected[name]
                     assert want == actual[name], (name, expected['id'])
                 assert expected.get('unitLabel') == actual.get('unitLabel')
+                assert expected.get('targets') == actual.get('targets') and actual['targetIndex'] == 0
                 assert expected.get('warning') == actual.get('warning')
                 assert expected.get('canStopBusy', False) == actual['canStopBusy']
                 assert actual['stepKeys'] is ('decreaseKey' in expected)
@@ -104,6 +105,13 @@ def run():
             request('setModeSave', {'game': 'eu5', 'enabled': 1}, False)
             state = request('setModeSave', {'game': 'eu5', 'enabled': True})
             assert state['settings']['savedModes'] == {}
+            state = request('setValue', {'id': 'control_cap', 'value': 108})
+            cap = next(f for f in state['features'] if f['id'] == 'control_cap')
+            assert cap['targets'] == ['지도에서 선택', '국가 전체'] and cap['value'] == 108
+            request('setTarget', {'game': 'eu5', 'id': 'control_cap', 'index': 1}, False)
+            for enabled in (True, False):
+                denied = request('setEnabled', {'id': 'control_cap', 'enabled': enabled}, False)
+                assert '테스트 모드' in denied['error']  # Valid toggle; fixture blocks execution.
             request('setValue', {'id': 'A12', 'value': 70})
             request('setEnabled', {'id': 'A12', 'enabled': True}, False)
             assert request('snapshot')['settings']['savedModes'] == {}
@@ -209,9 +217,10 @@ def run():
             saved['Pins'].extend([removed, kept])
             saved['Values'][removed] = 1
             saved['Keys'][kept] = {'Key': 'V3_battle', 'Vk': 120, 'Mod': 6}
-            # A separately applied value, invalid rows, a one-off, and an unsupported game.
+            # Keep a legacy scalar for a now-targeted modifier, but never restore it.
+            retained_modes = {'A12': 45, 'A10': 0, 'control_cap': 125}
             saved['SavedModes'] = {
-                'eu5': {'A12': 45, 'A10': 0, 'A13': 9999, 'A1': 10, 'A5': 0, 'missing': 1},
+                'eu5': {**retained_modes, 'A13': 9999, 'A1': 10, 'A5': 0, 'missing': 1},
                 'eu4': {'EU4_cash': 123}, 'other': {'A12': 80}}
             (Path(temp)/'settings.json').write_text(json.dumps(saved), encoding='utf-8')
         finally:
@@ -229,6 +238,7 @@ def run():
             ('restoreSavedMode', {'game':'eu5','id':'A1','country':'FRA','processId':123}),
             ('restoreSavedMode', {'game':'eu5','id':'A12','country':'FRA','processId':123}),
             ('setValue', {'id':'A12','value':90}),
+            ('restoreSavedMode', {'game':'eu5','id':'control_cap','country':'KOR','processId':123}),
             ('disconnect', {}),
             ('setModeSave', {'game':'eu5','enabled':False}),
             ('selectGame', {'game':'victoria3'}),
@@ -250,15 +260,16 @@ def run():
         battle = next(f for f in persisted['features'] if f['id'] == 'V3_battle')
         assert battle['pinned'] and battle['hotkey']['vk'] == 120 and battle['hotkey']['mod'] == 6
         assert not persisted['settings']['gameHotkeys']
-        assert persisted['settings']['savedModes']=={'A12':45,'A10':0}
+        assert persisted['settings']['savedModes'] == retained_modes
         assert next(f for f in persisted['features'] if f['id']=='A12')['value']==70
         assert not any(f['enabled'] for f in persisted['features'])
         results={item['id']:item for item in map(json.loads,output.splitlines()) if 'id' in item}
         assert not results[100]['ok'] and not results[101]['ok']
-        assert results[102]['result']['settings']['savedModes']=={'A12':45,'A10':0}
-        assert results[103]['result']['settings']['savedModes']=={'A12':45,'A10':0}
-        assert results[104]['result']['settings']['savedModes'] is None
-        assert results[105]['ok'] and not results[106]['ok'] and results[107]['ok']
+        assert results[102]['result']['settings']['savedModes'] == retained_modes
+        assert not results[103]['ok'] and '직접 켜세요' in results[103]['error']
+        assert results[104]['result']['settings']['savedModes'] == retained_modes
+        assert results[105]['result']['settings']['savedModes'] is None
+        assert results[106]['ok'] and not results[107]['ok'] and results[108]['ok']
         reloaded = json.loads((Path(temp)/'settings.json').read_text(encoding='utf-8'))
         assert reloaded['SavedModes'] == {}
         assert removed not in reloaded['Keys'] and removed not in reloaded['Values']
