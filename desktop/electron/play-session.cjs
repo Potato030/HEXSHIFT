@@ -20,7 +20,7 @@ function createPlaySession({ state, checkProcess, prepareLaunch, request, progre
     const job = current;
     if (!job) return;
     if (job.canceling) return job.canceling;
-    if (!job.attempt) {
+    if (!job.attempt && !job.tries) {
       finish(job);
       return;
     }
@@ -39,6 +39,11 @@ function createPlaySession({ state, checkProcess, prepareLaunch, request, progre
     }
     if (job.attempt) return;
     if (now() >= job.until) {
+      if (job.tries) {
+        phase(job, 'canceling');
+        try { await request('disconnect', {}); }
+        catch (error) { return finish(job, error.message); }
+      }
       finish(
         job,
         job.pid

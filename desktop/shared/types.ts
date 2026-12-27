@@ -18,6 +18,8 @@ export type Feature = {
   value: number;
   unitScale: number;
   unitLabel?: string | null;
+  targets?: string[] | null;
+  targetIndex?: number;
   warning?: string | null;
   canStopBusy?: boolean;
   enabled: boolean;
@@ -103,7 +105,11 @@ export type UpdateState = {
   percent?: number;
   showError?: boolean;
 };
-export type BuildProfile = { steamBuild: string | null; resourceIds: string[] | null };
+export type BuildProfile = {
+  steamBuild: string | null;
+  resourceIds: string[] | null;
+  sessionLink?: boolean;
+};
 export type GameInfo = {
   art?: { cover?: string; header?: string; hero?: string };
   installed: boolean;

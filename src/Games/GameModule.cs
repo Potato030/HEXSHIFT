@@ -20,6 +20,9 @@ namespace HEXSHIFT.Engine
         public decimal step, min, max, value;
         public int unitScale, defaultKey, defaultMod, decreaseKey, decreaseMod;
         public bool canStopBusy;
+        public string[] targets;
+        // Selection is session-local. Never persist a selected person or location.
+        internal int targetIndex { get; set; }
     }
 
     public sealed class GameSpec
@@ -116,6 +119,11 @@ namespace HEXSHIFT.Engine
             return Apply(feature, null);
         }
 
+        public virtual bool CanStopBusy(Feature feature)
+        {
+            return feature.canStopBusy;
+        }
+
         public virtual bool TryStop(Feature feature)
         {
             return false;
@@ -172,6 +180,13 @@ namespace HEXSHIFT.Engine
 
         public virtual void Cancel()
         {
+        }
+
+        public virtual void CancelPreparation() { }
+
+        public virtual Task BeforeDisconnect()
+        {
+            return Task.FromResult(false);
         }
 
         public abstract void Disconnect();

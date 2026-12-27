@@ -49,7 +49,10 @@ test('tools are scoped to the selected game and accept no filesystem input', asy
     state: () => ({ game: selected }),
   });
   const use = calls['game:tool'];
-  await assert.rejects(use('eu5', 'mods'), /폴더가 없습니다/);
+  await assert.rejects(use('eu5', 'mods'), /현재 게임에 없는 메뉴/);
+  selected = 'victoria3';
+  await assert.rejects(use(selected, 'mods'), /폴더가 없습니다/);
+  selected = 'eu5';
   for (const params of [
     ['elden', 'mods'],
     ['eu4', 'leaders'],

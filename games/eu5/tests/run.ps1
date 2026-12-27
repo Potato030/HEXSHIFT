@@ -4,3 +4,8 @@ $ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE) { throw 'EU5 profile compilation failed' }
 & "$Target\Eu5ProfileTest.exe" "$Target\resources"
 if ($LASTEXITCODE) { throw 'EU5 profile test failed' }
+$sources = @('Eu5Effects', 'Eu5Stock', 'Eu5Bonus', 'Eu5OneShot', 'Eu5Location', 'Eu5LocalCap', 'Eu5Widget', 'Eu5LinkFiles', 'Eu5Link') | ForEach-Object { "$PSScriptRoot\..\engine\$_.cs" }
+& $Compiler /nologo /codepage:65001 /platform:x64 /r:System.Web.Extensions.dll "/out:$Target\Eu5LinkTest.exe" "$PSScriptRoot\Eu5LinkTest.cs" @sources
+if ($LASTEXITCODE) { throw 'EU5 link compilation failed' }
+& "$Target\Eu5LinkTest.exe" "$Target\resources"
+if ($LASTEXITCODE) { throw 'EU5 link test failed' }

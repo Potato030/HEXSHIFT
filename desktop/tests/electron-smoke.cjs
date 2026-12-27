@@ -54,6 +54,22 @@ app.whenReady().then(async()=>{
     validateRequest(method,params);
     if(method==='selectGame'&&selectionGate)await selectionGate;
     if(method==='setPinned'&&pinGate)await pinGate;
+    if(method==='setTarget' && projected?.connected){
+      const choice=projected.features.find(f=>f.game===params.game && f.id===params.id);
+      if(!choice?.ready||!choice.targets?.[params.index]||(choice.kind==='modifier'&&choice.enabled))throw Error('Unexpected feature target');
+      choice.targetIndex=params.index;
+      return engine.stamp(projected);
+    }
+    if((method==='setEnabled'||method==='setValue') && projected?.connected && params.id==='control_cap'){
+      const cap=projected.features.find(f=>f.game==='eu5' && f.id===params.id);
+      if(!cap?.ready||cap.kind!=='modifier')throw Error('Unexpected control cap request');
+      if(method==='setValue')cap.value=params.value;
+      else {
+        cap.enabled=params.enabled;
+        cap.current=cap.enabled?cap.value:null;
+      }
+      return engine.stamp(projected);
+    }
     if(method==='disconnect' && projected?.connected){
       detached.push(projected.processId);
       projected={...projected,connected:false,country:'',features:projected.features.map(f=>({...f,ready:false,enabled:false}))};
@@ -147,7 +163,9 @@ app.whenReady().then(async()=>{
   });
   window.webContents.on('render-process-gone',(_e,details)=>errors.push(JSON.stringify(details)));
   await window.loadFile(path.join(root,'dist/index.html'));await pause(500);
-  const unlocked=await engine.request('snapshot').then(state=>state.features.filter(f=>f.game==='eu5'&&/^A(1[2-9]|20)$/.test(f.id)));
+  const eu5Rows=(await engine.request('snapshot')).features.filter(f=>f.game==='eu5');
+  const eu5Count=eu5Rows.length;
+  const unlocked=eu5Rows.filter(f=>/^A(1[2-9]|20)$/.test(f.id));
   if(unlocked.length!==9||unlocked.some(f=>f.status==='experimental-validation-hold'))throw new Error('Test channel still holds country modifiers');
   if(!await window.webContents.executeJavaScript(`!document.querySelector('.modifier-session-notice') && !document.querySelector('.test-badge')`))throw new Error('Integrated release identity missing');
   const food=await engine.request('snapshot').then(state=>state.features.find(f=>f.game==='eu5'&&f.id==='A11'));
@@ -296,7 +314,7 @@ app.whenReady().then(async()=>{
   await click('[data-trigger=gameHelp]');
   await click('.pop-gameHelp .menu-action');
   await checkCleanView();
-  await verify("document.querySelector('.modal-heading').innerText.includes('사용법')","Help popup failed");
+  await verify("document.querySelector('.modal-heading').innerText.includes('EU5 직접 연결') && document.querySelector('.help-steps').innerText.includes('디버그 모드')","EU5 help popup failed");
   await click('.modal-heading button');
   // Virtual state only. Never forward a restore or capture a game window in this test.
   const original=await engine.request('snapshot');
@@ -373,14 +391,14 @@ app.whenReady().then(async()=>{
   await click('[data-trigger=options]');
   await click('.quick-wrap>button:nth-child(3)');
   await verify("['.game-pop','.sub-fly','.game-facts','.game-actions'].every(selector=>{const r=document.querySelector(selector).getBoundingClientRect();return r.left>=document.querySelector('.main-content').getBoundingClientRect().left && r.right<=innerWidth && r.bottom<=innerHeight;})","Minimum window overflow");
-  await verify("document.querySelector('[data-game-tool]').getBoundingClientRect().bottom<innerHeight && document.querySelector('.quick-wrap').getBoundingClientRect().bottom<innerHeight", "Game actions cropped at minimum size");
+  await verify("!document.querySelector('[data-game-tool]') && document.querySelector('.quick-wrap>.menu-action:last-of-type').getBoundingClientRect().bottom<innerHeight && document.querySelector('.quick-wrap').getBoundingClientRect().bottom<innerHeight", "EU5 menu at minimum size");
   await saveScreen('quick-small');
   await click('[data-trigger=options]');
   window.setSize(1440,900);await pause(200);
   for(const top of [400,800,0,1200,300,0]){
     await window.webContents.executeJavaScript(`document.querySelector('.feature-scroll').scrollTop=${top}`);await pause(35);
     const ids=await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('[data-feature]'),e=>e.dataset.feature)`);
-    if(new Set(ids).size!==ids.length||ids.length!==27)throw new Error('Scroll duplicated or lost feature rows');
+    if(new Set(ids).size!==ids.length||ids.length!==eu5Count)throw new Error('Scroll duplicated or lost feature rows');
   }
   await window.webContents.executeJavaScript(`document.querySelector('[aria-label="게임 연결 메뉴"]').click()`);await pause(30);
   await saveScreen('play-menu');
@@ -438,7 +456,7 @@ app.whenReady().then(async()=>{
   await saveScreen('library-small');
   window.setSize(1440,900);await pause(200);
   await window.webContents.executeJavaScript(`document.querySelector('.back-button').click()`);await pause(50);
-  if(await window.webContents.executeJavaScript(`document.querySelectorAll('[data-feature]').length`)!==27)throw new Error('Library navigation lost rows');
+  if(await window.webContents.executeJavaScript(`document.querySelectorAll('[data-feature]').length`)!==eu5Count)throw new Error('Library navigation lost rows');
   await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.utility-nav button')).find(b=>b.textContent.includes('설정')).click()`);await pause(70);
   if(!await window.webContents.executeJavaScript(`document.querySelector('.update-info')?.innerText.includes('설치 버전 ${status.current}')`))throw new Error('Version box missing');
   await verify("document.querySelectorAll('.settings-screen .update-info').length===1 && !document.querySelector('.settings-foot')", "Duplicate update information");
@@ -653,6 +671,7 @@ app.whenReady().then(async()=>{
   const profiles=JSON.parse(fs.readFileSync(path.join(engineRoot,'resources','eu5-profile.json'),'utf8'));
   const build=profiles.profiles.find(item=>item.steamBuild==='27086590');
   if(build?.support!=='resources'||profiles.fields.length!==13)throw Error('EU5 profile missing');
+  const heldCount=eu5Count-profiles.fields.length;
   buildProfile={steamBuild:build.steamBuild,resourceIds:profiles.fields.map(f=>f.id)};
   await evaluate("window.dispatchEvent(new Event('focus'))");await pause(200);
   await checkCleanView();
@@ -660,12 +679,12 @@ app.whenReady().then(async()=>{
   await verifyNoVersionMenu();
   await saveScreen('eu5-tools-current');
   await click('[data-trigger=options]');
-  await verify("document.querySelectorAll('[data-feature] .pending-tag').length===14 && !document.querySelector('[data-feature=A1] .pending-tag')","Resource scope preview mismatch");
+  await verify("document.querySelectorAll('[data-feature] .pending-tag').length==="+heldCount+" && !document.querySelector('[data-feature=A1] .pending-tag')","Resource scope preview mismatch");
   await evaluate("document.querySelector('.feature-scroll').scrollTop=0");
   await saveScreen('eu5-27086590');
   const featureOrder=()=>evaluate("Array.from(document.querySelectorAll('[data-feature]'),row=>row.dataset.feature)");
   const beforePins=await featureOrder();
-  if(beforePins.length!==27||new Set(beforePins).size!==27)throw Error('Expected all EU5 features together');
+  if(beforePins.length!==eu5Count||new Set(beforePins).size!==eu5Count)throw Error('Expected all EU5 features together');
   const pin=id=>click('[data-feature="'+id+'"] .pin-button');
   async function pinWhile(id,during) {
     let release;
@@ -694,9 +713,9 @@ app.whenReady().then(async()=>{
   await click('[data-section=pinned] .group-heading');
   await verify("!document.querySelector('[data-feature=A5]')","Collapsed pinned row leaked into regular categories");
   await pin('A11');
-  await verify("document.querySelectorAll('[data-section=pinned] [data-feature]').length===2 && !!document.querySelector('[data-section=pinned] [data-feature=A11] .pending-tag') && document.querySelectorAll('[data-feature] .pending-tag').length===14","Pinning must preserve held status and reopen the group");
+  await verify("document.querySelectorAll('[data-section=pinned] [data-feature]').length===2 && !!document.querySelector('[data-section=pinned] [data-feature=A11] .pending-tag') && document.querySelectorAll('[data-feature] .pending-tag').length==="+heldCount,"Pinning must preserve held status and reopen the group");
   const afterPins=await featureOrder();
-  if(afterPins.length!==27||new Set(afterPins).size!==27)throw Error('Pinning duplicated or lost rows');
+  if(afterPins.length!==eu5Count||new Set(afterPins).size!==eu5Count)throw Error('Pinning duplicated or lost rows');
   await saveScreen('eu5-pinned');
   const barTop=await evaluate("document.querySelector('.sidebar-library').getBoundingClientRect().top");
   const switchGame=async id=>{
@@ -761,6 +780,58 @@ app.whenReady().then(async()=>{
   await verify("document.querySelector('.save-pill small').textContent==='대기'","Saved values must not appear active");
   await evaluate("document.querySelector('[data-feature=A11]').scrollIntoView({block:'center'})");await pause(140);
   await saveScreen('eu5-held');
+  projected=structuredClone(original);
+  Object.assign(projected,{country:'KOR',connected:true,processRunning:true,processId:42,offline:true,
+    buildProfile:{...buildProfile,sessionLink:true}});
+  projected.settings.savedModes={};
+  for(const f of projected.features.filter(f=>f.game==='eu5'))f.ready=true;
+  await emit(projected);
+  await verify("!!document.querySelector('[data-feature=A11] .toggle-segment') && document.querySelector('.save-pill small').innerText==='ON'","Missing EU5 session controls");
+  await verify("document.querySelectorAll('.feature-target:enabled').length===7 && document.querySelectorAll('[data-feature=institution_progress] option').length===19 && document.querySelectorAll('[data-feature=estate_satisfaction] option').length===4", "EU5 target lists missing");
+  await verify("document.querySelector('[data-feature=control_cap] .step-input input:enabled')?.value==='125' && !!document.querySelector('[data-feature=control_cap] .toggle-segment button:last-child:enabled')", "Control cap must start off with the default adjustment");
+  await verify("document.querySelector('[data-feature=control_cap] select:enabled')?.value==='0' && Array.from(document.querySelectorAll('[data-feature=control_cap] option'),o=>o.textContent).join('|')==='지도에서 선택|국가 전체'", "Control cap must default to the selected location");
+  async function selectControlTarget(id,index){
+    await evaluate(`(()=>{const select=document.querySelector('[data-feature=${id}] select:enabled');select.value='${index}';select.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await pause(150);
+    if(projected.features.find(f=>f.game==='eu5'&&f.id===id).targetIndex!==index)throw Error('Control target was not sent: '+id+' '+index);
+  }
+  for(const index of [1,0]){
+    await selectControlTarget('control_cap',index);
+    await click('[data-feature=control_cap] .toggle-segment button:last-child');
+    await verify(`document.querySelector('[data-feature=control_cap] select:disabled')?.value==='${index}' &&
+      document.querySelectorAll('.feature-target:enabled').length===6 &&
+      !!document.querySelector('[data-feature=control_cap] .step-input input:enabled') &&
+      !!document.querySelector('[data-feature=control_cap] .apply-button:enabled') &&
+      !!document.querySelector('[data-feature=control_cap] .toggle-segment button:first-child:enabled')`,
+      'Only the active control cap target should be locked');
+    await click('[data-feature=control_cap] .step-input button:'+(index?'last':'first')+'-child');
+    await click('[data-feature=control_cap] .apply-button');
+    const cap=projected.features.find(f=>f.game==='eu5'&&f.id==='control_cap');
+    if(!cap.enabled||cap.targetIndex!==index||cap.current!==125+index)throw Error('Control cap value failed to reapply to its locked target');
+    await click('[data-feature=control_cap] .toggle-segment button:first-child');
+    await verify(`document.querySelector('[data-feature=control_cap] select:enabled')?.value==='${index}'`, 'Stopping the control cap must unlock its target');
+  }
+  await verify("document.querySelector('[data-feature=raise_control] select:enabled')?.value==='0' && Array.from(document.querySelectorAll('[data-feature=raise_control] option'),o=>o.textContent).join('|')==='자동 1곳|정복지 전체|지도에서 선택'", "Single-location recovery must remain the default");
+  for(const index of [1,2])await selectControlTarget('raise_control',index);
+  await evaluate("(()=>{const select=document.querySelector('[data-feature=ruler_adm] select');select.scrollIntoView({block:'center'});select.value='1';select.dispatchEvent(new Event('change',{bubbles:true}))})()");
+  await pause(150);
+  if(projected.features.find(f=>f.game==='eu5'&&f.id==='ruler_adm').targetIndex!==1)throw Error('Target index was not sent');
+  await verify("document.querySelector('[data-feature=ruler_adm] select').value==='1' && document.querySelector('[data-feature=ruler_mil] select').value==='0' && document.querySelector('[data-feature=raise_control] select').value==='2'", "Target leaked to another action");
+  for(const width of [1210,1024,960,1440]){
+    window.setSize(width,width===1440?900:650);await pause(200);
+    await verify(`document.querySelectorAll('.feature-target').length===7 && Array.from(document.querySelectorAll('.feature-target')).every(e=>{
+      const row=e.closest('.feature-row'),pin=row.querySelector('.pin-button').getBoundingClientRect(),controls=e.parentElement;
+      const boxes=Array.from(controls.children,n=>n.getBoundingClientRect()).filter(b=>b.width>0);
+      return controls.scrollWidth<=controls.clientWidth+1 && boxes.every((box,i)=>box.right<=pin.left &&
+        boxes.slice(0,i).every(b=>box.left>=b.right || box.top>=b.bottom || b.left>=box.right || b.top>=box.bottom));
+    })`, 'Feature controls overlap at width '+width);
+  }
+  await saveScreen('eu5-targets');
+  await evaluate("document.querySelector('.feature-scroll').scrollTop=0");await pause(120);
+  await click('[data-trigger=options]');
+  await verify("!document.querySelector('[data-game-tool]') && !/치트 수첩|내부 모드|연동 파일 설치/.test(document.body.innerText)","Unexpected EU5 mod tool");
+  await saveScreen('eu5-session-link');
+  await click('[data-trigger=options]');
   await emit(original);
   projected=null;buildProfile=undefined;
   eu5Compatible=false;
@@ -777,6 +848,6 @@ app.whenReady().then(async()=>{
   window.webContents.send('engine:event',{event:'engineError',data:{message:'Fixture engine disconnect'}});await pause(50);
   if(!await window.webContents.executeJavaScript(`document.body.innerText.includes('Fixture engine disconnect')`))throw new Error('Engine disconnect message missing');
   if(errors.length)throw new Error(errors.join('\n'));
-  await engine.shutdown();fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,results,errors,gameProcessAccess:false,titlebarSearch:true,scrollPasses:6,unifiedFeatureList:true,pinnedRoundTrip:true,sidebarStable:true,menuDismissal:true,libraryRoundTrip:true,gameMenus:true,gameFacts:true,settingsScreens:6,localModes:true,favorites:true,libraryItems:extra.length+Object.keys(games).length,autoConnect:true,playControls,eu5Build:build.steamBuild,resourceFields:profiles.fields.length,heldFeatures:14,bareGames,restored,mutedVolume:37,recordingDisabled:true,staticBanners:false,tools},null,2));
+  await engine.shutdown();fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({ok:true,results,errors,gameProcessAccess:false,titlebarSearch:true,scrollPasses:6,unifiedFeatureList:true,pinnedRoundTrip:true,sidebarStable:true,menuDismissal:true,libraryRoundTrip:true,gameMenus:true,gameFacts:true,settingsScreens:6,localModes:true,favorites:true,libraryItems:extra.length+Object.keys(games).length,autoConnect:true,playControls,eu5Build:build.steamBuild,resourceFields:profiles.fields.length,heldFeatures:heldCount,bareGames,restored,mutedVolume:37,recordingDisabled:true,staticBanners:false,tools},null,2));
   console.log('PASS Electron renderer/bridge/resize smoke '+output);window.destroy();app.exit(0);
 }).catch(async error=>{console.error(error);fs.writeFileSync(path.join(output,'error.txt'),String(error.stack||error));try{await engine?.shutdown();}catch{}if(window&&!window.isDestroyed())window.destroy();app.exit(1);});

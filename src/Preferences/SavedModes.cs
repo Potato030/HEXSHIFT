@@ -22,6 +22,13 @@ namespace HEXSHIFT.Engine
             return f.mode == "external" && (f.kind == "modifier" || f.kind == "toggle");
         }
 
+        static bool CanSaveMode(Feature f)
+        {
+            // Saved modes contain only a scalar. Even index zero may refer to a
+            // different place after reconnecting. Preserve older values on disk.
+            return Persistent(f) && !(f.kind == "modifier" && f.targets != null);
+        }
+
         void RememberEffect(Feature f)
         {
             var saved = settings.SavedModes[f.game];
@@ -34,14 +41,14 @@ namespace HEXSHIFT.Engine
         void SetModeSave(Dictionary<string, object> p)
         {
             RequireIdle();
-            if (Str(p, "game") != game || !p.ContainsKey("enabled") || !(p["enabled"] is bool) || !features.Any(item => item.game == game && Persistent(item) && Active.Hold(item.id) == null))
+            if (Str(p, "game") != game || !p.ContainsKey("enabled") || !(p["enabled"] is bool) || !features.Any(item => item.game == game && CanSaveMode(item) && Active.Hold(item.id) == null))
                 throw new ArgumentException("지속 기능을 지원하는 게임에서만 저장할 수 있습니다.");
             if (!Bool(p, "enabled"))
                 settings.SavedModes.Remove(game);
             else if (!settings.SavedModes.ContainsKey(game))
             {
                 settings.SavedModes[game] = new Dictionary<string, decimal>();
-                foreach (var effect in features.Where(item => item.game == game && Persistent(item) && Active.Enabled(item)))
+                foreach (var effect in features.Where(item => item.game == game && CanSaveMode(item) && Active.Enabled(item)))
                     RememberEffect(effect);
             }
 
@@ -53,7 +60,9 @@ namespace HEXSHIFT.Engine
             RequireIdle();
             Dictionary<string, decimal> saved;
             decimal value;
-            if (Str(p, "game") != game || !Persistent(f) || !settings.Offline || !Ready(f) || Active.Enabled(f) || !settings.SavedModes.TryGetValue(game, out saved) || !saved.TryGetValue(f.id, out value) || value < f.min || value > f.max || Str(p, "country") != Active.Country || selected == null || Num(p, "processId") != selected.Id)
+            if (!CanSaveMode(f))
+                throw new InvalidOperationException(Persistent(f) ? "대상을 선택하는 보정은 직접 켜세요." : "저장할 수 있는 지속 기능을 선택하세요.");
+            if (Str(p, "game") != game || !settings.Offline || !Ready(f) || Active.Enabled(f) || !settings.SavedModes.TryGetValue(game, out saved) || !saved.TryGetValue(f.id, out value) || value < f.min || value > f.max || Str(p, "country") != Active.Country || selected == null || Num(p, "processId") != selected.Id)
                 throw new InvalidOperationException("현재 연결과 저장된 지속 기능을 확인하세요.");
             decimal previous = f.value;
             f.value = value;
@@ -92,7 +101,7 @@ namespace HEXSHIFT.Engine
                 else await module.Apply(f, enabled);
             }
 
-            if (module.Connected && module == Active && game == f.game && Persistent(f) && settings.SavedModes.ContainsKey(game))
+            if (module.Connected && module == Active && game == f.game && CanSaveMode(f) && settings.SavedModes.ContainsKey(game))
             {
                 RememberEffect(f);
                 try

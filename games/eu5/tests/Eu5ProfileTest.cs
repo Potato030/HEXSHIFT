@@ -37,9 +37,17 @@ class Eu5ProfileTest {
   Reject(()=>current.CheckTag(""),"country not loaded");
   Reject(()=>current.CheckTag("K?R"),"invalid country");
   var entries=json.Deserialize<List<Feature>>(File.ReadAllText(Path.Combine(root,"features.json"))).Where(f=>f.game=="eu5").ToArray();
-  Check(entries.Length==27,"catalog size");
+  Check(entries.Length==57,"catalog size");
+  var recovery=entries.Single(f=>f.id=="raise_control");
+  Check(recovery.kind=="number"&&recovery.targets!=null&&
+    recovery.targets.SequenceEqual(new[]{"자동 1곳","정복지 전체","지도에서 선택"}),"control targets retain their indexes");
+  var cap=entries.Single(f=>f.id=="control_cap");
+  Check(cap.kind=="modifier"&&cap.targets!=null&&cap.targets.SequenceEqual(new[]{"지도에서 선택","국가 전체"}),
+    "control cap defaults to the selected location, country is opt-in");
+  Check(entries.Where(f=>f.kind=="modifier"&&f.id!="control_cap").All(f=>f.targets==null||f.targets.Length==0),
+    "only the control cap exposes a location selector on a sustained modifier");
   Check(entries.Count(f=>current.Supports(f.id))==13,"available count");
-  Check(entries.Count(f=>current.Hold(f.id)!=null)==14,"hold count");
+  Check(entries.Count(f=>current.Hold(f.id)!=null)==44,"hold count");
   Check(entries.All(f=>previous.Supports(f.id)&&previous.Hold(f.id)==null),"legacy support");
   foreach(var field in current.fields){
    var f=entries.Single(row=>row.id==field.id);
@@ -47,7 +55,7 @@ class Eu5ProfileTest {
    Check(f.mode=="external"&&current.Supports(f.id)&&field.unitScale>0,"profile field");
    Check((f.id.StartsWith("culture_")?"culture":"country")==field.target,"owner");
   }
-  foreach(var id in new[]{"B8","A10","A11","A12","A20","B6","court_999","not-a-field"}){
+  foreach(var id in new[]{"B8","A10","A11","A12","A20","B6","court_999","control_cap","raise_control","not-a-field"}){
    Check(!current.Supports(id)&&current.Hold(id).Contains("재검증 대기"),"held "+id);
   }
   var orig=File.ReadAllText(file);

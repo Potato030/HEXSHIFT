@@ -178,6 +178,7 @@ export function GameScreen({
                     <FeatureRow
                       key={`${game}:${feature.id}`}
                       feature={feature}
+                      connected={connection.ready}
                       working={working}
                       run={run}
                       onHotkey={(decrease) => setKeyFeature({ feature, decrease })}
