@@ -111,6 +111,18 @@ export function useWorkspace() {
     setSearch('');
     scrollRef.current?.scrollTo(0, 0);
   };
+  // The title bar stays accessible above settings and game dialogs.
+  // Returning to the library changes only the view, never the active session.
+  function backAction() {
+    if (keyFeature) return { label: '단축키 지정 닫기', go: () => setKeyFeature(null) };
+    if (review !== null && review === sessionId)
+      return { label: '저장한 모드 닫기', go: () => setReview(null) };
+    if (settingsOpen) return { label: '설정 닫기', go: () => setSection(null) };
+    if (helpOpen) return { label: '도움말 닫기', go: () => setHelpOpen(false) };
+    if (leadersOpen) return { label: '지휘관 생성 모드 닫기', go: () => setLeadersOpen(false) };
+    if (view === 'library') return { label: '맞춤설정으로 돌아가기', go: () => navigate('custom') };
+    return { label: '라이브러리로 돌아가기', go: () => navigate('library') };
+  }
   const selectGame = async (next: GameId) => {
     if (next !== game && !(await run('selectGame', { game: next }))) return;
     setPlainId(null);
@@ -210,6 +222,7 @@ export function useWorkspace() {
     searchRef,
     scrollRef,
     navigate,
+    back: backAction(),
     openGame,
     section,
     setSection,

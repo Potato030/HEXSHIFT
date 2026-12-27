@@ -276,6 +276,15 @@ app.whenReady().then(async()=>{
   async function click(selector) {
     await evaluate("document.querySelector("+JSON.stringify(selector)+").click()");await pause(95);
   }
+  async function clickBack(label) {
+    await verify(`(()=>{
+      const button=document.querySelector('.back-button:enabled');
+      if(!button||button.ariaLabel!==${JSON.stringify(label)}||button.dataset.tooltip!==button.ariaLabel)return false;
+      const box=button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
+    })()`,'Missing or obscured Back action: '+label);
+    await click('.back-button');
+  }
   async function verify(code,reason) {if(!await evaluate(code)) throw Error(reason);}
   // Inspect the same rows before and after a state change, allowing the user to scroll.
   const eu5Controls=async (readyIds=[],baseline)=>{
@@ -677,14 +686,26 @@ app.whenReady().then(async()=>{
   await verify("document.querySelector('.plain-header .connect-button').disabled","Vendor title launch repeated");
   await click('.sidebar-others [data-game=ms_jigsaw]');
   await verify("document.querySelector('.game-facts').innerText.includes('Microsoft Store') && !!document.querySelector('.unimplemented')","Microsoft Store entry missing");
+  await clickBack('라이브러리로 돌아가기');
+  await verify("!!document.querySelector('.library-view .collection-item[data-game=ms_jigsaw]')","Back from a launch-only game must open the library");
+  await clickBack('맞춤설정으로 돌아가기');
+  await verify("!!document.querySelector('.plain-view .unimplemented')","Library must preserve the last launch-only game");
   await click('.sidebar-others [data-game=eu5]');
-  await click('.utility-nav button:first-child');
+  await searchFeatures('두카트');
+  await click('.feature-row .hotkey-button');
+  await clickBack('단축키 지정 닫기');
+  await verify("!document.querySelector('.modal-backdrop') && document.querySelector('.global-search input').value==='두카트'","Closing a dialog must preserve the underlying game search");
+  await clickBack('라이브러리로 돌아가기');
+  await verify("!!document.querySelector('.library-view .collection-item[data-game=eu5]') && !document.querySelector('.library-search input').value && !!document.querySelector('.utility-nav .active')","Back must open the library without applying the cheat query");
+  await click('.titlebar-status [aria-label="일반 설정"]');
+  await clickBack('설정 닫기');
+  await verify("!document.querySelector('.settings-screen') && !!document.querySelector('.library-view')","Closing settings must keep the active library view");
   window.setSize(1000,650);await pause(200);
   if (await window.webContents.executeJavaScript(`document.querySelector('.library-view').scrollWidth > document.querySelector('.library-view').clientWidth`))
     throw Error('Library artwork exceeds available width');
   await saveScreen('library-small');
   window.setSize(1440,900);await pause(200);
-  await window.webContents.executeJavaScript(`document.querySelector('.back-button').click()`);await pause(50);
+  await clickBack('맞춤설정으로 돌아가기');
   if(await window.webContents.executeJavaScript(`document.querySelectorAll('[data-feature]').length`)!==eu5Count)throw new Error('Library navigation lost rows');
   await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.utility-nav button')).find(b=>b.textContent.includes('설정')).click()`);await pause(70);
   if(!await window.webContents.executeJavaScript(`document.querySelector('.update-info')?.innerText.includes('설치 버전 ${status.current}')`))throw new Error('Version box missing');
@@ -897,6 +918,12 @@ app.whenReady().then(async()=>{
     await emit(projected);
     await verify("document.querySelector('.play-stage').innerText==='플레이 중' && document.querySelector('.play-disconnect:enabled').ariaLabel==='치트 연결 해제' && !document.querySelector('.play-stage .spinner')","Ready state "+id);
     await saveScreen(id+'-playing');
+    await clickBack('라이브러리로 돌아가기');
+    await verify("!!document.querySelector('.library-view') && !!document.querySelector('.titlebar-status .connected')","Back lost the session in the library "+id);
+    await clickBack('맞춤설정으로 돌아가기');
+    await verify("document.querySelector('.play-stage')?.innerText==='플레이 중' && !!document.querySelector('.main-nav .active')","Back must restore the active game "+id);
+    if(detached.length!==stops || launched.length!==launches || attempts.length!==connections+1 || !projected.connected || projected.processId!==pid)
+      throw Error('Navigation must not disconnect, relaunch or reconnect '+id);
     if(id==='slotbound'){
       projected.features.find(f=>f.game===id&&f.id==='speed').ready=true;
       await emit(projected);
