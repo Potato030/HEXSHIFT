@@ -28,6 +28,8 @@ const assets = [
 function notices() {
   const licenses = ['react', 'react-dom', 'scheduler'].map(dep => dep + '\n' +
     fs.readFileSync(path.join(root, 'node_modules', dep, 'LICENSE'), 'utf8'));
+  licenses.push('Pretendard Medium 1.3.9\n' +
+    fs.readFileSync(path.join(root, 'public/fonts/pretendard/LICENSE.txt'), 'utf8'));
   licenses.push('Electron and Chromium licenses are in LICENSE.electron.txt and LICENSES.chromium.html.');
   return licenses.join('\n\n') + '\n';
 }

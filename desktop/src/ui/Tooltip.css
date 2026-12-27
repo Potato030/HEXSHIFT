@@ -12,9 +12,7 @@
   border: 1px solid var(--tip-line);
   border-radius: 9px;
   box-shadow: 0 6px 22px #0007, 0 2px 4px #0003;
-  font-size: 12px;
-  font-weight: 550;
-  line-height: 1.55;
+  font: 500 13px/1.45 var(--feature-font);
   word-break: keep-all;
   overflow-wrap: anywhere;
   animation: tip-appear .1s ease-out;
@@ -22,19 +20,19 @@
 .app-tooltip::before {
   content: '';
   position: absolute;
-  left: var(--tip-x);
+  left: -1px;
+  top: var(--tip-y);
   width: 8px;
   height: 8px;
   background: inherit;
   border: solid var(--tip-line);
   border-width: 0 1px 1px 0;
-  bottom: -1px;
-  transform: translate(-50%, 50%) rotate(45deg);
+  transform: translate(-50%, -50%) rotate(135deg);
 }
-.app-tooltip[data-side=bottom]::before {
-  bottom: auto;
-  top: -1px;
-  transform: translate(-50%, -50%) rotate(225deg);
+.app-tooltip[data-side=left]::before {
+  left: auto;
+  right: -1px;
+  transform: translate(50%, -50%) rotate(-45deg);
 }
 .tooltip-range {
   display: inline-block;

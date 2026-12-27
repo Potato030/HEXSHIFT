@@ -78,7 +78,7 @@ export function HotkeyModal({
   }, [save, saving, onClose, selected]);
   return (
     <Modal title="단축키 지정" onClose={onClose}>
-      <p className="modal-description">{feature.label}{feature.stepKeys && (decrease ? ' 감소' : ' 증가')}</p>
+      <p className="modal-description feature-label">{feature.label}{feature.stepKeys && (decrease ? ' 감소' : ' 증가')}</p>
       <div className="key-capture">
         <strong>{saving ? '저장 중…' : binding?.label ? '현재 ' + binding.label : '키를 누르세요'}</strong>
         <div className="mod-choices" role="group" aria-label="보조키 복수 선택">
