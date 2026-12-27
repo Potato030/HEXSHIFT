@@ -5,7 +5,6 @@ import './UpdateDialog.css';
 type Props = {
   update: UpdateState | null;
   logo: string | undefined;
-  connected: boolean;
   check: () => void;
   respond: (id: string, accept: boolean) => void;
 };
@@ -31,7 +30,7 @@ function Traces() {
   );
 }
 
-export function UpdateDialog({ update, logo, connected, check, respond }: Props) {
+export function UpdateDialog({ update, logo, check, respond }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [dismissed, dismiss] = useState<UpdateState | null>(null);
   const status = update?.status;
@@ -54,7 +53,7 @@ export function UpdateDialog({ update, logo, connected, check, respond }: Props)
   const mb = (n = 0) => (n / 1048576).toFixed(1);
   return (
     <dialog ref={dialog} className="update-dialog" aria-labelledby="update-heading"
-      aria-describedby="update-detail" onKeyDown={e => e.stopPropagation()}
+      aria-describedby="update-versions" onKeyDown={e => e.stopPropagation()}
       onCancel={event => { event.preventDefault(); later(); }}>
       <Traces />
       <div className="update-brand">
@@ -64,18 +63,13 @@ export function UpdateDialog({ update, logo, connected, check, respond }: Props)
         <h2 id="update-heading" aria-live="polite">
           {available ? '새 버전이 있습니다' : failed ? '업데이트하지 못했습니다' : update.description}
         </h2>
-        <div className="update-versions">
+        <div id="update-versions" className="update-versions">
           <span>v{update.current}</span>
           <svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true">
             <path d="M2 9h17m-6-6 6 6-6 6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>
           <strong>v{update.latest}</strong>
         </div>
-        <p id="update-detail">
-          {failed ? '현재 버전과 설정은 그대로 유지됩니다.' :
-            connected ? '게임 연결을 해제하고 설치한 뒤 HEXSHIFT가 다시 열립니다.' :
-            '설치가 끝나면 HEXSHIFT가 자동으로 다시 열립니다.'}
-        </p>
         {available || failed ? (
           <div className="update-actions">
             <button className="update-quiet" onClick={later}>{failed ? '닫기' : '나중에'}</button>
@@ -94,13 +88,13 @@ export function UpdateDialog({ update, logo, connected, check, respond }: Props)
             <div role="progressbar" aria-label={update.description} aria-valuenow={downloading ? update.percent : undefined}>
               <div style={{width:(downloading ? update.percent : 100) + '%'}} />
             </div>
-            <div className="update-stats">
-              {downloading ? <>
+            {downloading && (
+              <div className="update-stats">
                 <strong>{update.percent}%</strong>
                 <span>{mb(update.received)} / {mb(update.total)} MB</span>
                 <button onClick={() => update.offerId && respond(update.offerId, false)}>취소</button>
-              </> : <span>{status === 'verifying' ? '파일 무결성 검사 중' : 'HEXSHIFT를 다시 시작합니다'}</span>}
-            </div>
+              </div>
+            )}
           </div>
         )}
       </div>

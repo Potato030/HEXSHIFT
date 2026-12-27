@@ -45,7 +45,7 @@ export function Dialogs(props: Workspace) {
       )}
       {keyFeature && <HotkeyModal {...keyFeature} run={run} onClose={() => setKeyFeature(null)} />}
       <UpdateDialog update={props.update} logo={props.asset('icons/hexshift.png')}
-        connected={!!props.snapshot?.connected} check={props.checkUpdate} respond={props.respondToUpdate} />
+        check={props.checkUpdate} respond={props.respondToUpdate} />
     </>
   );
 }
