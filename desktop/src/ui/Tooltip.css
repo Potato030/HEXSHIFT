@@ -17,31 +17,6 @@
   overflow-wrap: anywhere;
   animation: tip-appear .1s ease-out;
 }
-.app-tooltip::before {
-  content: '';
-  position: absolute;
-  left: -1px;
-  top: var(--tip-y);
-  width: 8px;
-  height: 8px;
-  background: inherit;
-  border: solid var(--tip-line);
-  border-width: 0 1px 1px 0;
-  transform: translate(-50%, -50%) rotate(135deg);
-}
-.app-tooltip[data-side=left]::before {
-  left: auto;
-  right: -1px;
-  transform: translate(50%, -50%) rotate(-45deg);
-}
-.tooltip-range {
-  display: inline-block;
-  max-width: 100%;
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-}
-.tooltip-warning { display: block; color: #ffda57; margin-top: 2px; }
-.app-tooltip:has(.tooltip-warning) { --tip-line: #77623a; }
 .large-text .app-tooltip { font-size: 14px; }
 .high-contrast .app-tooltip { --tip-line: #e2edf1; background: #090c0f; color: white; }
 @keyframes tip-appear { from { opacity: 0; } }

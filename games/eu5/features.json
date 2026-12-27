@@ -1,6 +1,7 @@
 [
   {
     "id": "A1",
+    "effect": {"text": "국고에 {value} 추가", "unit": "두카트", "negative": "국고에서 {value} 차감"},
     "label": "두카트",
     "group": "국가 자원",
     "mode": "external",
@@ -15,6 +16,7 @@
   },
   {
     "id": "A2",
+    "effect": {"text": "안정도 {value} {change}"},
     "label": "안정도",
     "group": "국가 자원",
     "mode": "external",
@@ -28,6 +30,7 @@
   },
   {
     "id": "A3",
+    "effect": {"text": "인력 {value} {change}", "unit": "명"},
     "label": "인력",
     "group": "국가 자원",
     "mode": "external",
@@ -41,6 +44,7 @@
   },
   {
     "id": "A4",
+    "effect": {"text": "선원 {value} {change}", "unit": "명"},
     "label": "선원",
     "group": "국가 자원",
     "mode": "external",
@@ -54,6 +58,7 @@
   },
   {
     "id": "A6",
+    "effect": {"text": "정통성 {value} {change}"},
     "label": "정통성",
     "group": "국가 자원",
     "mode": "external",
@@ -67,6 +72,7 @@
   },
   {
     "id": "A7",
+    "effect": {"text": "위상 {value} {change}"},
     "label": "위상",
     "group": "국가 자원",
     "mode": "external",
@@ -80,6 +86,7 @@
   },
   {
     "id": "A8",
+    "effect": {"text": "정치적 영향력 {value} {change}"},
     "label": "정치적 영향력",
     "group": "국가 자원",
     "mode": "external",
@@ -93,6 +100,7 @@
   },
   {
     "id": "A9",
+    "effect": {"text": "인플레이션 {value} {change}", "unit": "%p"},
     "label": "인플레이션",
     "group": "국가 자원",
     "mode": "external",
@@ -106,6 +114,7 @@
   },
   {
     "id": "new_army_tradition",
+    "effect": {"text": "지상군 전통 {value} {change}"},
     "label": "지상군 전통",
     "group": "국가 자원",
     "mode": "external",
@@ -119,6 +128,7 @@
   },
   {
     "id": "new_navy_tradition",
+    "effect": {"text": "해상군 전통 {value} {change}"},
     "label": "해상군 전통",
     "group": "국가 자원",
     "mode": "external",
@@ -132,6 +142,7 @@
   },
   {
     "id": "culture_tradition",
+    "effect": {"text": "문화 전통 {value} {change}"},
     "label": "문화 전통",
     "warning": "같은 문화의 AI 국가에도 적용",
     "group": "국가 자원",
@@ -146,6 +157,7 @@
   },
   {
     "id": "culture_influence",
+    "effect": {"text": "문화 영향력 {value} {change}"},
     "label": "문화 영향력",
     "warning": "같은 문화의 AI 국가에도 적용",
     "group": "국가 자원",
@@ -160,6 +172,7 @@
   },
   {
     "id": "A11",
+    "effect": {"text": "영지·지상군 식량 매일 {value} 보급", "unit": "%", "zero": "식량 보급 해제"},
     "canStopBusy": true,
     "label": "영지·지상군 식량 보급",
     "group": "보급·국가 보정",
@@ -174,6 +187,7 @@
   },
   {
     "id": "A12",
+    "effect": {"text": "식량 생산량 {value} 증가", "unit": "%"},
     "label": "식량 생산 %",
     "group": "보급·국가 보정",
     "mode": "external",
@@ -187,6 +201,7 @@
   },
   {
     "id": "A13",
+    "effect": {"text": "인구 성장률 {value} 증가", "unit": "%p"},
     "label": "인구 성장",
     "group": "보급·국가 보정",
     "mode": "external",
@@ -200,6 +215,7 @@
   },
   {
     "id": "A14",
+    "effect": {"text": "자국 내각 효율 {value} 증가", "unit": "%"},
     "label": "자국 내각 효율",
     "group": "보급·국가 보정",
     "mode": "external",
@@ -213,6 +229,7 @@
   },
   {
     "id": "A15",
+    "effect": {"text": "건설 속도 {value} 증가", "unit": "%"},
     "label": "건설 속도",
     "group": "보급·국가 보정",
     "mode": "external",
@@ -226,6 +243,7 @@
   },
   {
     "id": "A16",
+    "effect": {"text": "매월 금화 {value} 추가"},
     "label": "월간 금화",
     "group": "보급·국가 보정",
     "mode": "external",
@@ -239,6 +257,7 @@
   },
   {
     "id": "A17",
+    "effect": {"text": "징세 효율 {value} 증가", "unit": "%"},
     "label": "징세 효율",
     "group": "보급·국가 보정",
     "mode": "external",
@@ -252,6 +271,7 @@
   },
   {
     "id": "A18",
+    "effect": {"text": "교역 수입 {value} 증가", "unit": "%"},
     "label": "교역 수입",
     "group": "보급·국가 보정",
     "mode": "external",
@@ -265,6 +285,7 @@
   },
   {
     "id": "A19",
+    "effect": {"text": "군율 {value} {change}", "unit": "%"},
     "label": "군율",
     "group": "보급·국가 보정",
     "mode": "external",
@@ -278,6 +299,7 @@
   },
   {
     "id": "A20",
+    "effect": {"text": "해상군이 주는 피해 {value} {change}", "unit": "%"},
     "label": "주는 해상군 피해",
     "group": "보급·국가 보정",
     "mode": "external",
@@ -291,6 +313,7 @@
   },
   {
     "id": "A5",
+    "effect": {"text": "전쟁 피로도를 0으로 초기화"},
     "label": "전쟁 피로도 초기화",
     "group": "즉시 실행",
     "mode": "external",
@@ -343,6 +366,7 @@
   },
   {
     "id": "B8",
+    "effect": {"text": "{hint} · {value}개", "zero": "추가할 수량을 입력하세요"},
     "label": "선택한 재화 추가",
     "group": "재화 공급",
     "mode": "external",
@@ -356,6 +380,7 @@
   },
   {
     "id": "research_progress",
+    "effect": {"text": "현재 연구 진행도 {value} 추가"},
     "label": "연구 진행도 추가",
     "group": "연구·제도",
     "mode": "external",
@@ -369,6 +394,7 @@
   },
   {
     "id": "institution_progress",
+    "effect": {"text": "수도 제도 전파 {value} 추가 · {target}"},
     "label": "제도 전파 진척도",
     "group": "연구·제도",
     "mode": "external",
@@ -403,6 +429,7 @@
   },
   {
     "id": "research_rate",
+    "effect": {"text": "켜 둔 동안 연구 속도 {value} 증가"},
     "label": "월간 연구 속도",
     "group": "연구·제도",
     "mode": "external",
@@ -417,6 +444,7 @@
   },
   {
     "id": "institution_growth",
+    "effect": {"text": "전파 가능한 지점의 제도 성장 속도 {value} 증가"},
     "label": "제도 성장 속도",
     "group": "연구·제도",
     "mode": "external",
@@ -431,6 +459,7 @@
   },
   {
     "id": "literacy_gain",
+    "effect": {"text": "월간 문해력 {value} 증가"},
     "label": "월간 문해력",
     "group": "연구·제도",
     "mode": "external",
@@ -445,6 +474,7 @@
   },
   {
     "id": "control_cap",
+    "effect": {"text": "{target} · 지배도 상한 {value} 증가"},
     "label": "최대 지배도 보정",
     "group": "영토·행정",
     "mode": "external",
@@ -463,6 +493,7 @@
   },
   {
     "id": "raise_control",
+    "effect": {"text": "{target} · 지배도 {value} 회복"},
     "label": "지배도 회복",
     "group": "영토·행정",
     "mode": "external",
@@ -482,6 +513,7 @@
   },
   {
     "id": "capital_development",
+    "effect": {"text": "수도 개발도 {value} 증가"},
     "label": "수도 개발도",
     "group": "영토·행정",
     "mode": "external",
@@ -495,6 +527,7 @@
   },
   {
     "id": "capital_prosperity",
+    "effect": {"text": "수도 번영 {value} 회복"},
     "label": "수도 번영 회복",
     "group": "영토·행정",
     "mode": "external",
@@ -509,6 +542,7 @@
   },
   {
     "id": "integration_progress",
+    "effect": {"text": "가장 앞선 병합지에 진척도 {value} 추가"},
     "label": "영토 병합 진척도",
     "group": "영토·행정",
     "mode": "external",
@@ -522,6 +556,7 @@
   },
   {
     "id": "monthly_control",
+    "effect": {"text": "월간 지배도 회복량 {value} 증가"},
     "label": "월간 지배도 회복",
     "group": "영토·행정",
     "mode": "external",
@@ -536,6 +571,7 @@
   },
   {
     "id": "integration_rate",
+    "effect": {"text": "영토 편입 속도 {value} 증가"},
     "label": "영토 병합 속도",
     "group": "영토·행정",
     "mode": "external",
@@ -550,6 +586,7 @@
   },
   {
     "id": "estate_satisfaction",
+    "effect": {"text": "{target} 만족도 {value} 증가"},
     "label": "계층 만족도",
     "group": "국내 정치",
     "mode": "external",
@@ -570,6 +607,7 @@
   },
   {
     "id": "rebel_relief",
+    "effect": {"text": "가장 앞선 반란의 진행도 {value} 감소"},
     "label": "반란 진행도 감소",
     "group": "국내 정치",
     "mode": "external",
@@ -584,6 +622,7 @@
   },
   {
     "id": "pop_satisfaction",
+    "effect": {"text": "수도 주민 한 집단의 만족도 {value} 증가 · 인구순"},
     "label": "수도 주민 만족도",
     "group": "국내 정치",
     "mode": "external",
@@ -598,6 +637,7 @@
   },
   {
     "id": "estate_equilibrium",
+    "effect": {"text": "계층 만족도 목표치 {value} 증가"},
     "label": "계층 만족도 평형",
     "group": "국내 정치",
     "mode": "external",
@@ -612,6 +652,7 @@
   },
   {
     "id": "material_output",
+    "effect": {"text": "원재료 생산량 {value} 증가"},
     "label": "원재료 생산량",
     "group": "생산·교역",
     "mode": "external",
@@ -626,6 +667,7 @@
   },
   {
     "id": "production_efficiency",
+    "effect": {"text": "생산 효율 {value} 증가"},
     "label": "생산 효율",
     "group": "생산·교역",
     "mode": "external",
@@ -640,6 +682,7 @@
   },
   {
     "id": "merchant_capacity",
+    "effect": {"text": "상인 교역 역량 {value} 증가"},
     "label": "교역 역량",
     "group": "생산·교역",
     "mode": "external",
@@ -654,6 +697,7 @@
   },
   {
     "id": "diplomats",
+    "effect": {"text": "가용 외교관 {value} 추가", "unit": "명"},
     "label": "외교관 추가",
     "group": "외교·인물",
     "mode": "external",
@@ -667,6 +711,7 @@
   },
   {
     "id": "ruler_adm",
+    "effect": {"text": "{target} 행정력 {value} 추가 · 최대 99"},
     "label": "인물 행정력",
     "group": "외교·인물",
     "mode": "external",
@@ -684,6 +729,7 @@
   },
   {
     "id": "ruler_dip",
+    "effect": {"text": "{target} 외교력 {value} 추가 · 최대 99"},
     "label": "인물 외교력",
     "group": "외교·인물",
     "mode": "external",
@@ -701,6 +747,7 @@
   },
   {
     "id": "ruler_mil",
+    "effect": {"text": "{target} 군사력 {value} 추가 · 최대 99"},
     "label": "인물 군사력",
     "group": "외교·인물",
     "mode": "external",
@@ -718,6 +765,7 @@
   },
   {
     "id": "diplomatic_capacity",
+    "effect": {"text": "외교 관계 수용 한도 {value} 증가"},
     "label": "외교 역량",
     "group": "외교·인물",
     "mode": "external",
@@ -731,6 +779,7 @@
   },
   {
     "id": "reinforce_army",
+    "effect": {"text": "자국 정규 연대 병력 {value} 보충 · 전투 중 제외"},
     "label": "지상군 병력 보충",
     "group": "군사·공성",
     "mode": "external",
@@ -745,6 +794,7 @@
   },
   {
     "id": "army_experience",
+    "effect": {"text": "정규 연대 경험치 {value} 추가 · 전투 중 제외"},
     "label": "연대 경험치 추가",
     "group": "군사·공성",
     "mode": "external",
@@ -758,6 +808,7 @@
   },
   {
     "id": "land_speed",
+    "effect": {"text": "지상군 이동 속도 {value} 증가"},
     "label": "지상군 이동 속도",
     "group": "군사·공성",
     "mode": "external",
@@ -772,6 +823,7 @@
   },
   {
     "id": "siege_ability",
+    "effect": {"text": "공성전 능력 {value} 증가"},
     "label": "공성전 능력",
     "group": "군사·공성",
     "mode": "external",
@@ -786,6 +838,7 @@
   },
   {
     "id": "military_tactics",
+    "effect": {"text": "군사 전술 {value} 증가"},
     "label": "군사 전술",
     "group": "군사·공성",
     "mode": "external",
@@ -799,6 +852,7 @@
   },
   {
     "id": "ship_speed",
+    "effect": {"text": "함선 건조 속도 {value} 증가"},
     "label": "함선 건조 속도",
     "group": "군사·공성",
     "mode": "external",
