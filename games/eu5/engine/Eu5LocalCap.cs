@@ -69,7 +69,8 @@ namespace HEXSHIFT.Engine.Eu5
                 "remove_variable = hexshift_cap_token }\n}\n";
         }
 
-        internal static string Action(Eu5Location site, decimal amount, string session, Func<string, string> reply)
+        internal static string Action(Eu5Location site, decimal amount, string session, Func<string, string> reply,
+            bool editingSite = false)
         {
             string nonce = Eu5Stock.SessionId(session);
             string cleanup = Cleanup(nonce);
@@ -95,7 +96,11 @@ namespace HEXSHIFT.Engine.Eu5
                 "change_location_modifier_size = { modifier = " + Key + " value = " + half + " recalculate_immediately = yes }\n}\n";
             string verified = same + " " + name +
                 " = { modifier:local_max_control = scope:hs_cap_goal local_control = scope:hs_cap_current }";
-            return Begin + If(own, ResumeSelected(name, nonce) + If("OR = { AND = { " + free + " } AND = { " + same + " } }",
+            // Only an explicit ON may create or reclaim a modifier. Value edits
+            // require the original live binding even if the site is ours again.
+            string resume = editingSite ? "" : ResumeSelected(name, nonce);
+            string allowed = editingSite ? same : "OR = { AND = { " + free + " } AND = { " + same + " } }";
+            return Begin + If(own, resume + If(allowed,
                 cleanup + If(free, add + If(verified, reply("on"), cleanup + reply("unchecked")), reply("unchecked")),
                 reply("occupied")), reply("foreign_location"));
         }

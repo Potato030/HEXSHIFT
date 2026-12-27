@@ -47,26 +47,35 @@ async function checkArtwork(game) {
 app.whenReady().then(async()=>{
   engine=new EngineClient(path.join(engineRoot,'HEXSHIFT.Engine.exe'),['--root',engineRoot,'--data',path.join(output,'data'),'--no-process-access'],{cwd:engineRoot});
   let projected=null;
-  const restored=[],detached=[];
+  const restored=[],detached=[],gameWrites=[];
   const preferences=createPreferences(path.join(output,'data'));
   let selectionGate, pinGate;
   ipcMain.handle('engine:request',async(_e,method,params)=>{
     validateRequest(method,params);
+    if(['apply','setEnabled','restoreSavedMode'].includes(method))gameWrites.push({method,...params});
     if(method==='selectGame'&&selectionGate)await selectionGate;
     if(method==='setPinned'&&pinGate)await pinGate;
     if(method==='setTarget' && projected?.connected){
       const choice=projected.features.find(f=>f.game===params.game && f.id===params.id);
-      if(!choice?.ready||!choice.targets?.[params.index]||(choice.kind==='modifier'&&choice.enabled))throw Error('Unexpected feature target');
+      if(!choice?.targets?.[params.index]||(choice.kind==='modifier'&&choice.enabled))throw Error('Unexpected feature target');
       choice.targetIndex=params.index;
       return engine.stamp(projected);
     }
-    if((method==='setEnabled'||method==='setValue') && projected?.connected && params.id==='control_cap'){
-      const cap=projected.features.find(f=>f.game==='eu5' && f.id===params.id);
-      if(!cap?.ready||cap.kind!=='modifier')throw Error('Unexpected control cap request');
-      if(method==='setValue')cap.value=params.value;
-      else {
-        cap.enabled=params.enabled;
-        cap.current=cap.enabled?cap.value:null;
+    if((method==='setEnabled'||method==='setValue') && projected?.connected){
+      const row=projected.features.find(f=>f.game===projected.game && f.id===params.id);
+      if(row?.kind!=='modifier'||(method==='setEnabled'&&!row.ready))throw Error('Unexpected modifier request: '+params.id);
+      if(method==='setValue'){
+        if(row.enabled)throw Error('Active modifier received a separate draft change');
+        row.value=params.value;
+      }else{
+        if(params.value!==undefined){
+          if(!row.enabled||!params.enabled||params.game!==projected.game||params.processId!==projected.processId||
+             params.country!==(projected.country??'')||params.targetIndex!==(row.targetIndex??0))
+            throw Error('Update outside the active modifier session: '+params.id);
+          row.value=params.value;
+        }
+        row.enabled=params.enabled;
+        row.current=row.enabled?row.value:null;
       }
       return engine.stamp(projected);
     }
@@ -165,6 +174,7 @@ app.whenReady().then(async()=>{
   await window.loadFile(path.join(root,'dist/index.html'));await pause(500);
   const eu5Rows=(await engine.request('snapshot')).features.filter(f=>f.game==='eu5');
   const eu5Count=eu5Rows.length;
+  if(eu5Count!==57)throw Error('Unexpected EU5 row count: '+eu5Count);
   const unlocked=eu5Rows.filter(f=>/^A(1[2-9]|20)$/.test(f.id));
   if(unlocked.length!==9||unlocked.some(f=>f.status==='experimental-validation-hold'))throw new Error('Test channel still holds country modifiers');
   if(!await window.webContents.executeJavaScript(`!document.querySelector('.modifier-session-notice') && !document.querySelector('.test-badge')`))throw new Error('Integrated release identity missing');
@@ -232,6 +242,113 @@ app.whenReady().then(async()=>{
     await evaluate("document.querySelector("+JSON.stringify(selector)+").click()");await pause(95);
   }
   async function verify(code,reason) {if(!await evaluate(code)) throw Error(reason);}
+  // Inspect the same rows before and after a state change, allowing the user to scroll.
+  const eu5Controls=async (readyIds=[],baseline)=>{
+    const definitions=eu5Rows.map(({id,kind,targets,stepKeys})=>[id,kind,targets?.length||0,stepKeys?2:1]);
+    const inspect=(expected,ready)=>{
+      const list=document.querySelector('.feature-scroll');
+      const rows=Array.from(list.querySelectorAll('[data-feature]'));
+      if(rows.length!==expected.length||list.querySelector('.pending-tag'))throw Error('Missing controls or placeholders on EU5');
+      const catalog=new Map(expected.map(([id,...fields])=>[id,fields]));
+      return rows.map(row=>{
+        const id=row.dataset.feature;
+        if(!catalog.has(id))throw Error('Unexpected or duplicate EU5 feature '+id);
+        const [kind,choices,keys]=catalog.get(id);
+        catalog.delete(id);
+        const count=(selector,n)=>{
+          const elements=row.querySelectorAll(selector);
+          if(elements.length!==n||Array.from(elements).some(e=>!e.offsetWidth))throw Error(id+' expected '+n+' visible '+selector);
+        };
+        const available=ready.includes(id);
+        const numeric=!['toggle','action'].includes(kind);
+        const persistent=kind==='modifier'||kind==='toggle';
+        count('.hotkey-button:enabled',keys);
+        count('.pin-button:enabled',1);
+        count('.step-input input:enabled',numeric?1:0);
+        count('.step-input button:enabled',numeric?2:0);
+        count('.feature-target:enabled',choices?1:0);
+        if(choices&&row.querySelector('select').options.length!==choices)throw Error('Incorrect target list: '+id);
+        count('.apply-button',persistent?0:1);
+        count('.apply-button:enabled',available&&!persistent?1:0);
+        count('.toggle-segment button',persistent?2:0);
+        count('.toggle-segment button:first-child:enabled',0);
+        count('.toggle-segment button:last-child:enabled',available&&persistent?1:0);
+        const rect=row.getBoundingClientRect();
+        return [id,Math.round(rect.top+list.scrollTop),Math.round(rect.height)];
+      });
+    };
+    const layout=await evaluate('('+inspect.toString()+')('+JSON.stringify(definitions)+','+JSON.stringify(readyIds)+')');
+    if(baseline)layout.forEach(([id,top,height],index)=>{
+      const [previous,y,h]=baseline[index];
+      if(id!==previous||Math.abs(top-y)>1||height!==h)throw Error('EU5 row jumped on connection change: '+id);
+    });
+    return layout;
+  };
+  async function checkLiveEdit(id,value,change){
+    const start=gameWrites.length;
+    await change();
+    const message=gameWrites[start];
+    const row=projected.features.find(f=>f.game===projected.game&&f.id===id);
+    if(gameWrites.length!==start+1||message?.method!=='setEnabled'||message.id!==id||message.enabled!==true||
+       message.value!==value||!row.enabled||row.current!==value||row.value!==value)
+      throw Error('Expected exactly one live modifier update: '+id);
+  }
+  async function checkModifier(id){
+    const row=projected.features.find(f=>f.game===projected.game&&f.id===id);
+    const selector='[data-feature='+id+'] ';
+    const initial=row.value,start=gameWrites.length;
+    await verify("!document.querySelector('"+selector+".apply-button') && !!document.querySelector('"+selector+".toggle-segment button:last-child:enabled')","Only switches should apply "+id);
+    await click(selector+'.step-input button:first-child');
+    if(row.value!==initial-row.step||row.enabled||gameWrites.length!==start)throw Error('Inactive edit applied '+id);
+    await click(selector+'.toggle-segment button:last-child');
+    if(!row.enabled||row.current!==row.value||gameWrites.length!==start+1||gameWrites[start].value!==undefined)
+      throw Error('Initial activation should use the current draft: '+id);
+    await checkLiveEdit(id,initial,()=>click(selector+'.step-input button:last-child'));
+    if(id==='research_rate'){
+      // Enter and the subsequent focus loss must never apply the same edit twice.
+      const input="document.querySelector('[data-feature=research_rate] .step-input input')";
+      // A hidden Electron window changes activeElement without sending the
+      // focusin/out events React listens to. Supply those events in that case.
+      const typeValue=value=>evaluate(`(()=>{
+        const field=${input};
+        field.focus();
+        if(!document.hasFocus())field.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'${value}');
+        field.dispatchEvent(new Event('input',{bubbles:true}));
+      })()`);
+      const leaveField=()=>evaluate(`(()=>{
+        const field=${input};
+        field.blur();
+        if(!document.hasFocus())field.dispatchEvent(new FocusEvent('focusout',{bubbles:true}));
+      })()`);
+      const beforeTyping=gameWrites.length;
+      await typeValue(initial+2);
+      await evaluate(input+".dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");
+      await leaveField();
+      await pause(100);
+      if(gameWrites.length!==beforeTyping||Number(await evaluate(input+".value"))!==initial)throw Error('Escape applied or retained a cancelled edit');
+      await typeValue(initial+1);
+      if(gameWrites.length!==beforeTyping)throw Error('Typing applied an unfinished modifier value');
+      await checkLiveEdit(id,initial+1,async()=>{
+        await evaluate(input+".dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))");
+        await pause(150);
+        await leaveField();
+        await pause(100);
+      });
+      await checkLiveEdit(id,initial+2,async()=>{
+        await typeValue(initial+2);
+        await leaveField();
+        await pause(150);
+      });
+      // Clicking OFF while typing must not send an extra ON before the OFF.
+      await typeValue(initial+3);
+      await verify("!document.querySelector('[data-feature=research_rate] .toggle-segment button:first-child').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}))","Off should suppress blur before cancelling the draft");
+    }
+    const beforeOff=gameWrites.length;
+    await click(selector+'.toggle-segment button:first-child');
+    if(row.enabled||gameWrites.length!==beforeOff+1||gameWrites.at(-1)?.enabled!==false)
+      throw Error('Modifier failed to switch off cleanly: '+id);
+  }
   await verify("document.querySelector('.game-facts').innerText.includes('10.5시간') && document.querySelector('.connect-button').innerText==='플레이'","Game facts or play missing");
   const focusSearch=()=>evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'f',code:'KeyF',ctrlKey:true,cancelable:true,bubbles:true}))");
   await focusSearch();
@@ -314,7 +431,7 @@ app.whenReady().then(async()=>{
   await click('[data-trigger=gameHelp]');
   await click('.pop-gameHelp .menu-action');
   await checkCleanView();
-  await verify("document.querySelector('.modal-heading').innerText.includes('EU5 직접 연결') && document.querySelector('.help-steps').innerText.includes('디버그 모드')","EU5 help popup failed");
+  await verify("document.querySelector('.modal-heading').innerText.includes('EU5 직접 연결') && document.querySelector('.help-steps').innerText.includes('기존 세이브') && document.querySelector('.help-steps').innerText.includes('13개만 연결')","EU5 help popup failed");
   await click('.modal-heading button');
   // Virtual state only. Never forward a restore or capture a game window in this test.
   const original=await engine.request('snapshot');
@@ -341,6 +458,7 @@ app.whenReady().then(async()=>{
   await checkCleanView();
   await emit(original);
   projected=null;
+  const idleLayout=await eu5Controls();
   await click('.play-control .connect-button');
   if(launched.length!==1||launched[0].join(':')!=='eu5:steam')throw Error('Steam action not scoped to selected game');
   if(play.status()?.phase!=='launcher')throw Error('Steam launch did not arm auto-connect');
@@ -359,9 +477,12 @@ app.whenReady().then(async()=>{
   await pause(100);
   if(attempts.length!==2||attempts.some(p=>p.processId!==38||p.game!=='eu5')||play.status())throw Error('Timed auto-connect failed');
   await verify("document.querySelector('.play-stage').innerText==='로딩 중'","Connected without ready features must keep loading");
+  await eu5Controls([],idleLayout);
   projected=structuredClone(projected);
-  projected.features.find(f=>f.game==='eu5'&&f.mode==='external'&&f.status!=='experimental-validation-hold').ready=true;
+  const firstReady=projected.features.find(f=>f.game==='eu5'&&f.mode==='external'&&f.status!=='experimental-validation-hold');
+  firstReady.ready=true;
   await emit(projected);
+  await eu5Controls([firstReady.id],idleLayout);
   await verify("document.querySelector('.play-stage').innerText==='플레이 중' && !document.querySelector('.play-control .spinner,[data-trigger=connect]') && document.querySelector('.play-disconnect').ariaLabel==='치트 연결 해제'","Playing state or X missing");
   window.webContents.send('engine:event',{event:'state',data:original});
   await pause(100);
@@ -371,6 +492,7 @@ app.whenReady().then(async()=>{
   await saveScreen('playing');
   await click('.play-disconnect');
   if(detached.join()!=='38'||!projected.processRunning||projected.processId!==38||projected.connected||launched.length!==1)throw Error('X must only disconnect');
+  await eu5Controls([],idleLayout);
   await verify("document.querySelector('.play-control .connect-button').innerText==='플레이' && !!document.querySelector('[data-trigger=connect]')","Play missing after disconnect");
   await emit(original);
   projected=null;
@@ -618,6 +740,11 @@ app.whenReady().then(async()=>{
     await emit(projected);
     await verify("document.querySelector('.play-stage').innerText==='플레이 중' && document.querySelector('.play-disconnect:enabled').ariaLabel==='치트 연결 해제' && !document.querySelector('.play-stage .spinner')","Ready state "+id);
     await saveScreen(id+'-playing');
+    if(id==='slotbound'){
+      projected.features.find(f=>f.game===id&&f.id==='speed').ready=true;
+      await emit(projected);
+      await checkModifier('speed');
+    }
     if(spec.assistedLaunch){
       const action=projected.features.find(f=>f.game===id&&f.kind==='action');
       if(action){
@@ -679,7 +806,13 @@ app.whenReady().then(async()=>{
   await verifyNoVersionMenu();
   await saveScreen('eu5-tools-current');
   await click('[data-trigger=options]');
-  await verify("document.querySelectorAll('[data-feature] .pending-tag').length==="+heldCount+" && !document.querySelector('[data-feature=A1] .pending-tag')","Resource scope preview mismatch");
+  const limitedLayout=await eu5Controls();
+  async function captureResearch(name){
+    await evaluate("document.querySelector('[data-feature=research_rate]').scrollIntoView({block:'center'})");
+    await pause(120);
+    await saveScreen(name);
+  }
+  await captureResearch('eu5-research-offline');
   await evaluate("document.querySelector('.feature-scroll').scrollTop=0");
   await saveScreen('eu5-27086590');
   const featureOrder=()=>evaluate("Array.from(document.querySelectorAll('[data-feature]'),row=>row.dataset.feature)");
@@ -713,7 +846,8 @@ app.whenReady().then(async()=>{
   await click('[data-section=pinned] .group-heading');
   await verify("!document.querySelector('[data-feature=A5]')","Collapsed pinned row leaked into regular categories");
   await pin('A11');
-  await verify("document.querySelectorAll('[data-section=pinned] [data-feature]').length===2 && !!document.querySelector('[data-section=pinned] [data-feature=A11] .pending-tag') && document.querySelectorAll('[data-feature] .pending-tag').length==="+heldCount,"Pinning must preserve held status and reopen the group");
+  await verify("document.querySelectorAll('[data-section=pinned] [data-feature]').length===2 && !!document.querySelector('[data-section=pinned] [data-feature=A11] .toggle-segment button:last-child:disabled')","Pinning must preserve disabled actions and reopen the group");
+  await eu5Controls();
   const afterPins=await featureOrder();
   if(afterPins.length!==eu5Count||new Set(afterPins).size!==eu5Count)throw Error('Pinning duplicated or lost rows');
   await saveScreen('eu5-pinned');
@@ -748,12 +882,15 @@ app.whenReady().then(async()=>{
   await pin('EU4_adm');
   await switchGame('eu5');
   await verify("document.querySelectorAll('[data-section=pinned] [data-feature]').length===2","Switch dropped the saved pins");
+  await searchFeatures('식량 보급');
+  await verify("document.querySelectorAll('[data-feature]').length===1 && !!document.querySelector('[data-section=pinned] [data-feature=A11] .step-input input:enabled') && !!document.querySelector('[data-feature=A11] .hotkey-button:enabled') && !!document.querySelector('[data-feature=A11] .toggle-segment button:last-child:disabled') && !document.querySelector('.pending-tag, [data-feature=A11] .apply-button')","Search must preserve controls on a pinned, unready modifier");
+  await searchFeatures('');
   await pinWhile('A11',focusSearch);
   await verify("document.activeElement===document.querySelector('.global-search input')","Late pin update stole search focus");
-  const searchFeatures=async query=>{
+  async function searchFeatures(query){
     await evaluate("(()=>{const input=document.querySelector('.global-search input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,"+JSON.stringify(query)+");input.dispatchEvent(new Event('input',{bubbles:true}));})()");
     await pause(100);
-  };
+  }
   await searchFeatures('전쟁 피로도');
   await verify("document.querySelectorAll('[data-feature]').length===1 && !!document.querySelector('[data-section=pinned] [data-feature=A5]')","Search missed pinned row");
   await pin('A5');
@@ -767,6 +904,7 @@ app.whenReady().then(async()=>{
   await click('[data-trigger=save]');
   await click('.play-control .connect-button');
   if(!play.status()?.auto||launched.at(-1).join(':')!=='eu5:steam')throw Error('Current EU5 build did not arm automatic connection');
+  await verify("!!document.querySelector('[data-feature=research_rate] .step-input input:enabled') && !document.querySelector('[data-feature=research_rate] .toggle-segment button:enabled')","Research values should stay editable while waiting to play");
   await click('.mini-connect');
   projected=structuredClone(original);
   Object.assign(projected,{country:'KOR',connected:true,processRunning:true,processId:41,offline:true,buildProfile});
@@ -776,7 +914,16 @@ app.whenReady().then(async()=>{
     if(!f.ready)f.status='experimental-validation-hold';
   }
   await emit(projected);
-  await verify("document.querySelectorAll('[data-feature] .apply-button:enabled').length===13 && !document.querySelector('.saved-review') && !document.querySelector('[data-feature=A11] .toggle-segment')","EU5 connection should allow only 13 one-shot controls");
+  await eu5Controls(buildProfile.resourceIds,limitedLayout);
+  await verify("document.querySelectorAll('[data-feature] .apply-button:enabled').length===13 && !document.querySelector('.saved-review') && !document.querySelector('[data-feature=A11] .toggle-segment button:enabled')","EU5 connection should allow only 13 one-shot controls");
+  const beforeDraft=gameWrites.length;
+  await selectControlTarget('raise_control',2);
+  await selectControlTarget('control_cap',1);
+  await click('[data-feature=control_cap] .step-input button:last-child');
+  await verify("document.querySelector('[data-feature=control_cap] .step-input input').value==='126' && document.querySelector('[data-feature=raise_control] select').value==='2' && document.querySelector('[data-feature=control_cap] select').value==='1'","Unready controls must keep their drafts");
+  await click('[data-feature=control_cap] .toggle-segment button:last-child');
+  await click('[data-feature=raise_control] .apply-button');
+  if(gameWrites.length!==beforeDraft)throw Error('Changing an unready EU5 target or value attempted a game write');
   await verify("document.querySelector('.save-pill small').textContent==='대기'","Saved values must not appear active");
   await evaluate("document.querySelector('[data-feature=A11]').scrollIntoView({block:'center'})");await pause(140);
   await saveScreen('eu5-held');
@@ -786,6 +933,9 @@ app.whenReady().then(async()=>{
   projected.settings.savedModes={};
   for(const f of projected.features.filter(f=>f.game==='eu5'))f.ready=true;
   await emit(projected);
+  await eu5Controls(eu5Rows.map(f=>f.id),limitedLayout);
+  await captureResearch('eu5-research-playing');
+  await checkModifier('research_rate');
   await verify("!!document.querySelector('[data-feature=A11] .toggle-segment') && document.querySelector('.save-pill small').innerText==='ON'","Missing EU5 session controls");
   await verify("document.querySelectorAll('.feature-target:enabled').length===7 && document.querySelectorAll('[data-feature=institution_progress] option').length===19 && document.querySelectorAll('[data-feature=estate_satisfaction] option').length===4", "EU5 target lists missing");
   await verify("document.querySelector('[data-feature=control_cap] .step-input input:enabled')?.value==='125' && !!document.querySelector('[data-feature=control_cap] .toggle-segment button:last-child:enabled')", "Control cap must start off with the default adjustment");
@@ -801,11 +951,10 @@ app.whenReady().then(async()=>{
     await verify(`document.querySelector('[data-feature=control_cap] select:disabled')?.value==='${index}' &&
       document.querySelectorAll('.feature-target:enabled').length===6 &&
       !!document.querySelector('[data-feature=control_cap] .step-input input:enabled') &&
-      !!document.querySelector('[data-feature=control_cap] .apply-button:enabled') &&
+      !document.querySelector('[data-feature=control_cap] .apply-button') &&
       !!document.querySelector('[data-feature=control_cap] .toggle-segment button:first-child:enabled')`,
       'Only the active control cap target should be locked');
-    await click('[data-feature=control_cap] .step-input button:'+(index?'last':'first')+'-child');
-    await click('[data-feature=control_cap] .apply-button');
+    await checkLiveEdit('control_cap',125+index,()=>click('[data-feature=control_cap] .step-input button:'+(index?'last':'first')+'-child'));
     const cap=projected.features.find(f=>f.game==='eu5'&&f.id==='control_cap');
     if(!cap.enabled||cap.targetIndex!==index||cap.current!==125+index)throw Error('Control cap value failed to reapply to its locked target');
     await click('[data-feature=control_cap] .toggle-segment button:first-child');
@@ -833,6 +982,7 @@ app.whenReady().then(async()=>{
   await saveScreen('eu5-session-link');
   await click('[data-trigger=options]');
   await emit(original);
+  await eu5Controls([],limitedLayout);
   projected=null;buildProfile=undefined;
   eu5Compatible=false;
   await evaluate("window.dispatchEvent(new Event('focus'))");await pause(200);

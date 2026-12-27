@@ -50,7 +50,7 @@ launchAdapter.assistedLaunch = (id, executable, local, engine) =>
   });
 const engine = require('../electron/engine-client.cjs');
 let isolated = false;
-const checks = [], sessions = [];
+const checks = [], sessions = [], gameWrites = [];
 let running = null;
 engine.EngineClient = class IsolatedEngine extends engine.EngineClient {
   constructor(exe, args, options) {
@@ -63,6 +63,7 @@ engine.EngineClient = class IsolatedEngine extends engine.EngineClient {
     return super.emit(type, event, ...rest);
   }
   async request(method, params, timeout) {
+    if (['apply', 'setEnabled', 'restoreSavedMode'].includes(method)) gameWrites.push({ method, ...params });
     if (method === 'prepareGameLaunch') {
       assert.equal(running, null);
       assert.deepEqual(params, { game: 'eu5' });
@@ -83,7 +84,7 @@ engine.EngineClient = class IsolatedEngine extends engine.EngineClient {
       running.connected = method === 'connectWhenReady';
       for (const row of running.features)
         row.ready = running.connected && row.game === running.game && row.mode === 'external' &&
-          row.status !== 'experimental-validation-hold';
+          row.status !== 'experimental-validation-hold' && running.buildProfile.resourceIds.includes(row.id);
       this.emit('event', { event: 'state', data: running });
       return running;
     }
@@ -139,11 +140,39 @@ app.on('browser-window-created', (_, win) => {
       assert.equal(data.games.eu5.profile.resourceIds.length, 13);
       const state = await run("window.hexshift.request('snapshot')");
       const rows = state.features.filter((f) => f.game === 'eu5');
+      assert.equal(rows.length, 57);
       const held = rows.length - data.games.eu5.profile.resourceIds.length;
-      await until("document.querySelectorAll('[data-feature] .pending-tag').length===" + held);
+      await until("document.querySelectorAll('[data-feature]').length===57 && !!document.querySelector('[data-feature=control_cap]')");
       assert.equal(await run("document.querySelectorAll('.view-tabs,.view-supported').length"), 0);
-      assert.equal(await run("document.querySelectorAll('[data-feature]').length"), rows.length);
-      assert.equal(await run("document.querySelectorAll('[data-feature]:not(:has(.pending-tag))').length"), 13);
+      const checkControls = async (ready) => {
+        assert.equal(await run("document.querySelectorAll('[data-feature]').length"), rows.length);
+        assert.equal(await run("document.querySelectorAll('[data-feature] .pending-tag').length"), 0);
+        assert.equal(await run("document.querySelectorAll('[data-feature]:has(.hotkey-button:enabled)').length"), rows.length);
+        assert.equal(await run("document.querySelectorAll('.feature-target:enabled').length"), 7);
+        assert.equal(await run("document.querySelectorAll('[data-feature] .step-input input:disabled, [data-feature] .toggle-segment button:enabled').length"), 0);
+        assert.equal(await run("document.querySelectorAll('[data-feature]:has(.toggle-segment) .apply-button').length"), 0);
+        assert.equal(await run("document.querySelectorAll('[data-feature]:has(.step-input) .toggle-segment').length"),
+          rows.filter((row) => row.kind === 'modifier').length);
+        const enabled = await run("Array.from(document.querySelectorAll('[data-feature]:has(.apply-button:enabled)'),r=>r.dataset.feature)");
+        assert.deepEqual(enabled.sort(), [...ready].sort());
+      };
+      await checkControls([]);
+      // Edit an effect outside the resource-only subset through the actual IPC and isolated engine.
+      await run("document.querySelector('[data-feature=control_cap] .step-input button:last-child').click()");
+      await until("document.querySelector('[data-feature=control_cap] .step-input input:enabled')?.value==='126'");
+      await run("(()=>{const s=document.querySelector('[data-feature=control_cap] select:enabled');s.value='1';s.dispatchEvent(new Event('change',{bubbles:true}));})()");
+      await until("document.querySelector('[data-feature=control_cap] select:enabled')?.value==='1'");
+      await run("document.querySelector('[data-feature=control_cap] .hotkey-button').click()");
+      await until("!!document.querySelector('.pad-choices button:enabled')");
+      await run("document.querySelector('.pad-choices button:nth-child(3)').click()");
+      await until("!document.querySelector('.key-capture') && !!document.querySelector('[data-feature=control_cap] .hotkey-button.assigned')");
+      const draft = await run("window.hexshift.request('snapshot').then(s=>s.features.find(f=>f.game==='eu5' && f.id==='control_cap'))");
+      assert.equal(draft.value, 126);
+      assert.equal(draft.targetIndex, 1);
+      assert.equal(draft.hotkey.vk, 99);
+      assert.equal(draft.enabled, false);
+      await run("document.querySelectorAll('[data-feature=raise_control] .apply-button, [data-feature=control_cap] .toggle-segment button').forEach(b=>b.click())");
+      assert.deepEqual(gameWrites, []);
       await run("document.querySelector('[data-feature=A1] .pin-button').click()");
       await until("!!document.querySelector('.feature-group:first-child[data-section=pinned] [data-feature=A1]')");
       assert.equal(await run("document.querySelectorAll('[data-feature=A1]').length"), 1);
@@ -163,12 +192,20 @@ app.on('browser-window-created', (_, win) => {
       await run('window.hexshift.cancelPlay()');
       assert.equal(await run('window.hexshift.playStatus()'), null);
       running = { ...await run("window.hexshift.request('snapshot')"),
-        processRunning: true, processId: 47, offline: false };
+        processRunning: true, processId: 47, offline: false, buildProfile: data.games.eu5.profile };
+      for (const row of running.features)
+        if (row.game === 'eu5' && !running.buildProfile.resourceIds.includes(row.id))
+          row.status = 'experimental-validation-hold';
       await until("!!document.querySelector('.play-control button.connect-button:enabled')");
       await run("document.querySelector('.play-control button.connect-button').click()");
       await until("document.querySelector('.play-stage')?.innerText==='플레이 중'");
+      await checkControls(running.buildProfile.resourceIds);
       await run("document.querySelector('.play-disconnect').click()");
       await until("!!document.querySelector('.play-control button.connect-button:enabled')");
+      await checkControls([]);
+      assert.equal(await run("document.querySelector('[data-feature=control_cap] select').value"), '1');
+      assert.equal(await run("document.querySelector('[data-feature=control_cap] .step-input input').value"), '126');
+      assert.deepEqual(gameWrites, []);
       assert.deepEqual(checks, ['eu5', 'eu5', 'eu5']);
       assert.deepEqual(sessions, [
         { method: 'connectWhenReady', game: 'eu5', processId: 47 },
@@ -181,11 +218,14 @@ app.on('browser-window-created', (_, win) => {
       await run("window.hexshift.request('selectGame',{game:'elden'})");
       await until("document.querySelector('.game-heading h1').textContent==='ELDEN RING'");
       assert.equal(await run("document.querySelectorAll('.feature-row .pending-tag').length"), 32);
+      assert.equal(await run("Array.from(document.querySelectorAll('.feature-row .pending-tag')).every(tag=>tag.innerText==='미구현')"), true);
       const report = {
         ok: true,
         steamBuild: data.games.eu5.profile.steamBuild,
         eligible: 13,
         held,
+        editableBeforeConnection: true,
+        gameWrites,
         singleList: true,
         pinAndUnpin: true,
         interceptedSteamArgs: opens[0],

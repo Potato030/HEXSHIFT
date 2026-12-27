@@ -142,6 +142,7 @@ namespace HEXSHIFT.Engine
                     foreach (var item in local)
                     {
                         item.value = defaults[item.id];
+                        item.targetIndex = 0;
                         settings.Values.Remove(game + ":" + item.id);
                     }
 
@@ -153,10 +154,15 @@ namespace HEXSHIFT.Engine
             Save();
         }
 
-        void SetValue(Feature feature, decimal value)
+        void ValidateValue(Feature feature, decimal value)
         {
             if ((Spec.integers && value != decimal.Truncate(value)) || value < feature.min || value > feature.max)
                 throw new ArgumentOutOfRangeException("value", "입력 범위를 벗어났습니다.");
+        }
+
+        void SetValue(Feature feature, decimal value)
+        {
+            ValidateValue(feature, value);
             feature.value = value;
             settings.Values[feature.game + ":" + feature.id] = value;
             Save();

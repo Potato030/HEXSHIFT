@@ -26,6 +26,12 @@ function validateRequest(method, params = {}) {
     throw new Error('요청 형식이 올바르지 않습니다.');
   if (JSON.stringify(params).length > 16384) throw new Error('요청이 너무 큽니다.');
   if (params.game !== undefined && !knownGame(params.game)) throw new Error('지원하지 않는 게임입니다.');
+  if (method === 'setEnabled' && 'value' in params && (
+    !params.game || typeof params.id !== 'string' || !params.id || params.enabled !== true ||
+    !Number.isFinite(params.value) || !Number.isSafeInteger(params.processId) || params.processId <= 0 ||
+    typeof params.country !== 'string' || !Number.isSafeInteger(params.targetIndex) ||
+    params.targetIndex < 0 || params.targetIndex > 63
+  )) throw new Error('현재 연결과 적용 대상을 확인하세요.');
   if (method === 'setTarget' && (!params.game || typeof params.id !== 'string' || !params.id.trim() ||
     !Number.isSafeInteger(params.index) || params.index < 0 || params.index > 63 ||
     Object.keys(params).some((key) => !['game', 'id', 'index'].includes(key))))

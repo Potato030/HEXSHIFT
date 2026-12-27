@@ -50,6 +50,10 @@ internal static class Eu5LinkTest
         Check(Eu5Effects.Scale("A16", 15) == 15, "flat monthly gold");
         Check(Eu5Effects.Scale("A13", .5m) == .005m, "population growth");
         Check(Eu5Effects.Scale("A11", 25) == .25m, "food ratio");
+        Check(Eu5Link.ActionFor("A11", 25, 0) == "A11", "first food activation supplies immediately");
+        Check(Eu5Link.ActionFor("A11", 30, 25) == "pulse", "food edit uses the existing daily tick");
+        Check(Eu5Link.ActionFor("A11", 0, 25) == "stopped", "zero stops food without another grant");
+        Check(Eu5Link.ActionFor("A10", 1, 25) == "A10", "morale remains independent of a food edit");
         Check(Eu5Effects.Scale("B8", 125) == 125, "goods units");
         Reject(() => Eu5Effects.Scale("A13", 11), "growth range");
         Reject(() => Eu5Effects.Scale("A11", 101), "food range");
@@ -438,6 +442,12 @@ internal static class Eu5LinkTest
 
         string on = Eu5Effects.Script(Tag, ticket, id, 125, null, null, 0, session, location);
         Structure(on);
+        string edit = Eu5Effects.Script(Tag, ticket, id, 130, null, null, 0, session, location, true);
+        Structure(edit);
+        Check(!edit.Contains("hs_saved_token") && on.Contains("hs_saved_token") &&
+            edit.Contains("owner = root controller = root") && edit.Contains("var:hexshift_cap_site = location:fushun_liaoyang") &&
+            edit.Contains("location_modifier_strength") && edit.Contains("add_location_modifier") &&
+            !edit.Contains("add_country_modifier"), "a live edit cannot reclaim a saved or foreign site");
         Check(on.Contains(Eu5Effects.Country(Tag)) && on.Contains("owner = root controller = root") &&
             on.Contains("location:fushun_liaoyang") && !on.Replace("location:fushun_liaoyang", "").Contains("location:") &&
             !on.Contains("ordered_owned_location") && !on.Contains("every_owned_location") &&

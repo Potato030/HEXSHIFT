@@ -143,13 +143,15 @@ namespace HEXSHIFT.Engine
                         await SetPath(Str(p, "game"), Str(p, "path"));
                         break;
                     case "setValue":
+                        if (Str(p, "game", game) != game)
+                            throw new ArgumentException("현재 게임을 확인하세요.");
                         SetValue(Find(p), Num(p, "value"));
                         break;
                     case "setTarget":
                         RequireIdle();
                         var choice = Find(p);
                         decimal index = Num(p, "index");
-                        if (Str(p, "game") != game || !Ready(choice) || choice.targets == null ||
+                        if (Str(p, "game") != game || !SupportsTraining || choice.mode != "external" || choice.targets == null ||
                             decimal.Truncate(index) != index || index < 0 || index >= choice.targets.Length)
                             throw new ArgumentException("적용 대상을 확인하세요.");
                         if (choice.kind == "modifier" && index != choice.targetIndex && Active.Enabled(choice))
@@ -163,7 +165,8 @@ namespace HEXSHIFT.Engine
                         var toggle = Find(p);
                         if (!Persistent(toggle))
                             throw new ArgumentException("켜짐/꺼짐 기능이 아닙니다.");
-                        await Apply(toggle, Bool(p, "enabled"));
+                        if (p.ContainsKey("value")) await AdjustEnabled(toggle, p);
+                        else await Apply(toggle, Bool(p, "enabled"));
                         break;
                     case "setHotkey":
                         SetHotkey(Find(p), p);
