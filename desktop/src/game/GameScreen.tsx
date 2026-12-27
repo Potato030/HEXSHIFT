@@ -179,6 +179,8 @@ export function GameScreen({
                       key={`${game}:${feature.id}`}
                       feature={feature}
                       connected={connection.ready}
+                      processId={snapshot?.processId ?? 0}
+                      country={snapshot?.country ?? ''}
                       working={working}
                       run={run}
                       onHotkey={(decrease) => setKeyFeature({ feature, decrease })}

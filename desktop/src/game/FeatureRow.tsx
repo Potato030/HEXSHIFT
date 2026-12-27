@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import type { Feature } from '../../shared/types';
 import { boundedValue, formatValue, steppedValue } from './values';
@@ -7,6 +7,8 @@ import type { Run } from '../controlModel';
 export function FeatureRow({
   feature: f,
   connected,
+  processId,
+  country,
   working,
   run,
   onHotkey,
@@ -14,6 +16,8 @@ export function FeatureRow({
 }: {
   feature: Feature;
   connected: boolean;
+  processId: number;
+  country: string;
   working: boolean;
   run: Run;
   onHotkey: (decrease: boolean) => void;
@@ -22,40 +26,57 @@ export function FeatureRow({
   const [draft, setDraft] = useState(formatValue(f.value, f.step));
   const [editing, setEditing] = useState(false);
   const [invalid, setInvalid] = useState(false);
+  const dirty = useRef(false);
   useEffect(() => {
     if (!editing) setDraft(formatValue(f.value, f.step));
   }, [f.value, f.step, editing]);
   const held = f.status === 'experimental-validation-hold';
-  const unavailable = held || f.mode === 'pending' || f.mode === 'internal';
-  const disabled = unavailable || !f.ready || working;
+  // Assisted features can be configured before the game handshake succeeds.
+  const blocked = held && !definition(f.game).assistedLaunch;
+  const unavailable = blocked || f.mode !== 'external';
+  const playable = connected && !held && !unavailable && f.ready;
+  const disabled = !playable || working;
+  const canEditValue = !unavailable && (!working || (!connected && !f.enabled));
   const numeric = !['toggle', 'action'].includes(f.kind);
+  const persistent = f.kind === 'toggle' || f.kind === 'modifier';
   const actionLabel = f.kind === 'action' && f.enabled ? '해제' : '적용';
+  const changeValue = async (value: number) => {
+    dirty.current = false;
+    setInvalid(false);
+    setDraft(formatValue(value, f.step));
+    if (value === f.value) return true;
+    const result = playable && f.kind === 'modifier' && f.enabled
+      ? await run('setEnabled', {
+          game: f.game, id: f.id, enabled: true, value, processId, country,
+          targetIndex: f.targetIndex ?? 0,
+        })
+      : await run('setValue', { game: f.game, id: f.id, value });
+    if (!result) setDraft(formatValue(f.value, f.step));
+    return !!result;
+  };
   const commit = async () => {
     const value = boundedValue(draft, f);
     if (value === null) {
       setInvalid(true);
       return false;
     }
-    setInvalid(false);
-    setDraft(formatValue(value, f.step));
-    if (value === f.value) return true;
-    return !!(await run('setValue', { id: f.id, value }));
+    return changeValue(value);
   };
   const step = async (direction: number) => {
     const value = steppedValue(boundedValue(draft, f) ?? f.value, direction, f);
-    setDraft(formatValue(value, f.step));
-    setInvalid(false);
-    await run('setValue', { id: f.id, value });
+    await changeValue(value);
   };
   const apply = async () => {
     if (numeric && !(await commit())) return;
-    await run(
-      f.kind === 'modifier' ? 'setEnabled' : 'apply',
-      f.kind === 'modifier' ? { id: f.id, enabled: true } : { id: f.id }
-    );
+    await run('apply', { id: f.id });
   };
   const enable = async (enabled: boolean) => {
     if (enabled && numeric && !(await commit())) return;
+    if (!enabled && numeric) {
+      dirty.current = false;
+      setInvalid(false);
+      setDraft(formatValue(f.value, f.step));
+    }
     await run('setEnabled', { id: f.id, enabled });
   };
   const hint =
@@ -82,10 +103,10 @@ export function FeatureRow({
           <Icon name="info" size={14} />
         </button>
       </div>
-      {held || f.mode === 'pending' ? (
+      {blocked || f.mode === 'pending' ? (
         <div className="feature-controls">
           <span className="pending-tag" title={hint}>
-            {held ? (definition(f.game).assistedLaunch ? (connected ? '미연결' : '연결 대기') : '재검증 대기') : '미구현'}
+            {blocked ? '재검증 대기' : '미구현'}
           </span>
         </div>
       ) : (
@@ -96,7 +117,7 @@ export function FeatureRow({
               aria-label={f.label + ' 대상'}
               title={f.targets[f.targetIndex ?? 0]}
               value={f.targetIndex ?? 0}
-              disabled={disabled || (f.kind === 'modifier' && f.enabled)}
+              disabled={unavailable || working || (f.kind === 'modifier' && f.enabled)}
               onChange={(event) => void run('setTarget', {
                 game: f.game, id: f.id, index: Number(event.currentTarget.value)
               })}
@@ -111,7 +132,7 @@ export function FeatureRow({
             >
               <button
                 aria-label={`${f.label} 감소`}
-                disabled={unavailable || working}
+                disabled={!canEditValue}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => void step(-1)}
               >
@@ -122,15 +143,16 @@ export function FeatureRow({
                 aria-invalid={invalid}
                 inputMode="decimal"
                 value={draft}
-                disabled={unavailable || working}
+                disabled={!canEditValue}
                 onChange={(event) => {
+                  dirty.current = true;
                   setDraft(event.target.value);
                   setInvalid(false);
                 }}
                 onFocus={() => setEditing(true)}
                 onBlur={() => {
                   setEditing(false);
-                  void commit();
+                  if (dirty.current && canEditValue) void commit();
                 }}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') {
@@ -142,6 +164,7 @@ export function FeatureRow({
                     void step(event.key === 'ArrowUp' ? 1 : -1);
                   }
                   if (event.key === 'Escape') {
+                    dirty.current = false;
                     setDraft(formatValue(f.value, f.step));
                     setInvalid(false);
                     event.currentTarget.blur();
@@ -150,7 +173,7 @@ export function FeatureRow({
               />
               <button
                 aria-label={`${f.label} 증가`}
-                disabled={unavailable || working}
+                disabled={!canEditValue}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => void step(1)}
               >
@@ -158,13 +181,13 @@ export function FeatureRow({
               </button>
             </div>
           )}
-          {f.kind !== 'toggle' && (
+          {!persistent && (
             <button
               className={`apply-button ${f.kind === 'action' ? 'text-apply' : ''}`}
               aria-label={`${f.label} ${actionLabel}`}
               title={
                 disabled
-                  ? f.ready
+                  ? playable
                     ? '요청 처리 중'
                     : '게임 연결 후 적용할 수 있습니다'
                   : f.kind === 'action' ? `${f.label} ${actionLabel}` : '현재 선택한 값 적용'
@@ -176,17 +199,17 @@ export function FeatureRow({
               {f.kind === 'action' ? actionLabel : <Icon name="check" size={14} />}
             </button>
           )}
-          {(f.kind === 'toggle' || f.kind === 'modifier') && (
+          {persistent && (
             <div className="toggle-segment" aria-label={`${f.label} 상태`}>
               <button
                 aria-pressed={!f.enabled}
                 className={!f.enabled ? 'selected' : ''}
                 disabled={
-                  unavailable ||
-                  !f.ready ||
+                  !playable ||
                   (!f.enabled && !(working && f.canStopBusy)) ||
                   (working && !f.canStopBusy)
                 }
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => void enable(false)}
               >
                 꺼짐

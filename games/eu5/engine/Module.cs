@@ -277,7 +277,7 @@ namespace HEXSHIFT.Engine
         {
             if (profile == null || profile.ResourcesOnly)
                 throw new InvalidOperationException("현재 빌드에서는 이 기능을 실행할 수 없습니다.");
-            if (f.id == "A11" && !enabled)
+            if (f.id == "A11" && (!enabled || (!repeating && f.value == 0)))
             {
                 foodGeneration++;
                 foodEnabled = false;
@@ -286,6 +286,13 @@ namespace HEXSHIFT.Engine
                 return;
             }
 
+            if (f.id == "A11" && !repeating && foodEnabled)
+            {
+                CheckedCountry();
+                foodAmount = f.value;
+                Notice(f.label, "다음 보급부터 " + foodAmount + "%", false);
+                return;
+            }
             if (f.id == "A11" && !repeating)
             {
                 foodCancellation.Dispose();
@@ -453,8 +460,8 @@ namespace HEXSHIFT.Engine
 
         public override void Disconnect()
         {
-            foreach (Feature item in features.Values)
-                if (item.game == Id && item.targets != null) item.targetIndex = 0;
+            // Target choices are session preferences. Detach also runs while
+            // waiting for the player to finish loading a country.
             CloseInternal();
             StopAdvanced();
             if (morale != null)
