@@ -344,6 +344,7 @@
   },
   {
     "id": "V3_gold",
+    "effect": {"text": "금 보유량 £{value} 설정 · 부채 우선 상환, 한도 4배"},
     "label": "골드 리저브 설정",
     "group": "인벤토리",
     "mode": "external",
@@ -361,6 +362,7 @@
   },
   {
     "id": "V3_investment",
+    "effect": {"text": "투자 풀 £{value} 설정"},
     "label": "투자 풀 설정",
     "group": "인벤토리",
     "mode": "external",

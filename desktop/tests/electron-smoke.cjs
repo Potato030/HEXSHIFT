@@ -219,6 +219,35 @@ app.whenReady().then(async()=>{
   if((nativeFrame.style&0x40000)===0||(nativeFrame.style&0x10000)===0)throw new Error('Native resize/maximize style missing');
   if(nativeFrame.hits[0]!==2 || nativeFrame.hits[2]===2 || nativeFrame.hits[3]===2)throw new Error('Titlebar is not native HTCAPTION: '+native.stdout);
   const results=[];
+  function checkHotkeyLayout(paired){
+    const measure=button=>{
+      const box=button.getBoundingClientRect(),row=button.closest('.feature-row').getBoundingClientRect();
+      if(!box.width || !box.height || button.scrollWidth>button.clientWidth+1 || button.scrollHeight>button.clientHeight+1 ||
+         box.left<row.left-1 || box.right>row.right+1 || box.top<row.top-1 || box.bottom>row.bottom+1)
+        throw Error('Clipped shortcut at '+innerWidth+': '+button.innerText);
+      return box;
+    };
+    if(!paired){
+      const short=measure(document.querySelector('[data-feature=A1] .hotkey-button'));
+      const unassigned=measure(document.querySelector('[data-feature=A2] .hotkey-button'));
+      if(short.width>=unassigned.width)throw Error('Num 8 and 단축키 지정 must fit their own labels at '+innerWidth);
+      return;
+    }
+    for(const keys of document.querySelectorAll('.step-keys')){
+      const [up,down]=keys.querySelectorAll('.hotkey-button');
+      const a=measure(up),b=measure(down);
+      if(down.innerText.length>up.innerText.length+2 && b.width<=a.width)
+        throw Error('Shortcut pair uses a fixed width: '+keys.innerText);
+      // Force a line break independent of the runner's screen size, then restore the fixture.
+      const previous=keys.style.maxWidth;
+      try{
+        keys.style.maxWidth=Math.ceil(Math.max(a.width,b.width)+1)+'px';
+        const first=measure(up),second=measure(down);
+        if(second.top<first.bottom-1 || second.bottom>keys.getBoundingClientRect().bottom+1 || keys.scrollWidth>keys.clientWidth+1)
+          throw Error('Wrapped shortcut pair overlaps or overflows: '+keys.innerText);
+      }finally{keys.style.maxWidth=previous;}
+    }
+  }
   for(const [width,height] of [[1440,900],[1920,1080],[960,620],[1000,650],[1200,700],[1201,700],[1600,900],[1920,1080]]){
     window.setSize(width,height);
     // The runner may constrain the native window, and hidden renderers can
@@ -251,6 +280,7 @@ app.whenReady().then(async()=>{
       }
       return labels.length;
     })()`);
+    await window.webContents.executeJavaScript(`(${checkHotkeyLayout.toString()})(false)`);
     const searchBox=await window.webContents.executeJavaScript(`(()=>{
       const label=document.querySelector('.global-search'),hint=label.querySelector('kbd');
       const bar=label.closest('.titlebar').getBoundingClientRect(),box=label.getBoundingClientRect();
@@ -404,68 +434,129 @@ app.whenReady().then(async()=>{
     return r>=190 && g>=150 && r>=g && g>b+30;
   }
   async function checkFeatureHints(rows){
-    const visible=await evaluate(`Array.from(document.querySelectorAll('[data-feature] .feature-info'),button=>({
-      id:button.closest('[data-feature]').dataset.feature, hint:button.dataset.tooltip,
-      range:button.dataset.tooltipRange, warning:button.dataset.tooltipWarning
+    const controls=await evaluate(`Array.from(document.querySelectorAll('[data-feature] .feature-info'),button=>({
+      id:button.closest('[data-feature]').dataset.feature, label:button.ariaLabel,
+      closed:button.ariaExpanded==='false' && !button.hasAttribute('aria-describedby'),
+      popup:button.hasAttribute('title') || button.getAttributeNames().some(name=>name.startsWith('data-tooltip'))
     }))`);
-    if(visible.length!==rows.length)throw Error('Missing info controls');
-    for(const row of rows) {
-      const tip=visible.find(item=>item.id===row.id);
-      const range=['toggle','action'].includes(row.kind)?undefined:'['+row.min+' ~ '+row.max+' / '+row.step+']';
-      if(!tip?.hint || tip.hint!==row.hint || tip.range!==range || tip.warning!==(row.warning||undefined))
-        throw Error('Incorrect cheat description for '+row.game+' '+row.id);
+    if(controls.length!==rows.length)throw Error('Missing info controls');
+    for(const row of rows){
+      const info=controls.find(item=>item.id===row.id);
+      if(!info?.closed || info.popup || !info.label?.includes(row.label) || (row.warning && !info.label.includes(row.warning)))
+        throw Error('Incorrect inline help control for '+row.game+' '+row.id);
     }
   }
-  async function checkTooltip(selector,expected,keyboard=false){
-    const button='document.querySelector('+JSON.stringify(selector)+')';
-    const pointer=type=>evaluate(`(()=>{
-      const button=${button},box=button.getBoundingClientRect();
-      (button.querySelector('svg')||button).dispatchEvent(new PointerEvent('${type}',{
-        bubbles:true,pointerType:'mouse',isPrimary:true,relatedTarget:document.body,
-        clientX:box.left+box.width/2,clientY:box.top+box.height/2
-      }));
-    })()`);
+  async function waitForHelp(condition,reason){
+    for(let i=0;i<40;i++){
+      if(await evaluate(condition))return;
+      await pause(25);
+    }
+    throw Error(reason);
+  }
+  const element=selector=>'document.querySelector('+JSON.stringify(selector)+')';
+  const hoverHelp=(selector,enter)=>evaluate(`(()=>{
+    const button=${element(selector)},box=button.getBoundingClientRect();
+    const target=button.querySelector('svg')||button;
+    const init={bubbles:true,pointerType:'mouse',isPrimary:true,relatedTarget:document.body,
+      clientX:box.left+box.width/2,clientY:box.top+box.height/2};
+    target.dispatchEvent(new PointerEvent('${enter?'pointerover':'pointerout'}',init));
+  })()`);
+  // A hidden BrowserWindow can move activeElement without firing the focus events React needs.
+  const focusHelp=(selector,focus)=>evaluate(`(()=>{
+    const node=${element(selector)},event=${focus?"'focusin'":"'focusout'"};
+    let fired=false;
+    node.addEventListener(event,()=>{fired=true},{once:true});
+    if(event==='focusin'){
+      document.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}));
+      node.focus({preventScroll:true});
+    }else node.blur();
+    if(!fired)node.dispatchEvent(new FocusEvent(event,{bubbles:true}));
+  })()`);
+  async function checkTooltip(selector,expected){
+    const button=element(selector);
     await verify(`(()=>{const b=${button};return b?.dataset.tooltip && !b.closest('[title]') && !b.querySelector('[title]')})()`,'Missing custom or duplicate native tooltip: '+selector);
-    if(keyboard){
-      // A hidden BrowserWindow may move document.activeElement without emitting focusin.
-      await evaluate(`(()=>{
-        const b=${button};let focused=false;
-        b.addEventListener('focusin',()=>{focused=true},{once:true});
-        document.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}));
-        b.focus({preventScroll:true});
-        if(!focused)b.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));
-      })()`);
-    }else await pointer('pointerover');
-    await pause(600);
+    await hoverHelp(selector,true);
+    await waitForHelp("document.querySelector('[role=tooltip]')?.offsetWidth>0",'Missing tooltip for '+selector);
     await verify(`(()=>{
-      const tips=document.querySelectorAll('[role=tooltip]'),tip=tips[0];
-      if(tips.length!==1 || !tip.offsetWidth || !tip.offsetHeight)return false;
+      const tips=document.querySelectorAll('[role=tooltip]'),tip=tips[0],button=${button};
+      if(tips.length!==1 || !tip.offsetHeight || tip.innerText.trim()!==${JSON.stringify(expected)})return false;
       const bounds=tip.getBoundingClientRect();
       if(bounds.left<0 || bounds.top<0 || bounds.right>innerWidth || bounds.bottom>innerHeight)return false;
-      const button=${button},text=tip.innerText.trim(),warning=button.dataset.tooltipWarning;
-      if(button.matches('.feature-info')){
-        const icon=button.querySelector('svg').getBoundingClientRect();
-        const deltaY=(bounds.top+bounds.bottom-icon.top-icon.bottom)/2;
-        if(tip.dataset.side!=='right' || bounds.left<=icon.right || Math.abs(deltaY)>2)
-          throw Error('Feature tooltip must be centered to the right of its icon: '+button.dataset.tooltip);
-      }else if(button.matches('.pin-button,.titlebar-status button')){
-        if(tip.dataset.side!=='left' || bounds.right>=button.getBoundingClientRect().left)
-          throw Error('Right-edge controls must show their tooltip on the left: '+button.dataset.tooltip);
-      }
+      if(tip.dataset.side!=='left' || bounds.right>=button.getBoundingClientRect().left)return false;
       if(!button.getAttribute('aria-describedby')?.split(/\\s+/).includes(tip.id))return false;
-      if(!warning)return text===${JSON.stringify(expected)};
-      return text.includes(button.dataset.tooltip) && warning===${JSON.stringify(expected)} &&
-        Array.from(tip.querySelectorAll('*')).some(n=>n.innerText?.includes(warning) && (${yellowInfo.toString()})(n));
-    })()`,'Expected one visible tooltip for '+selector+': '+expected);
-    if(keyboard)await evaluate(`${button}.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}))`);
-    else await pointer('pointerout');
-    await pause(200);
-    await verify("!document.querySelector('[role=tooltip]') && !"+button+".hasAttribute('aria-describedby')",'Tooltip did not close on '+(keyboard?'Escape':'pointer exit'));
-    if(keyboard)await evaluate(button+'.blur()');
+      return ['::before','::after'].every(part=>{
+        const style=getComputedStyle(tip,part);
+        return style.display==='none'||['none','normal'].includes(style.content);
+      });
+    })()`,'Expected one left-side tooltip without a tail for '+selector+': '+expected);
+    await hoverHelp(selector,false);
+    await waitForHelp("!document.querySelector('[role=tooltip]') && !"+button+".hasAttribute('aria-describedby')",'Tooltip did not close on pointer exit');
   }
-  const ducatsHint='두카트 추가 [-1000000 ~ 1000000 / 10000]';
-  await checkTooltip('[data-feature=A1] .feature-info',ducatsHint);
-  await checkTooltip('[data-feature=A1] .feature-info',ducatsHint,true);
+  async function checkInline(selector,expected,warning=false){
+    const button=element(selector);
+    await waitForHelp(`${button}.ariaExpanded==='true' && ${button}.closest('.feature-name').querySelector('.feature-effect')?.innerText.includes(${JSON.stringify(expected)})`,'Missing inline help for '+selector+': '+expected);
+    await verify(`(()=>{
+      const button=${button},effect=button.closest('.feature-name').querySelector('.feature-effect');
+      if(document.querySelector('[role=tooltip]') || document.querySelectorAll('.feature-effect').length!==1 ||
+         !effect.id || !button.getAttribute('aria-describedby')?.split(/\\s+/).includes(effect.id) ||
+         !effect.getBoundingClientRect().width || !effect.getBoundingClientRect().height)return false;
+      const rect=effect.getBoundingClientRect(),icon=button.getBoundingClientRect();
+      const controls=button.closest('.feature-row').querySelector('.feature-controls').getBoundingClientRect();
+      if(rect.left<=icon.right || (rect.right>controls.left && rect.bottom>controls.top) ||
+        effect.scrollWidth>effect.clientWidth+1 || effect.scrollHeight>effect.clientHeight+1)return false;
+      const warning=effect.querySelector('.feature-effect-warning');
+      if(${warning})return warning?.innerText.includes(${JSON.stringify(expected)}) && (${yellowInfo.toString()})(warning);
+      return !warning && effect.innerText.trim()===${JSON.stringify(expected)};
+    })()`,'Wrong inline effect for '+selector+': '+expected);
+  }
+  const closedHelp=selector=>waitForHelp(`!document.querySelector('.feature-effect') && ${element(selector)}.ariaExpanded==='false' && !${element(selector)}.hasAttribute('aria-describedby')`,'Inline help did not close: '+selector);
+  async function checkHover(selector,expected,warning=false){
+    await hoverHelp(selector,true);
+    await checkInline(selector,expected,warning);
+    await hoverHelp(selector,false);
+    await closedHelp(selector);
+  }
+  const ducatsInfo='[data-feature=A1] .feature-info',ducatsInput='[data-feature=A1] .step-input input';
+  const ducatsHint='국고에 10,000두카트 추가';
+  const beforeHelp=gameWrites.length;
+  await checkHover(ducatsInfo,ducatsHint);
+  await hoverHelp(ducatsInfo,true);
+  await checkInline(ducatsInfo,ducatsHint);
+  await click(ducatsInfo);
+  await hoverHelp(ducatsInfo,false);
+  await checkInline(ducatsInfo,ducatsHint);
+  const stabilityInfo='[data-feature=A2] .feature-info';
+  await hoverHelp(stabilityInfo,true);
+  await waitForHelp(`${element(stabilityInfo)}.ariaExpanded==='true' && ${element(ducatsInfo)}.ariaExpanded==='false' && document.querySelectorAll('.feature-effect').length===1`,'Hover preview must temporarily replace pinned help');
+  await hoverHelp(stabilityInfo,false);
+  await checkInline(ducatsInfo,ducatsHint);
+  await click(ducatsInfo);
+  await closedHelp(ducatsInfo);
+  await focusHelp(ducatsInfo,true);
+  await checkInline(ducatsInfo,ducatsHint);
+  await evaluate(`${element(ducatsInfo)}.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}))`);
+  await closedHelp(ducatsInfo);
+  await focusHelp(ducatsInfo,false);
+  for(const [value,expected] of [[-10000,'국고에서 10,000두카트 차감'],[0,'수치 변화 없음'],[10000,ducatsHint]]){
+    await focusHelp(ducatsInput,true);
+    await waitForHelp(`(()=>{
+      const effect=document.querySelector('[data-feature=A1] .feature-name .feature-effect');
+      return effect?.id && ${element(ducatsInput)}.getAttribute('aria-describedby')===effect.id &&
+        effect.innerText.includes('범위 −1,000,000 ~ 1,000,000') && effect.innerText.includes('조절 단위 10,000');
+    })()`,'Ducat input focus must show the range and step');
+    await evaluate(`(()=>{
+      const input=${element(ducatsInput)};
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'${value}');
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+    await evaluate(`${element(ducatsInput)}.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true}))`);
+    await waitForHelp(`document.activeElement!==${element(ducatsInput)} && !${element(ducatsInput)}.disabled`,'Enter did not release the ducat input');
+    if(!await evaluate('document.hasFocus()'))await focusHelp(ducatsInput,false);
+    await checkInline(ducatsInfo,expected);
+  }
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+  await closedHelp(ducatsInfo);
+  if(gameWrites.length!==beforeHelp)throw Error('Reading or editing help applied a cheat');
   await checkTooltip('.titlebar-status [aria-label="알림 기록"]','알림 기록');
   async function checkSingleList(){
     await verify("document.querySelectorAll('.main-nav button').length===1 && document.querySelector('.main-nav button span').textContent==='맞춤설정'", "Keep one stable game menu");
@@ -624,7 +715,7 @@ app.whenReady().then(async()=>{
   await evaluate("document.querySelector('.feature-scroll').scrollTop=0");
   window.setSize(960,620);await pause(200);
   await saveScreen('header-small');
-  await checkTooltip('[data-feature=A1] .feature-info',ducatsHint);
+  await checkHover(ducatsInfo,ducatsHint);
   await checkTooltip('[data-feature=A1] .pin-button','상단 고정');
   await click('[data-trigger=options]');
   await click('.quick-wrap>button:nth-child(3)');
@@ -836,6 +927,7 @@ app.whenReady().then(async()=>{
     await verify("document.querySelectorAll('.feature-row .step-keys').length==="+pairs+
       " && [...document.querySelectorAll('.step-keys')].every(keys=>keys.querySelectorAll('.hotkey-button').length===2)",
       "Missing increment/decrement bindings "+id);
+    await evaluate(`(${checkHotkeyLayout.toString()})(true)`);
     if(!cache?.games[id]?.art?.cover&&!cache?.games[id]?.art?.hero)await checkArtwork(id);
     else await saveScreen(id);
   }
@@ -870,9 +962,8 @@ app.whenReady().then(async()=>{
         return [...document.querySelectorAll('.feature-warning')].map(node=>{
           const id=node.closest('[data-feature]').dataset.feature;
           const name=node.closest('.feature-name'),bounds=node.getBoundingClientRect();
-          if(!node.matches('button.feature-info[data-tooltip]')||node.dataset.tooltipWarning!==expected[id]||
-             !node.ariaLabel?.includes(expected[id])||node.dataset.tooltip.includes(expected[id])||
-             name.innerText.includes(expected[id])||node.hasAttribute('title'))throw Error('Incorrect warning tooltip '+id);
+          if(!node.matches('button.feature-info')||!node.ariaLabel?.includes(expected[id])||
+             name.innerText.includes(expected[id])||name.querySelector('.feature-effect-warning'))throw Error('Incorrect inline warning '+id);
           const limit=name.getBoundingClientRect();
           if(!bounds.width || !bounds.height || bounds.right>limit.right+1 || bounds.bottom>limit.bottom+1 ||
              !(${yellowInfo.toString()})(node.querySelector('svg')))throw Error('Clipped or unstyled feature warning '+id);
@@ -883,9 +974,11 @@ app.whenReady().then(async()=>{
       await saveScreen(id+'-warnings');
       const [anchor,warning]=warnings[0];
       const selector='[data-feature="'+anchor+'"] .feature-info';
-      await evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center',behavior:'instant'})`);
-      await pause(200);
-      await checkTooltip(selector,warning);
+      await evaluate(`new Promise(resolve=>{
+        document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center',behavior:'instant'});
+        requestAnimationFrame(()=>resolve(true));
+      })`);
+      await checkHover(selector,warning,true);
     }
     if(id==='victoria3'){
       await verify(`(()=>{
@@ -893,7 +986,7 @@ app.whenReady().then(async()=>{
         const yellow=button=>(${yellowInfo.toString()})(button.querySelector('svg'));
         const battle=info('V3_battle'),travel=info('V3_travels'),gold=info('V3_gold');
         return [battle,travel].every(b=>b.matches('.feature-warning')&&yellow(b)) &&
-          battle.dataset.tooltipWarning==='AI 플레이어에도 적용' && travel.dataset.tooltipWarning==='AI 적용 가능' &&
+          battle.ariaLabel.includes('AI 플레이어에도 적용') && travel.ariaLabel.includes('AI 적용 가능') &&
           !gold.matches('.feature-warning,[data-tooltip-warning]') && !yellow(gold);
       })()`,'Victoria 3 must distinguish AI impact with yellow info icons only on affected rows');
     }
@@ -1101,7 +1194,7 @@ app.whenReady().then(async()=>{
   }
   await emit(projected);
   await eu5Controls(buildProfile.resourceIds,limitedLayout);
-  await verify("document.querySelector('[data-feature=A1] .step-input').dataset.tooltip==='현재 54321' && document.querySelector('[data-feature=A1] .feature-info').dataset.tooltip==='두카트 추가'", "Separate the current game value from the action description");
+  await verify("document.querySelector('[data-feature=A1] .step-input').dataset.tooltip?.replace(/,/g,'')==='현재 54321' && !document.querySelector('[data-feature=A1] .feature-info[data-tooltip]')", "Separate the current game value from the inline action description");
   await verify("document.querySelector('[data-feature=land_speed] .toggle-segment').dataset.tooltip==='지상군 이동 보정 파일을 확인하세요.' && document.querySelector('[data-feature=raise_control] .apply-button').dataset.tooltip==='현재 사용 불가'", "Unavailable features should not say the game is disconnected");
   await verify("document.querySelectorAll('[data-feature] .apply-button:enabled').length===13 && !document.querySelector('.saved-review') && !document.querySelector('[data-feature=A11] .toggle-segment button:enabled')","EU5 connection should allow only 13 one-shot controls");
   const beforeDraft=gameWrites.length;

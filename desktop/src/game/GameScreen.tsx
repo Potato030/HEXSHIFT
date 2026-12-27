@@ -8,6 +8,7 @@ import { PlayControl } from '../play/PlayControl';
 import { GameToolbar } from './GameToolbar';
 import { GameFacts } from './GameFacts';
 import { FeatureRow } from './FeatureRow';
+import { useFeatureHelp } from './FeatureEffect';
 import { Icon } from '../Icon';
 type Props = Pick<
   Workspace,
@@ -53,6 +54,7 @@ export function GameScreen({
   setKeyFeature,
 }: Props) {
   const connection = connectionStatus(snapshot, progress);
+  const featureHelp = useFeatureHelp(game);
   const groups = useMemo(
     () => featureGroups(displayState?.features ?? [], game, search),
     [displayState?.features, game, search]
@@ -174,6 +176,7 @@ export function GameScreen({
                     <FeatureRow
                       key={`${game}:${feature.id}`}
                       feature={feature}
+                      help={featureHelp}
                       connected={connection.ready}
                       processId={snapshot?.processId ?? 0}
                       country={snapshot?.country ?? ''}

@@ -41,6 +41,7 @@ def validate_meta(game, info):
             and not game.startswith("steam_"), "Invalid game key")
     require(isinstance(info, dict) and type(info.get("schema")) is int and info.get("schema") == 1 and info.get("kind") in KINDS,
             "Expected a schema 1 game manifest")
+    require("effects" not in info, "Declare effects on individual features")
     for key in ("title", "initials", "steamId"):
         require(text(info.get(key)), f"Missing {key}")
     require(re.fullmatch("[1-9][0-9]{0,9}", info["steamId"]), "Invalid Steam app ID")
@@ -84,6 +85,31 @@ def validate_meta(game, info):
     require("profile" not in info or text(info["profile"]), "Invalid profile")
 
 
+def validate_effect(row):
+    key, effect = row["id"], row["effect"]
+    require(isinstance(effect, dict) and "text" in effect and
+            effect.keys() <= {"text", "negative", "zero", "unit", "scale"}, f"Invalid effect on {key}")
+    numeric = row["kind"] not in ("action", "toggle")
+    if not numeric:
+        require(text(effect["text"]) and len(effect) == 1 and not re.search(r"[{}]", effect["text"]),
+                f"Invalid effect text on {key}")
+        return
+    scale = effect.get("scale", 1)
+    require(type(scale) is int and 0 < scale <= 1_000_000, f"Invalid effect scale on {key}")
+    require("unit" not in effect or text(effect["unit"]), f"Invalid effect unit on {key}")
+    if "zero" in effect:
+        require(text(effect["zero"]) and not re.search(r"[{}]", effect["zero"]), f"Invalid effect zero on {key}")
+    for field in ("text", "negative"):
+        if field not in effect:
+            continue
+        line = effect[field]
+        require(text(line) and line.count("{value}") == 1 and
+                not re.search(r"[{}]", re.sub(r"\{(value|target|change|hint)\}", "", line)) and
+                ("{target}" not in line or row.get("targets")), f"Invalid effect {field} on {key}")
+    require(row["min"] >= 0 or "negative" in effect or "{change}" in effect["text"],
+            f"Invalid effect direction on {key}")
+
+
 def validate_features(game, kind, rows):
     require(isinstance(rows, list), "Expected a feature list")
     if kind == "trainer":
@@ -113,6 +139,8 @@ def validate_features(game, kind, rows):
         require("warning" not in f or text(f["warning"]), f"Invalid warning on {key}")
         require("hint" not in f or (text(f["hint"]) and len(f["hint"].splitlines()) == 1),
                 f"Invalid hint on {key}")
+        if "effect" in f:
+            validate_effect(f)
         require(type(f.get("canStopBusy", False)) is bool, f"Invalid stop flag on {key}")
         if f.get("canStopBusy"):
             require(kind == "trainer" and f["kind"] in ("modifier", "toggle"), f"Cannot stop {key}")
@@ -156,7 +184,11 @@ def collect(root=MODULES):
                 continue
             if kind == "trainer":
                 require((engine / "Module.cs").is_file(), "Missing engine/Module.cs")
-            features.extend(validate_features(key, kind, read_json(folder / "features.json")))
+            # Compile presentation copy into the renderer catalog, not the engine's feature list.
+            for row in validate_features(key, kind, read_json(folder / "features.json")):
+                if "effect" in row:
+                    meta.setdefault("effects", {})[row["id"]] = row.pop("effect")
+                features.append(row)
             for file in sorted((folder / "resources").glob("*")):
                 require(file.is_file() and not file.is_symlink() and
                         re.fullmatch(r"[a-zA-Z0-9_-]+\.(json|txt)", file.name), "Unexpected resource")

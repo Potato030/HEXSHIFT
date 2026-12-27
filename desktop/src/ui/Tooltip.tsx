@@ -6,8 +6,8 @@ function trigger(target: EventTarget | null) {
 }
 
 function readTip(anchor: HTMLElement) {
-  const { tooltip: text, tooltipRange: range, tooltipWarning: warning } = anchor.dataset;
-  return text ? { anchor, text, range, warning } : null;
+  const text = anchor.dataset.tooltip;
+  return text ? { anchor, text } : null;
 }
 
 function positionTip(el: HTMLElement, anchor: HTMLElement) {
@@ -27,7 +27,6 @@ function positionTip(el: HTMLElement, anchor: HTMLElement) {
   const top = Math.max(edge, Math.min(center - el.offsetHeight / 2, innerHeight - el.offsetHeight - edge));
   el.style.left = Math.round(Math.max(edge, Math.min(x, innerWidth - edge - el.offsetWidth))) + 'px';
   el.style.top = Math.round(top) + 'px';
-  el.style.setProperty('--tip-y', Math.max(13, Math.min(center - top, el.offsetHeight - 13)) + 'px');
   el.dataset.side = onRight ? 'right' : 'left';
 }
 
@@ -71,10 +70,6 @@ export function Tooltip() {
       keyboard = false;
       hide();
     }
-    function click(event: MouseEvent) {
-      const node = trigger(event.target);
-      if (node?.hasAttribute('data-tooltip-click')) show(node, 0);
-    }
     function key(event: KeyboardEvent) {
       keyboard = true;
       if (event.key === 'Escape' && bubble.current && !(event.target instanceof HTMLInputElement)) {
@@ -88,7 +83,6 @@ export function Tooltip() {
     document.addEventListener('pointerover', enter, options);
     document.addEventListener('pointerout', leave, options);
     document.addEventListener('pointerdown', press, options);
-    document.addEventListener('click', click, options);
     document.addEventListener('focusin', focus, options);
     document.addEventListener('focusout', leave, options);
     document.addEventListener('keydown', key, options);
@@ -116,7 +110,7 @@ export function Tooltip() {
       else if (changes.some(change => change.type === 'attributes')) setTip(readTip(anchor));
     });
     observer.observe(document.body, { childList: true, subtree: true });
-    observer.observe(anchor, { attributeFilter: ['data-tooltip', 'data-tooltip-range', 'data-tooltip-warning'] });
+    observer.observe(anchor, { attributeFilter: ['data-tooltip'] });
     return () => {
       observer.disconnect();
       if (previous === null) owner.removeAttribute('aria-describedby');
@@ -126,8 +120,7 @@ export function Tooltip() {
 
   return tip ? (
     <div id={id} ref={bubble} role="tooltip" className="app-tooltip">
-      {tip.text}{tip.range && <> <span className="tooltip-range">{tip.range}</span></>}
-      {tip.warning && <span className="tooltip-warning">{tip.warning}</span>}
+      {tip.text}
     </div>
   ) : null;
 }
