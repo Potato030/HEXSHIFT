@@ -67,7 +67,7 @@ namespace HEXSHIFT.Engine
             }
         }
 
-        string game, message = "", status = "게임을 실행한 뒤 연결하세요.";
+        string game, message = "", status = "연결 대기";
         bool scanning, shuttingDown, disposed, draining, outputClosed;
         public EngineHost(string root, string data, bool fixture)
         {

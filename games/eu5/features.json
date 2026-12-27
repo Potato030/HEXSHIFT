@@ -133,6 +133,7 @@
   {
     "id": "culture_tradition",
     "label": "문화 전통",
+    "warning": "같은 문화의 AI 국가에도 적용",
     "group": "국가 자원",
     "mode": "external",
     "step": 10,
@@ -146,6 +147,7 @@
   {
     "id": "culture_influence",
     "label": "문화 영향력",
+    "warning": "같은 문화의 AI 국가에도 적용",
     "group": "국가 자원",
     "mode": "external",
     "step": 10,

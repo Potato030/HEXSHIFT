@@ -178,8 +178,8 @@ app.whenReady().then(async()=>{
   const unlocked=eu5Rows.filter(f=>/^A(1[2-9]|20)$/.test(f.id));
   if(unlocked.length!==9||unlocked.some(f=>f.status==='experimental-validation-hold'))throw new Error('Test channel still holds country modifiers');
   if(!await window.webContents.executeJavaScript(`!document.querySelector('.modifier-session-notice') && !document.querySelector('.test-badge')`))throw new Error('Integrated release identity missing');
-  const food=await engine.request('snapshot').then(state=>state.features.find(f=>f.game==='eu5'&&f.id==='A11'));
-  if(!food||food.status==='experimental-validation-hold'||!food.hint.includes('반복 실행과 꺼짐 후 중단 확인')||!food.hint.includes('부족한 식량의 실제 충전량은 미검증'))throw new Error('Food availability/validation scope is incorrect');
+  const food=eu5Rows.find(f=>f.id==='A11');
+  if(!food||food.status==='experimental-validation-hold'||food.hint!=='영지·지상군 식량 매일 보급')throw new Error('Food availability or compact hint is incorrect');
   const dragLayout=await window.webContents.executeJavaScript(`({ratio:devicePixelRatio,titlebar:getComputedStyle(document.querySelector('.titlebar')).getPropertyValue('-webkit-app-region'),search:getComputedStyle(document.querySelector('.global-search')).getPropertyValue('-webkit-app-region'),button:getComputedStyle(document.querySelector('.back-button')).getPropertyValue('-webkit-app-region'),width:innerWidth,height:innerHeight})`);
   // The GitHub runner can constrain a 1440px window to a smaller screen.
   // Sample the actual gap between controls, not a fixed x coordinate inside search.
@@ -355,6 +355,65 @@ app.whenReady().then(async()=>{
   await verify("document.activeElement===document.querySelector('.global-search input') && !document.querySelector('.global-search kbd').clientWidth","Ctrl+F should focus search and make room for the query");
   await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
   await verify("document.activeElement!==document.querySelector('.global-search input') && document.querySelector('.global-search kbd').clientWidth>0","Escape should restore the shortcut hint");
+  function yellowInfo(node){
+    const [r,g,b]=getComputedStyle(node).color.match(/\d+/g).map(Number);
+    return r>=190 && g>=150 && r>=g && g>b+30;
+  }
+  async function checkFeatureHints(rows){
+    const visible=await evaluate(`Array.from(document.querySelectorAll('[data-feature] .feature-info'),button=>({
+      id:button.closest('[data-feature]').dataset.feature, hint:button.dataset.tooltip,
+      range:button.dataset.tooltipRange, warning:button.dataset.tooltipWarning
+    }))`);
+    if(visible.length!==rows.length)throw Error('Missing info controls');
+    for(const row of rows) {
+      const tip=visible.find(item=>item.id===row.id);
+      const range=['toggle','action'].includes(row.kind)?undefined:'['+row.min+' ~ '+row.max+' / '+row.step+']';
+      if(!tip?.hint || tip.hint!==row.hint || tip.range!==range || tip.warning!==(row.warning||undefined))
+        throw Error('Incorrect cheat description for '+row.game+' '+row.id);
+    }
+  }
+  async function checkTooltip(selector,expected,keyboard=false){
+    const button='document.querySelector('+JSON.stringify(selector)+')';
+    const pointer=type=>evaluate(`(()=>{
+      const button=${button},box=button.getBoundingClientRect();
+      (button.querySelector('svg')||button).dispatchEvent(new PointerEvent('${type}',{
+        bubbles:true,pointerType:'mouse',isPrimary:true,relatedTarget:document.body,
+        clientX:box.left+box.width/2,clientY:box.top+box.height/2
+      }));
+    })()`);
+    await verify(`(()=>{const b=${button};return b?.dataset.tooltip && !b.closest('[title]') && !b.querySelector('[title]')})()`,'Missing custom or duplicate native tooltip: '+selector);
+    if(keyboard){
+      // A hidden BrowserWindow may move document.activeElement without emitting focusin.
+      await evaluate(`(()=>{
+        const b=${button};let focused=false;
+        b.addEventListener('focusin',()=>{focused=true},{once:true});
+        document.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}));
+        b.focus({preventScroll:true});
+        if(!focused)b.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));
+      })()`);
+    }else await pointer('pointerover');
+    await pause(600);
+    await verify(`(()=>{
+      const tips=document.querySelectorAll('[role=tooltip]'),tip=tips[0];
+      if(tips.length!==1 || !tip.offsetWidth || !tip.offsetHeight)return false;
+      const bounds=tip.getBoundingClientRect();
+      if(bounds.left<0 || bounds.top<0 || bounds.right>innerWidth || bounds.bottom>innerHeight)return false;
+      const button=${button},text=tip.innerText.trim(),warning=button.dataset.tooltipWarning;
+      if(!button.getAttribute('aria-describedby')?.split(/\\s+/).includes(tip.id))return false;
+      if(!warning)return text===${JSON.stringify(expected)};
+      return text.includes(button.dataset.tooltip) && warning===${JSON.stringify(expected)} &&
+        Array.from(tip.querySelectorAll('*')).some(n=>n.innerText?.includes(warning) && (${yellowInfo.toString()})(n));
+    })()`,'Expected one visible tooltip for '+selector+': '+expected);
+    if(keyboard)await evaluate(`${button}.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}))`);
+    else await pointer('pointerout');
+    await pause(200);
+    await verify("!document.querySelector('[role=tooltip]') && !"+button+".hasAttribute('aria-describedby')",'Tooltip did not close on '+(keyboard?'Escape':'pointer exit'));
+    if(keyboard)await evaluate(button+'.blur()');
+  }
+  const ducatsHint='두카트 추가 [-1000000 ~ 1000000 / 10000]';
+  await checkTooltip('[data-feature=A1] .feature-info',ducatsHint);
+  await checkTooltip('[data-feature=A1] .feature-info',ducatsHint,true);
+  await checkTooltip('.titlebar-status [aria-label="알림 기록"]','알림 기록');
   async function checkSingleList(){
     await verify("document.querySelectorAll('.main-nav button').length===1 && document.querySelector('.main-nav button span').textContent==='맞춤설정'", "Keep one stable game menu");
     await verify("!document.querySelector('.view-tabs,.view-supported,.list-toolbar') && !/고정한 기능|테스트 기능|전체 기능|지원 기능/.test(document.querySelector('.main-content').innerText)", "Feature tabs should not reappear");
@@ -362,7 +421,8 @@ app.whenReady().then(async()=>{
   async function checkCleanView(){
     await checkSingleList();
     await verify("!document.querySelector('.remember-solo') && !/싱글플레이 확인|이 게임에서 선택 기억/.test(document.body.innerText)","Unexpected play confirmation");
-    await verify("![document.body.innerText,...Array.from(document.querySelectorAll('[title]'),el=>el.title)].some(text=>/비철인|오프라인 싱글플레이|싱글플레이에서만|싱글플레이 전용/.test(text))","Repeated play-mode copy in the UI or a tooltip");
+    await verify("!document.querySelector('body [title],body [data-tip],body svg title')","Native tooltip left in the app");
+    await verify("![document.body.innerText,...Array.from(document.querySelectorAll('[data-tooltip]'),el=>el.dataset.tooltip)].some(text=>/비철인|오프라인 싱글플레이|싱글플레이에서만|싱글플레이 전용/.test(text))","Repeated play-mode copy in the UI or a tooltip");
     await verify("!document.querySelector('.pad-tip') && !/숨겨도 지정한 키|끌어 놓아도 됩니다|최근 20건을 표시/.test(document.body.innerText)","Unnecessary static tips");
     await verify("!document.querySelector('.modifier-session-notice,.build-support,.inline-banner:not(.error),[data-trigger=camera],.rec-stop')","Unwanted banner or recording action");
     await verify("!document.querySelector('.sidebar').innerText.match(/오프라인 싱글플레이 전용|내부 모드 폴더|선택 모드 설치/)","Global game tool or extra sidebar copy");
@@ -718,6 +778,7 @@ app.whenReady().then(async()=>{
     const preview=await engine.request('snapshot');
     if(preview.game!==id||preview.connected)throw Error('Incorrect selection '+id);
     const rows=preview.features.filter(row=>row.game===id);
+    await checkFeatureHints(rows);
     if(rows.some(row=>row.ready||row.mode!=='pending'))throw Error('Preview exposed actions '+id);
     await verify("document.querySelector('.game-heading h1').textContent==="+JSON.stringify(spec.title),"Preview title "+id);
     await verify("!document.querySelector('.feature-row .apply-button, .feature-row .hotkey-button, .saved-review')","Preview UI must remain read-only");
@@ -732,18 +793,36 @@ app.whenReady().then(async()=>{
     if(spec.kind!=='trainer')continue;
     const base=await engine.request('selectGame',{game:id});
     await pause(120);
-    const warnings=base.features.filter(f=>f.game===id&&f.warning).map(f=>[f.id,'['+f.warning+']']);
+    const rows=base.features.filter(f=>f.game===id);
+    await checkFeatureHints(rows);
+    const warnings=rows.filter(f=>f.warning).map(f=>[f.id,f.warning]);
     if(warnings.length){
-      const visibleWarnings=await window.webContents.executeJavaScript(`
-        [...document.querySelectorAll('.feature-warning')].map(node=>{
+      const visibleWarnings=await evaluate(`(()=>{
+        const expected=Object.fromEntries(${JSON.stringify(warnings)});
+        return [...document.querySelectorAll('.feature-warning')].map(node=>{
+          const id=node.closest('[data-feature]').dataset.feature;
           const name=node.closest('.feature-name'), limit=name.getBoundingClientRect(), bounds=node.getBoundingClientRect();
+          if(!node.matches('button.feature-info[data-tooltip]')||node.dataset.tooltipWarning!==expected[id]||
+             !node.ariaLabel?.includes(expected[id])||node.dataset.tooltip.includes(expected[id])||
+             name.innerText.includes(expected[id])||node.hasAttribute('title'))throw Error('Incorrect warning tooltip '+id);
           if(!bounds.width||!bounds.height||bounds.right>limit.right+1||bounds.bottom>limit.bottom+1)
-            throw Error('Clipped feature warning '+node.innerText);
-          return [node.closest('[data-feature]').dataset.feature,node.innerText];
-        })
-      `);
-      if(JSON.stringify(visibleWarnings.sort())!==JSON.stringify(warnings.sort()))throw Error('Missing impact warnings for '+id);
+            throw Error('Clipped feature warning '+id);
+          return id;
+        });
+      })()`);
+      if(visibleWarnings.sort().join()!==warnings.map(([key])=>key).sort().join())throw Error('Missing impact warnings for '+id);
       await saveScreen(id+'-warnings');
+    }
+    if(id==='victoria3'){
+      await verify(`(()=>{
+        const info=id=>document.querySelector('[data-feature='+id+'] .feature-info');
+        const yellow=button=>(${yellowInfo.toString()})(button.querySelector('svg'));
+        const battle=info('V3_battle'),travel=info('V3_travels'),gold=info('V3_gold');
+        return [battle,travel].every(b=>b.matches('.feature-warning')&&yellow(b)) &&
+          battle.dataset.tooltipWarning==='AI 플레이어에도 적용' && travel.dataset.tooltipWarning==='AI 적용 가능' &&
+          !gold.matches('.feature-warning,[data-tooltip-warning]') && !yellow(gold);
+      })()`,'Victoria 3 must distinguish AI impact with yellow info icons only on affected rows');
+      await checkTooltip('[data-feature=V3_battle] .feature-info','AI 플레이어에도 적용');
     }
     if(spec.assistedLaunch)await checkTools(id);
     const pid=80+playControls.length;
@@ -937,10 +1016,14 @@ app.whenReady().then(async()=>{
   projected.settings.savedModes={A10:0,A11:20,A12:210};
   for(const f of projected.features.filter(f=>f.game==='eu5')){
     f.ready=buildProfile.resourceIds.includes(f.id);
+    if(f.id==='A1')f.current=54321;
+    if(f.id==='land_speed')f.unavailableReason='지상군 이동 보정 파일을 확인하세요.';
     if(!f.ready)f.status='experimental-validation-hold';
   }
   await emit(projected);
   await eu5Controls(buildProfile.resourceIds,limitedLayout);
+  await verify("document.querySelector('[data-feature=A1] .step-input').dataset.tooltip==='현재 54321' && document.querySelector('[data-feature=A1] .feature-info').dataset.tooltip==='두카트 추가'", "Separate the current game value from the action description");
+  await verify("document.querySelector('[data-feature=land_speed] .toggle-segment').dataset.tooltip==='지상군 이동 보정 파일을 확인하세요.' && document.querySelector('[data-feature=raise_control] .apply-button').dataset.tooltip==='현재 사용 불가'", "Unavailable features should not say the game is disconnected");
   await verify("document.querySelectorAll('[data-feature] .apply-button:enabled').length===13 && !document.querySelector('.saved-review') && !document.querySelector('[data-feature=A11] .toggle-segment button:enabled')","EU5 connection should allow only 13 one-shot controls");
   const beforeDraft=gameWrites.length;
   await selectControlTarget('raise_control',2);

@@ -42,7 +42,7 @@ export function useWorkspace() {
     if (warning || wasReadOnly.current)
       showNotice({
         heading: '설정',
-        message: warning || '설정 파일을 다시 불러왔습니다.',
+        message: warning || '설정 다시 불러오기 완료',
         error: readOnly,
       });
     wasReadOnly.current = readOnly;

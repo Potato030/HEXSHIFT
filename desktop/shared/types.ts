@@ -21,6 +21,7 @@ export type Feature = {
   targets?: string[] | null;
   targetIndex?: number;
   warning?: string | null;
+  unavailableReason?: string | null;
   canStopBusy?: boolean;
   enabled: boolean;
   ready: boolean;

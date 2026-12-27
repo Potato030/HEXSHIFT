@@ -54,7 +54,7 @@ export function Modal({
       >
         <div className="modal-heading">
           <h2>{title}</h2>
-          <button className="icon-button" aria-label="닫기" onClick={onClose}>
+          <button className="icon-button" aria-label="닫기" data-tooltip="닫기" onClick={onClose}>
             <Icon name="close" />
           </button>
         </div>

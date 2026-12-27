@@ -8,9 +8,9 @@ export function Toast({ notice, dismiss }: { notice: Notice; dismiss: () => void
       </div>
       <div>
         <strong>{notice.heading}</strong>
-        <p>{notice.message}</p>
+        {notice.message && notice.message !== notice.heading && <p>{notice.message}</p>}
       </div>
-      <button className="icon-button" aria-label="알림 닫기" onClick={dismiss}>
+      <button className="icon-button" aria-label="알림 닫기" data-tooltip="닫기" onClick={dismiss}>
         <Icon name="close" size={15} />
       </button>
     </div>

@@ -112,7 +112,7 @@ function createUpdater({directory,repo,installed,enabled,onLaunched,notify=()=>{
   const active=enabled && validRepo(repo) && validVersion(installed);
   const lifetime=new AbortController();
   let state={current:installed,latest:null,status:active?'idle':'disabled',
-    description:active?'업데이트를 확인할 수 있습니다.':'이 빌드는 자동 업데이트를 사용하지 않습니다.'};
+    description:active?'':'자동 업데이트 미지원'};
   let offer, checking, transfer, started=false;
   function publish(status,description,latest=state.latest,info={}) {
     state={current:installed,latest,status,description,...info};
@@ -126,19 +126,19 @@ function createUpdater({directory,repo,installed,enabled,onLaunched,notify=()=>{
   }
   async function runCheck(){
     try {
-      publish('checking','업데이트를 확인하고 있습니다.',null);
+      publish('checking','업데이트 확인 중',null);
       checkInstall();
       cleanupApplied(root,installed,log);
       const release=await getRelease(repo,installed,get,AbortSignal.any([lifetime.signal,AbortSignal.timeout(12000)]));
       if(lifetime.signal.aborted) return state;
-      if(!release) return publish('unavailable','공개된 정식 버전을 찾지 못했습니다.');
+      if(!release) return publish('unavailable','정식 버전 없음');
       const {asset,version}=release;
-      if(!asset) return publish('current','최신 버전을 사용하고 있습니다.',version);
+      if(!asset) return publish('current','업데이트 없음',version);
       offer={id:crypto.randomUUID(),asset,version};
       return publish('available','새 버전이 있습니다.',version,{offerId:offer.id,total:asset.size});
     } catch(error) {
       log('Update check failed: '+error.message);
-      return publish('error','업데이트를 확인할 수 없습니다. 잠시 후 다시 시도하세요.');
+      return publish('error','업데이트 확인 실패');
     }
   }
   function check(){
@@ -184,9 +184,9 @@ function createUpdater({directory,repo,installed,enabled,onLaunched,notify=()=>{
     } catch(error) {
       if(folder) await fsp.rm(folder,{recursive:true,force:true,maxRetries:2}).catch(()=>log('Update cleanup failed'));
       if(lifetime.signal.aborted) return state;
-      if(controller.signal.aborted) return publish('deferred','다운로드를 취소했습니다.',version);
+      if(controller.signal.aborted) return publish('deferred','다운로드 취소',version);
       log('Update failed: '+error.message);
-      return publish('error','업데이트를 완료할 수 없습니다. 다시 시도하세요.',version,{showError:true});
+      return publish('error','업데이트 실패',version,{showError:true});
     } finally {
       transfer=null;
     }
@@ -203,7 +203,7 @@ function createUpdater({directory,repo,installed,enabled,onLaunched,notify=()=>{
     if(!offer || id!==offer.id) return state;
     const selected=offer;
     offer=null;
-    if(!accept) return publish('deferred','업데이트를 미뤘습니다.');
+    if(!accept) return publish('deferred','업데이트 보류');
     return install(selected);
   }
   function close() {

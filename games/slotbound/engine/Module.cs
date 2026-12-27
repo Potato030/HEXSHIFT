@@ -83,6 +83,13 @@ namespace HEXSHIFT.Engine
             lock (gate) return fault == null && session != null && session.Ready(feature.id);
         }
 
+        public override string UnavailableReason(Feature feature)
+        {
+            lock (gate)
+                return session != null && !session.Playing && feature.id != "originite"
+                    ? "캠페인 시작 후 사용 가능" : null;
+        }
+
         public override bool Enabled(Feature feature)
         {
             lock (gate) return session != null && session.Enabled(feature.id);
@@ -102,22 +109,22 @@ namespace HEXSHIFT.Engine
         {
             switch (feature.id)
             {
-                case "base_hp": return "현재 캠페인의 기지 체력을 유지합니다.";
-                case "ally_hp": return "전투 중 아군의 체력을 최대치까지 회복합니다.";
-                case "god_mode": return "전투 중 아군을 피해로부터 보호합니다.";
-                case "spins": return "현재 웨이브의 남은 스핀을 보충합니다.";
-                case "nudge": return "한 번 사용한 넛지를 다시 쓸 수 있습니다.";
-                case "fast_core": return "다음 코어 선택까지 남은 스핀을 한 번으로 줄입니다.";
-                case "win": return "스핀 당첨 확률을 최대로 설정합니다.";
-                case "jackpot": return "아홉 칸에 같은 심볼이 나오도록 설정합니다.";
-                case "free_spin": return "골드를 소모하지 않고 스핀합니다.";
-                case "core_reroll": return "코어 선택지 새로고침에 정수를 소모하지 않습니다.";
-                case "shop_reroll": return "상점 새로고침에 정수를 소모하지 않습니다.";
-                case "coins": return "현재 캠페인의 골드를 입력한 값으로 변경합니다.";
-                case "jungsu": return "현재 캠페인의 정수를 입력한 값으로 변경합니다.";
-                case "originite": return "업그레이드에 쓰는 기원석의 보유량을 변경합니다.";
-                case "one_hit": return "적의 체력을 1로 낮춰 한 번의 공격으로 처치합니다.";
-                case "speed": return "전투 배속을 조절합니다.";
+                case "base_hp": return "기지 체력 유지";
+                case "ally_hp": return "아군 체력 최대로 회복";
+                case "god_mode": return "아군 피해 차단";
+                case "spins": return "현재 웨이브의 남은 스핀 보충";
+                case "nudge": return "사용한 넛지 복구";
+                case "fast_core": return "스핀 1회 후 코어 선택";
+                case "win": return "스핀 당첨 확률 최대화";
+                case "jackpot": return "아홉 칸을 같은 심볼로 통일";
+                case "free_spin": return "스핀 골드 소모 제거";
+                case "core_reroll": return "코어 새로고침 정수 소모 제거";
+                case "shop_reroll": return "상점 새로고침 정수 소모 제거";
+                case "coins": return "캠페인 골드 보유량 설정";
+                case "jungsu": return "정수 보유량 설정";
+                case "originite": return "기원석 보유량 설정";
+                case "one_hit": return "적 체력을 1로 설정";
+                case "speed": return "전투 배속 설정";
                 default: return "";
             }
         }

@@ -21,22 +21,10 @@
 @media (max-width: 1100px) {
   .feature-controls:has(.feature-target) { flex-wrap: wrap; padding: 6px 0; }
 }
-.feature-name > .feature-caption {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  min-width: 0;
-  line-height: 1.4;
-  white-space: normal;
-}
-.feature-warning {
-  color: #e6bb82;
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.high-contrast .feature-warning { color: #ffe1ac; }
+.feature-info.feature-warning { color: #ffda57; }
+.feature-info.feature-warning svg { stroke-width: 2; }
+.feature-info.feature-warning:is(:hover,:focus-visible) { background: #ffda571c; color: #ffe67e; }
+.high-contrast .feature-info.feature-warning { color: #fff26a; }
 
 /* Game header */
 .tone-mint{--accent:#64d9c8}
@@ -87,13 +75,6 @@
 .toolbar .connect-button svg{width:16px}
 .toolbar .connect-button:disabled{background:#dbe0e6}
 .toolbar [data-trigger=camera] svg{width:18px}
-.toolbar [data-tip]{position:relative}
-.toolbar:not(:has(.game-pop)) [data-tip]:not(:disabled):is(:hover,:focus-visible)::after{
-  pointer-events:none;content:attr(data-tip);position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);
-  background:#101316;color:#f4f6f7;font:500 12px/1.4 'Segoe UI','Malgun Gothic',sans-serif;white-space:nowrap;
-  padding:7px 11px;border-radius:7px;z-index:5;box-shadow:0 2px 14px #0005;animation:tooltip-in .12s .35s both;
-}
-@keyframes tooltip-in{from{opacity:0}to{opacity:1}}
 @media(min-width:1650px){
   .game-header{min-height:152px;padding:18px 29px;gap:21px}
   .game-cover{width:72px;height:108px}
@@ -115,7 +96,6 @@
   .game-actions.toolbar{grid-column:1/-1;grid-row:2;justify-self:end;gap:8px}
   .game-facts{grid-column:3;grid-row:1;width:270px;grid-template-columns:1fr 1fr;gap:7px 22px}
   .game-facts dd{font-size:12px}
-  .toolbar .connect-dropdown[data-tip]:is(:hover,:focus-visible)::after{left:auto;right:0;transform:none}
 }
 @media(max-width:1120px){
   .game-facts{width:300px;gap:7px 24px;grid-template-columns:1fr 1fr}

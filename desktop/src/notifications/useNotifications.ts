@@ -31,7 +31,7 @@ export function useNotifications() {
   const report = useCallback(
     (error: unknown) =>
       showNotice({
-        heading: '요청을 완료하지 못했어요',
+        heading: '요청 실패',
         message: error instanceof Error ? error.message : String(error),
         error: true,
       }),

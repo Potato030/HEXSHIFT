@@ -6,6 +6,7 @@ import { Dialogs } from './app/Dialogs';
 import { GameScreen } from './game/GameScreen';
 import { Library, PlainGame } from './library/Library';
 import { Toast } from './notifications/Toast';
+import { Tooltip } from './ui/Tooltip';
 
 export default function App() {
   const workspace = useWorkspace();
@@ -88,6 +89,7 @@ export default function App() {
       </main>
       {notice && <Toast notice={notice} dismiss={() => setNotice(null)} />}
       <Dialogs {...workspace} />
+      <Tooltip />
     </div>
   );
 }

@@ -1,0 +1,50 @@
+.app-tooltip {
+  --tip-line: color-mix(in srgb, var(--accent) 20%, #343c42);
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+  width: max-content;
+  max-width: min(420px, 100vw - 20px);
+  padding: 8px 12px;
+  background: #1a2229;
+  color: #f2f6f8;
+  border: 1px solid var(--tip-line);
+  border-radius: 9px;
+  box-shadow: 0 6px 22px #0007, 0 2px 4px #0003;
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.55;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  animation: tip-appear .1s ease-out;
+}
+.app-tooltip::before {
+  content: '';
+  position: absolute;
+  left: var(--tip-x);
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  border: solid var(--tip-line);
+  border-width: 0 1px 1px 0;
+  bottom: -1px;
+  transform: translate(-50%, 50%) rotate(45deg);
+}
+.app-tooltip[data-side=bottom]::before {
+  bottom: auto;
+  top: -1px;
+  transform: translate(-50%, -50%) rotate(225deg);
+}
+.tooltip-range {
+  display: inline-block;
+  max-width: 100%;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.tooltip-warning { display: block; color: #ffda57; margin-top: 2px; }
+.app-tooltip:has(.tooltip-warning) { --tip-line: #77623a; }
+.large-text .app-tooltip { font-size: 14px; }
+.high-contrast .app-tooltip { --tip-line: #e2edf1; background: #090c0f; color: white; }
+@keyframes tip-appear { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .app-tooltip { animation: none; } }

@@ -31,7 +31,7 @@ export function GameKeys({ ctx }: { ctx: Context }) {
   return (
     <SwitchRow
       title="이 게임의 단축키"
-      detail={state?.settings.hotkeys ? undefined : '전체 단축키가 꺼져 있습니다.'}
+      detail={state && !state.settings.hotkeys ? '전체 단축키 꺼짐' : undefined}
       disabled={!state || working || !isTrainer(game)}
       value={!!state?.settings.gameHotkeys && isTrainer(game)}
       on={(enabled) => void run('setGameHotkeys', { game, enabled })}
@@ -87,7 +87,7 @@ export function SourcePanel({ ctx }: { ctx: Context }) {
         <Icon name="folder" />
         {drag ? executableName(game) : '실행 파일 선택'}
       </button>
-      {state?.processRunning && <p>게임을 종료한 뒤 변경하세요.</p>}
+      {state?.processRunning && <p>게임 종료 후 변경 가능</p>}
     </div>
   );
 }

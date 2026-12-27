@@ -53,7 +53,7 @@ export function useSavedModes(
       setReview(null);
       showNotice({
         heading: '모드 복원 완료',
-        message: '저장한 지속 기능 ' + selected.length + '개를 적용했습니다.',
+        message: '지속 기능 ' + selected.length + '개 적용',
         error: false,
       });
     } finally {

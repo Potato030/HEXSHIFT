@@ -37,7 +37,7 @@ namespace HEXSHIFT.Engine
         bool foodEnabled;
         decimal foodAmount;
         int foodDay = int.MinValue, foodGeneration;
-        string supplyPreview = "재화 상세 패널을 열면 공급 대상이 표시됩니다.";
+        string supplyPreview = "";
         public override string Id
         {
             get
@@ -124,25 +124,23 @@ namespace HEXSHIFT.Engine
             return f.id == "A11" ? foodAmount : base.AppliedValue(f);
         }
 
+        bool SharedMarket(Feature f)
+        {
+            return f.id == "B8" && profile != null && !profile.ResourcesOnly && !Linked;
+        }
+
+        public override string Warning(Feature f)
+        {
+            return SharedMarket(f) ? "같은 시장의 AI 국가에도 영향" : base.Warning(f);
+        }
+
         public override string Hint(Feature f)
         {
-            if (Hold(f.id) != null)
-                return Hold(f.id);
-            if (Linked && Eu5Effects.Supports(f.id))
-                return LinkHint(f.id);
-            if (f.mode == "internal")
-                return "기존 게임 내부 치트에서 사용하는 기능입니다.";
-            if (f.id == "B8")
-                return supplyPreview + " · 수도 공유 시장을 이용하는 다른 국가에도 영향을 줍니다. 일시정지 후 적용하세요.";
-            if (f.id == "A11")
-                return "매 게임 날짜 변경 시 영지·육군 식량 반복 보급. 반복 실행과 꺼짐 후 중단 확인. 부족한 식량의 실제 충전량은 미검증. 꺼짐·연결 해제·앱 종료 시 대기 요청 취소.";
-            if (f.kind == "modifier")
-                return "수치 조절 후 적용/켜짐, 꺼짐은 전용 보정 제거. 일시정지 후 조작. 적용·해제·날짜 진행 확인. 식량 생산 % +70 게임 표시 사용자 확인. 저장 후 게임 재시작 시 정의가 유실됩니다. 별도 테스트 저장에서 사용하세요.";
-            if (f.id == "A10")
-                return "플레이어 육군의 자연 회복 처리 시 최대 사기 충전. 일시정지 또는 회복을 건너뛰는 상황에서는 대기합니다.";
-            if (Advanced(f.id))
-                return "일시정지 후 적용하세요. 게임 자체 생성·배치 절차를 호출합니다. 재검증 대기.";
-            return "추가/감소할 양을 조절하고 적용하세요." + (f.id.StartsWith("culture_") ? " 같은 문화를 사용하는 국가에도 반영됩니다." : "");
+            if (SharedMarket(f))
+                return "수도 공유 시장에 재화 추가" + supplyPreview;
+            if (Eu5Effects.Supports(f.id)) return LinkHint(f);
+            if (f.kind == "action") return f.label;
+            return f.label + " 추가";
         }
 
         public override async Task Connect(Process selected, string path, CancellationToken token)
@@ -176,8 +174,8 @@ namespace HEXSHIFT.Engine
             if (CurrentLinkBuild && !Linked)
                 Notice("EU5 · 기본 " + addresses.Count + "개 연결", linkHint, false);
             else
-                Notice("EU5 연결 · " + country, "직접 연결 " + addresses.Count + "개" +
-                    (Linked ? " · 추가 기능 " + Eu5Effects.Ids.Count(id => Hold(id) == null) + "개" : ""), false);
+                Notice("EU5 연결 · " + country, "기본 " + addresses.Count + "개" +
+                    (Linked ? " · 추가 " + Eu5Effects.Ids.Count(id => Hold(id) == null) + "개" : ""), false);
         }
 
         long CheckedCountry()
@@ -203,7 +201,7 @@ namespace HEXSHIFT.Engine
             foodEnabled = false;
             foodCancellation.Cancel();
             native.CancelPending(5);
-            Notice(f.label, "꺼짐 · 대기 요청 취소 / 이후 반복 보급 중지", false);
+            Notice(f.label, "꺼짐", false);
             return true;
         }
 
@@ -228,7 +226,7 @@ namespace HEXSHIFT.Engine
                         morale = new MoraleHook(session, BitConverter.ToInt32(session.Read(countryRoot + 16, 4), 0));
                     if (morale != null)
                         morale.SetEnabled(on);
-                    Notice(f.label, on ? "켜짐 · 다음 회복 처리부터 적용" : "꺼짐", false);
+                    Notice(f.label, on ? "다음 회복부터 적용" : "꺼짐", false);
                 }
                 finally
                 {
@@ -254,7 +252,7 @@ namespace HEXSHIFT.Engine
                     throw new InvalidOperationException("주류 문화가 바뀌었습니다. 다시 연결하세요.");
                 long raw = f.kind == "action" ? session.SetFixed(address.location, profile.scale, 0, field.min, field.max) : session.AddFixed(address.location, profile.scale, f.value / f.unitScale, field.min, field.max);
                 address.last = (decimal)raw / profile.scale;
-                Notice(f.label + " · " + country, "적용 확인 · " + (address.last * f.unitScale).ToString("0.#####"), false);
+                Notice(f.label + " · " + country, "적용 후 " + (address.last * f.unitScale).ToString("0.#####"), false);
             }
             catch (ValueChangedBeforeApplyException)
             {
@@ -312,7 +310,7 @@ namespace HEXSHIFT.Engine
                 if (f.id == "B8")
                 {
                     var supplied = await Task.Run(() => GoodsSupply.Apply(current, local, value, () => current.LocalCountry(profile.playerManagerRva, profile.countryDatabaseRva, profile.playerVtableRva, profile.countryVtableRva)));
-                    Notice(f.label, "수도 시장 #" + supplied.MarketId + " · " + supplied.Key + " +" + value + " · 공유 시장 전체에 반영", false);
+                    Notice(f.label, "공유 시장 #" + supplied.MarketId + " · " + supplied.Key + " +" + value, false);
                     return;
                 }
 
@@ -331,7 +329,7 @@ namespace HEXSHIFT.Engine
                     bool present = modifiers.TryGetValue(f.id, out applied), want = enabled && value != 0;
                     if (want ? (!present || applied != value) : present)
                         throw new InvalidOperationException("요청은 처리됐지만 보정 적용 값을 확인하지 못했습니다. 반복 클릭하지 말고 게임 상태를 확인하세요.");
-                    Notice(f.label, want ? "켜짐 · 적용값 " + applied : "꺼짐 · 전용 보정 제거 확인", false);
+                    Notice(f.label, want ? "적용값 " + applied : "꺼짐", false);
                 }
                 else if (f.id == "A11")
                 {
@@ -342,10 +340,10 @@ namespace HEXSHIFT.Engine
                     long state = current.ReadInt64(current.ModuleBase + 0xfacd1e8);
                     foodDay = BitConverter.ToInt32(current.Read(state + 8, 4), 0) / 24;
                     if (!repeating)
-                        Notice(f.label, "켜짐 · 매 게임 날짜 변경 시 " + value + "% 보급", false);
+                        Notice(f.label, "매일 " + value + "% 보급", false);
                 }
                 else
-                    Notice(f.label, "게임 요청 처리 완료 · 게임에서 결과를 확인하세요", false);
+                    Notice(f.label, "요청 처리 완료", false);
             }
             catch
             {
@@ -364,7 +362,7 @@ namespace HEXSHIFT.Engine
             if (Linked && link.SiteLost())
             {
                 modifiers.Remove("control_cap");
-                Notice("최대 지배도 보정", "지점의 소유권 또는 통제권이 바뀌어 보정을 해제했습니다.", false);
+                Notice("최대 지배도 보정 해제", "소유권 또는 통제권 변경", false);
             }
             if (Linked && link.NeedsRefresh)
                 await RefreshInternal();
@@ -373,11 +371,11 @@ namespace HEXSHIFT.Engine
             try
             {
                 var target = GoodsSupply.Resolve(session, countryRoot);
-                supplyPreview = "현재 대상: " + target.Key + " · 수도 시장 #" + target.MarketId + " (공유 시장)";
+                supplyPreview = " (" + target.Key + " · 시장 #" + target.MarketId + ")";
             }
-            catch (Exception e)
+            catch (Exception)
             {
-                supplyPreview = e.Message;
+                supplyPreview = "";
             }
 
             try
@@ -437,7 +435,7 @@ namespace HEXSHIFT.Engine
             native.CancelPending();
             foodDay = int.MinValue;
             modifiers.Clear();
-            supplyPreview = "재화 상세 패널을 열면 공급 대상이 표시됩니다.";
+            supplyPreview = "";
         }
 
         public override void Cancel()

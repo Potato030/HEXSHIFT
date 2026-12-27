@@ -46,6 +46,7 @@ export function TitleBar({
       <button
         className="icon-button back-button"
         aria-label="맞춤설정으로 돌아가기"
+        data-tooltip="맞춤설정으로 돌아가기"
         onClick={() => navigate('custom')}
       >
         <Icon name="back" />
@@ -78,7 +79,7 @@ export function TitleBar({
         <button
           className="icon-button"
           aria-label="알림 기록"
-          title="알림 기록"
+          data-tooltip="알림 기록"
           onClick={() => setSection('alerts')}
         >
           <Icon name="bell" size={16} />
@@ -87,7 +88,7 @@ export function TitleBar({
         <button
           className="icon-button"
           aria-label="일반 설정"
-          title="설정"
+          data-tooltip="설정"
           onClick={() => setSection('general')}
         >
           <Icon name="settings" size={18} />

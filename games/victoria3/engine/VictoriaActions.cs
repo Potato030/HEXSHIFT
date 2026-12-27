@@ -57,30 +57,34 @@ namespace HEXSHIFT.Engine.Victoria3
         {
             switch (id)
             {
-                case "V3_health": return "플레이어 부대의 사기를 매일 회복하고 소모와 전투 손실을 줄입니다.";
-                case "V3_gold": return "양수를 입력하면 부채를 먼저 갚고 금을 입력한 금액으로 맞춥니다. 한도의 4배까지 늘릴 수 있습니다.";
-                case "V3_investment": return "투자 풀을 입력한 금액으로 맞춥니다.";
-                case "V3_refill": return "부채를 갚고 금 보유량이 한도보다 낮으면 매일 채웁니다.";
-                case "V3_supply": return "현재 국가의 보급선에 10척을 추가합니다.";
-                case "V3_infamy": return "외교 악명을 0으로 초기화합니다. 위신은 유지됩니다.";
-                case "V3_all_research": return "현재 국가의 5시대까지 모든 기술을 연구합니다.";
-                case "V3_revolution": return "현재 국가에서 진행 중인 혁명을 가속합니다. 다시 누르면 중지합니다.";
-                case "V3_research": return "내 국가에서 선택한 기술을 완료합니다. 이후 선택한 기술은 다음 날 완료됩니다.";
-                case "V3_yesmen": return "내가 제안하는 외교 거래를 AI가 수락합니다. 이미 열어 둔 제안은 다시 여세요.";
-                case "V3_no_revolution": return "진행 중인 혁명의 발발을 막습니다. 진행률은 99%까지 오를 수 있습니다.";
-                case "V3_no_secession": return "분리 독립 운동이 발발하지 않도록 합니다. 진행률은 99%까지 오를 수 있습니다.";
-                case "V3_build": return "내 국가의 건설량과 주간 건설 진척 상한을 높입니다.";
-                case "V3_ships": return "내 국가의 군함 건조를 가속합니다. 보급선은 기존 속도로 건조합니다.";
-                case "V3_civil_war": return "내 국가에서 진행 중인 혁명과 분리 독립 운동을 가속합니다.";
-                case "V3_incorporate": return "내 국가에서 편입 중인 주의 편입 속도를 높입니다.";
-                case "V3_institutions": return "내 국가의 제도 단계 변경을 가속합니다.";
-                case "V3_mobilize": return "내가 동원 명령을 내린 육군의 동원을 완료합니다.";
-                case "V3_secret_goals": return "AI 국가의 외교 비밀 목표 재평가를 가속하는 게임 설정입니다.";
-                case "V3_interests": return "각 전략 지역에서 내 국가의 관여도를 목표치에 맞춥니다.";
-                case "V3_enact": return "내 국가의 법 제정 단계를 가속합니다. 성공 여부는 게임 규칙을 따릅니다.";
-                case "V3_movements": return "내 국가의 육군과 함대의 이동 속도를 높입니다.";
-                case "V3_travels": return "여행 시간을 단축합니다. 다시 누르면 해제합니다.";
-                default: return Switches.ContainsKey(id) ? "다시 누르면 해제합니다." : "";
+                case "V3_health": return "부대 사기 회복 및 전투·소모 손실 감소";
+                case "V3_gold": return "금 보유량 설정 (부채 우선 상환·한도 4배)";
+                case "V3_investment": return "투자 풀 금액 설정";
+                case "V3_refill": return "부채 상환 후 금 보유 한도까지 보충";
+                case "V3_supply": return "보급선 10척 추가";
+                case "V3_infamy": return "외교 악명 0으로 초기화";
+                case "V3_all_research": return "5시대까지 모든 기술 연구 완료";
+                case "V3_revolution": return "진행 중인 혁명 가속";
+                case "V3_research": return "선택한 기술 연구 완료";
+                case "V3_yesmen": return "AI가 내 외교 제안을 수락";
+                case "V3_no_revolution": return "혁명 발발 방지";
+                case "V3_no_secession": return "분리 독립 운동 발발 방지";
+                case "V3_build": return "건설량과 주간 진척 한도 증가";
+                case "V3_ships": return "군함 건조 가속 (보급선 제외)";
+                case "V3_civil_war": return "혁명·분리 독립 운동 가속";
+                case "V3_incorporate": return "주 편입 가속";
+                case "V3_institutions": return "제도 단계 변경 가속";
+                case "V3_mobilize": return "동원 명령을 받은 육군 동원 완료";
+                case "V3_secret_goals": return "AI 외교 비밀 목표 재평가 가속";
+                case "V3_interests": return "전략 지역별 관여도를 목표치로 설정";
+                case "V3_enact": return "법 제정 단계 가속";
+                case "V3_movements": return "육군·함대 이동 속도 증가";
+                case "V3_travels": return "인물 여행 시간 단축";
+                case "V3_battle": return "전투 진행 가속";
+                case "V3_colonize": return "식민지화 가속";
+                case "V3_hire": return "고용 속도 증가";
+                case "V3_no_shortages": return "물자 부족 해소";
+                default: return "";
             }
         }
     }
