@@ -69,16 +69,8 @@ namespace HEXSHIFT.Engine.Eu5
             get { return All(gate, Has("session", "'" + session + "'"), Has("player", "ToString_int32(GetPlayer.GetID)")); }
         }
 
-        string Tick(bool morale, decimal food)
-        {
-            string effects = morale ? Eu5Effects.Repeat("A10", 1) : "";
-            if (food > 0) effects += " " + Eu5Effects.Repeat("A11", food);
-            return "ExecuteConsoleCommand('effect if = { limit = { " + Eu5Effects.Country(tag) + " } " +
-                effects + " }')";
-        }
-
-        // The game runs these states from its own clock. A single command
-        // covers both effects at midnight. No timer, log or file per tick.
+        // Invoke previously registered actions from the game clock. Failed
+        // lookups must not consume a pending day or hour during a reload.
         void Ticks(StringBuilder b, string id, bool morale, decimal food, Eu5Location site)
         {
             string active = All(SameSession, Has("sent", id), "Not(IsGamePaused)",
@@ -91,14 +83,14 @@ namespace HEXSHIFT.Engine.Eu5
             {
                 var daily = new List<string> { Set("food_date", Date) };
                 if (morale) daily.Add(Set("morale_hour", Hour));
-                daily.Add(Tick(morale, food));
+                daily.Add(Eu5Grants.Invoke(session, morale, food));
                 string today = Has("food_date", Date);
-                State(b, "food", All(active, "Not(" + today + ")"), daily);
+                State(b, "food", All(active, "Not(" + today + ")", Eu5Grants.Ready(session, morale, food)), daily);
                 active = All(active, today);
             }
             if (morale)
-                State(b, "morale", All(active, "Not(" + Has("morale_hour", Hour) + ")"),
-                    new[] { Set("morale_hour", Hour), Tick(true, 0) });
+                State(b, "morale", All(active, "Not(" + Has("morale_hour", Hour) + ")", Eu5Grants.Ready(session, true, 0)),
+                    new[] { Set("morale_hour", Hour), Eu5Grants.Invoke(session, true, 0) });
         }
 
         static string Selected(string key)
@@ -175,6 +167,8 @@ namespace HEXSHIFT.Engine.Eu5
             string id = "'" + ticket + "'";
             string condition = All(hello ? gate : SameSession, "Not(" + Has("sent", id) + ")");
             bool repeating = morale || food > 0;
+            if (repeating && (operation == "A10" || operation == "A11" || operation == "configure"))
+                condition = All(condition, Eu5Grants.Ready(session, morale, food));
             var actions = new List<string> { Set("sent", id) };
             // Keep a user command and an automatic command out of the same
             // frame. Leave the food date intact when editing its percentage.

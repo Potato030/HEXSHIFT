@@ -159,6 +159,16 @@ namespace HEXSHIFT.Engine.Eu5
             string request = widget.Request(ticket, action, nextMorale, nextFood, files.Goods, goods, watch, location);
             cancellation.ThrowIfCancellationRequested();
             validate();
+            // An unavailable optional definition file must not disconnect
+            // the other features. A stop or detach never depends on it.
+            if ((action == "A10" || action == "A11" || action == "configure") &&
+                files.PrepareGrants(widget.Session, tag, nextFood))
+            {
+                // Do not coalesce the database change and its first widget
+                // into the same EU5 reload. IsValid remains the readiness gate.
+                await Task.Delay(400, cancellation);
+                validate();
+            }
             if (watch) files.ArmRetirement(tag, widget.Session);
             string reply = null;
             using (var log = new FileStream(files.Log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
@@ -169,13 +179,13 @@ namespace HEXSHIFT.Engine.Eu5
                 {
                     var tail = new StringBuilder();
                     var buffer = new char[4096];
-                    var clock = Stopwatch.StartNew();
                     try
                     {
                         try
                         {
                             if (nextMorale || nextFood > 0) files.ArmRepeats(widget.Session);
                             files.Write(ticket, script, request);
+                            var clock = Stopwatch.StartNew();
                             // Keep an uncertain write eligible for cleanup. A confirmed
                             // rejection or disable must not affect a later game event.
                             bool localCap = Eu5LocalCap.Selected(action, target);
@@ -236,7 +246,7 @@ namespace HEXSHIFT.Engine.Eu5
             bool nextMorale = !stop && (operation == "A10" ? value > 0 : Morale);
             decimal nextFood = stop ? 0 : operation == "A11" ? value : Food;
             string action = ActionFor(operation, value, Food);
-            bool stopped = false;
+            bool inert = false;
             try
             {
                 string selected = null;
@@ -270,17 +280,17 @@ namespace HEXSHIFT.Engine.Eu5
                 Morale = nextMorale;
                 Food = nextFood;
                 if (operation == "release") { touched.Clear(); widget.ActiveSite = null; }
-                if (!Morale && Food == 0 && (action == "stopped" || action == "release"))
+                if (!Morale && Food == 0 && (action == "hello" || action == "stopped" || action == "release"))
                 {
-                    // The acknowledged stop widget is already inert. Replacing
-                    // it with another idle window causes a second EU5 reload.
+                    // The accepted request is latched and its script removed.
+                    // Replacing this inert window races the next user action.
                     files.Disarm();
-                    stopped = true;
+                    inert = true;
                 }
             }
             finally
             {
-                if (!Morale && Food == 0 && !stopped) files.Restore(WatchingCountry ? widget : null);
+                if (!Morale && Food == 0 && !inert) files.Restore(WatchingCountry ? widget : null);
             }
         }
 

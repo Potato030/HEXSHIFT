@@ -9,8 +9,8 @@ using System.Threading;
 
 namespace HEXSHIFT.Engine.Eu5
 {
-    // The only game files we create are a new scripted widget and its
-    // registration. Neither the playset nor a shipped game file is edited.
+    // Only temporary HEXSHIFT files are created. The playset and the
+    // game's own widgets and scripted actions are left intact.
     internal sealed class Eu5LinkFiles : IDisposable
     {
         internal const string Name = "hexshift_link_probe";
@@ -32,7 +32,9 @@ namespace HEXSHIFT.Engine.Eu5
         internal bool LocationCapAvailable { get; private set; }
         internal readonly int Pid;
         internal readonly string[] Goods;
-        readonly string window, registry, scripts;
+        readonly string window, registry, scripts, grants;
+        string grantSession;
+        decimal grantFood, previousFood;
         readonly EventWaitHandle owner;
         FileStream retirement;
         Eu5RepeatGuard guard;
@@ -87,7 +89,7 @@ namespace HEXSHIFT.Engine.Eu5
                 bytes.SequenceEqual(Stamp(s.Substring(at + 1)));
         }
 
-        void Put(string path, string text)
+        bool Put(string path, string text)
         {
             Require(!disposed);
             CheckPath(path);
@@ -99,9 +101,10 @@ namespace HEXSHIFT.Engine.Eu5
                 Require(Ours(previous));
             }
             byte[] bytes = Stamp(text);
-            if (previous == null || !bytes.SequenceEqual(previous))
-                Replace(path, previous, bytes);
+            bool changed = previous == null || !bytes.SequenceEqual(previous);
+            if (changed) Replace(path, previous, bytes);
             owned[path] = bytes;
+            return changed;
         }
 
         static void Replace(string path, byte[] previous, byte[] bytes)
@@ -155,6 +158,26 @@ namespace HEXSHIFT.Engine.Eu5
             if (!Ours(previous)) return;
             var idle = WithoutRepeats(previous, session);
             if (idle != null) Replace(path, previous, idle);
+        }
+
+        // Resolve names from one immutable session. While EU5 reloads an
+        // edited amount, the preceding widget still needs its own actions.
+        // Keep at most the last two quantities, even across many edits.
+        internal bool PrepareGrants(string session, string tag, decimal food)
+        {
+            CheckPath(grants);
+            if (!Directory.Exists(Path.GetDirectoryName(grants)))
+                throw new IOException("EU5 자동 지급 폴더를 확인하세요.");
+            if (grantSession != null) Require(grantSession == session);
+            decimal current = food == 0 ? grantFood : food;
+            decimal prior = current == grantFood ? previousFood : grantFood;
+            string body = Eu5Grants.Definitions(session, tag, current);
+            if (prior > 0) body += Eu5Grants.FoodEntries(session, tag, prior);
+            bool changed = Put(grants, body);
+            grantSession = session;
+            grantFood = current;
+            previousFood = prior;
+            return changed;
         }
 
         internal void ArmRepeats(string session)
@@ -249,6 +272,7 @@ namespace HEXSHIFT.Engine.Eu5
             string gui = Path.Combine(content, "main_menu", "gui");
             window = Path.Combine(gui, Name + ".gui");
             registry = Path.Combine(gui, "scripted_widgets", Name + ".txt");
+            grants = Path.Combine(content, "in_game", "common", "scripted_guis", Eu5Grants.FileName);
             CheckPath(Log);
             CheckPath(scripts);
             CheckPath(window);
@@ -283,6 +307,19 @@ namespace HEXSHIFT.Engine.Eu5
                 }
                 Restore();
                 Put(registry, "gui/" + Name + ".gui = " + Name + "\n");
+                // Recover a stamped definition left by a crashed session.
+                // Unrelated files must not block non-repeating functions.
+                if (File.Exists(grants))
+                {
+                    try
+                    {
+                        byte[] old = Read(grants);
+                        if (Ours(old)) { owned[grants] = old; Remove(grants); }
+                    }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                    catch (InvalidDataException) { }
+                }
             }
             catch { Dispose(); throw; }
         }
@@ -336,7 +373,7 @@ namespace HEXSHIFT.Engine.Eu5
                 if (retirement != null) retirement.Dispose();
                 // A changed file is left alone, without blocking cleanup of the
                 // remaining files. Never recursively remove a user directory.
-                foreach (string path in owned.Keys.OrderBy(p => p == registry ? 2 : p == window ? 1 : 0).ToArray())
+                foreach (string path in owned.Keys.OrderBy(p => p == grants ? 3 : p == registry ? 2 : p == window ? 1 : 0).ToArray())
                     try { Remove(path); } catch (Exception e) { failure = e; }
                 if (madeRun)
                 {
