@@ -17,6 +17,7 @@ internal static class Eu5ClockTest
     {
         readonly Eu5Widget widget = new Eu5Widget("KOR");
         readonly Dictionary<string, string> variables = new Dictionary<string, string>();
+        readonly Dictionary<string, string> scripts = new Dictionary<string, string>();
         readonly Dictionary<string, string> inputs = new Dictionary<string, string> {
             { "InDebugMode", "True" }, { "GetPlayer.IsValid", "True" }, { "GetPlayer.IsPlayer", "True" },
             { "GameIsMultiplayer", "False" }, { "GameHasMultiplePlayers", "False" },
@@ -25,6 +26,13 @@ internal static class Eu5ClockTest
         };
         string[][][] states;
         string command;
+        string unavailable;
+
+        void Dispatch(string action)
+        {
+            Check(command == null, "two commands at hour " + inputs["GetDateStringWithHour"]);
+            command = action;
+        }
 
         string Evaluate(string[] tokens, ref int pos)
         {
@@ -47,9 +55,18 @@ internal static class Eu5ClockTest
                 case "GetVariableSystem.ClearIf":
                     if (variables.TryGetValue(a, out old) && old == b) variables.Remove(a);
                     break;
+                case "GetScriptedGui":
+                    string method = tokens[pos++];
+                    foreach (string part in new[] { "(", "GuiScope.SetRoot", "(", "GetPlayer.MakeScope", ")", ".End", ")" })
+                        Check(tokens[pos++] == part, "scripted GUI player scope " + a);
+                    Check(scripts.ContainsKey(a), "missing scripted GUI definition " + a);
+                    if (method == ".IsValid") return (a != unavailable).ToString();
+                    Check(method == ".Execute" && a != unavailable, "invalid scripted GUI execution " + a);
+                    Dispatch(a);
+                    break;
                 case "ExecuteConsoleCommand":
-                    Check(command == null, "two commands at hour " + inputs["GetDateStringWithHour"]);
-                    command = a;
+                    Check(a.StartsWith("run "), "unexpected inline console effect");
+                    Dispatch(a);
                     break;
                 default: throw new Exception("Unknown EU5 clock expression " + name);
             }
@@ -76,23 +93,74 @@ internal static class Eu5ClockTest
             return command ?? "";
         }
 
-        static void Effects(string effect, bool morale, decimal food, string note)
+        static void Amount(string body, string key, decimal expected, string note)
         {
-            Check(Regex.Matches(effect, "add_morale = 100").Count == (morale ? 1 : 0), "morale " + note);
-            foreach (string key in new[] { "add_food_percentage", "change_province_food_percentage" })
-                Check(Regex.Matches(effect, key).Count == (food > 0 ? 1 : 0) &&
-                    (food == 0 || effect.Contains(key + " = " + (food / 100m).ToString("0.##",
-                        System.Globalization.CultureInfo.InvariantCulture) + " }")), key + " " + note);
+            var values = Regex.Matches(body, @"\b" + key + @"\s*=\s*([^\s}]+)");
+            Check(values.Count == (expected == 0 ? 0 : 1) && (expected == 0 ||
+                decimal.Parse(values[0].Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) == expected),
+                key + " " + note);
+        }
+
+        static void Effects(string body, bool morale, decimal food, string note)
+        {
+            Amount(body, "add_morale", morale ? 100 : 0, note);
+            Amount(body, "add_food_percentage", food / 100m, note);
+            Amount(body, "change_province_food_percentage", food / 100m, note);
+        }
+
+        // Split only top-level definitions, keeping each key paired with its actual nested effect.
+        void LoadScripts(decimal food)
+        {
+            scripts.Clear();
+            string source = Regex.Replace(Eu5Grants.Definitions(widget.Session, "KOR", food), @"#[^\r\n]*", "");
+            var words = Regex.Matches(source, @"[{}=]|[^\s{}=]+").Cast<Match>().Select(m => m.Value).ToArray();
+            for (int i = 0; i < words.Length; )
+            {
+                string key = words[i++];
+                Check(words[i++] == "=" && words[i++] == "{", "invalid definition " + key);
+                int first = i, depth = 1;
+                while (i < words.Length && depth > 0)
+                {
+                    string word = words[i++];
+                    if (word == "{") ++depth;
+                    if (word == "}") --depth;
+                }
+                Check(depth == 0, "unterminated definition " + key);
+                string body = string.Join(" ", words.Skip(first).Take(i - first - 1));
+                Check(body.Contains("ai_is_valid = { always = no }") &&
+                    body.Contains("effect = { root = { if = { limit = { " + Eu5Effects.Country("KOR") + " }"),
+                    "player-only effect " + key);
+                scripts.Add(key, body);
+            }
+            Check(scripts.Count == (food > 0 ? 3 : 1), "unexpected grant definition count");
+            Grant(true, 0);
+            if (food > 0) { Grant(false, food); Grant(true, food); }
+        }
+
+        string Grant(bool morale, decimal food)
+        {
+            string key = Eu5Grants.Key(widget.Session, morale, food);
+            Check(scripts.ContainsKey(key), "missing grant " + key);
+            Effects(scripts[key], morale, food, key);
+            return key;
         }
 
         internal void Install(string op, bool morale, decimal food, int hour = 0)
         {
             string ticket = Eu5Widget.Ticket();
             string text = widget.Request(ticket, op, morale, food, new string[0]);
-            states = text.Split(new[] { "state = {" }, StringSplitOptions.None).Skip(1)
-                .Select(s => Regex.Matches(s, @"(?:trigger_when|on_start) = ""\[(.*?)\]""").Cast<Match>()
+            states = Regex.Split(text, @"\bstate\s*=\s*\{").Skip(1)
+                .Select(s => Regex.Matches(s, @"(?:trigger_when|on_start)\s*=\s*""\[(.*?)\]""").Cast<Match>()
                     .Select(m => Regex.Matches(m.Groups[1].Value, @"'[^']*'|[\w.]+|[(),]").Cast<Match>()
                         .Select(t => t.Value).ToArray()).ToArray()).ToArray();
+            if (morale || food > 0)
+            {
+                LoadScripts(food);
+                // Invalidate only the expected key so checking a different action cannot pass.
+                unavailable = Grant(morale, food);
+                Check(Frame(hour, false) == "", op + " request when scripted GUI is invalid");
+                unavailable = null;
+            }
             Check(Frame(hour, false) == "run " + Eu5LinkFiles.RunFile(ticket), op + " request");
             Effects(Eu5Effects.Script("KOR", ticket, op, op == "A10" ? 1 : food),
                 op == "A10", op == "A11" ? food : 0, op);
@@ -101,10 +169,15 @@ internal static class Eu5ClockTest
 
         internal void Expect(int hour, bool paused, bool morale, decimal food)
         {
-            string effect = Frame(hour, paused), note = "at hour " + hour + " paused=" + paused;
-            Check(morale || food > 0 ? effect.StartsWith("effect ") && effect.Contains(Eu5Effects.Country("KOR")) :
-                effect.Length == 0, "unexpected dispatch " + note);
-            Effects(effect, morale, food, note);
+            string note = "at hour " + hour + " paused=" + paused;
+            string expected = morale || food > 0 ? Grant(morale, food) : "";
+            if (expected != "")
+            {
+                unavailable = expected;
+                Check(Frame(hour, paused) == "", "invalid script consumed tick " + note);
+                unavailable = null;
+            }
+            Check(Frame(hour, paused) == expected, "unexpected dispatch " + note);
             Check(Frame(hour, paused).Length == 0, "duplicate dispatch " + note);
         }
 
@@ -140,6 +213,8 @@ internal static class Eu5ClockTest
 
     internal static void Run()
     {
+        // EU5 supports daily and two-hour ticks. Also stress every individual hour.
+        foreach (int step in new[] { 24, 2, 1 })
         foreach (bool paused in new[] { false, true })
         foreach (bool morale in new[] { false, true })
         foreach (decimal food in new[] { 0m, 100m })
@@ -149,7 +224,7 @@ internal static class Eu5ClockTest
             if (morale) c.Install("A10", true, 0);
             if (food > 0) c.Install("A11", morale, food);
             if (!morale && food == 0) c.Install("stopped", false, 0);
-            for (int h = 1; h <= 6 * 24; ++h)
+            for (int h = step; h <= 6 * 24; h += step)
                 c.Expect(paused ? 0 : h, paused, !paused && morale, !paused && h % 24 == 0 ? food : 0);
             // A pause just as the date changes defers both grants until resume.
             int midnight = paused ? 24 : 7 * 24;
@@ -169,6 +244,6 @@ internal static class Eu5ClockTest
         restart.Install("hello", false, 0);
         restart.Install("A10", true, 0);
         restart.NewPlayer();
-        Console.WriteLine("EU5 widget clock: 8 scenarios, six days, pause/resume, edits and player guards passed");
+        Console.WriteLine("EU5 widget clock: 24 scenarios, six days, script validity, pause/resume, edits and player guards passed");
     }
 }

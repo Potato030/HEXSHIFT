@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using HEXSHIFT.Engine.Eu5;
@@ -328,7 +329,8 @@ internal static class Eu5LinkTest
         Check(pick.Contains("_pick_iron") && pick.Contains("_pick_wood") && !pick.Contains("run ") &&
             !pick.Contains("add_goods_supply"), "selection is read-only");
         string stop = widget.Request(ticket, "stopped", false, 0, Goods);
-        Check(!stop.Contains("hs_eu5_lease") && !stop.Contains("add_morale") && !stop.Contains("add_food_percentage"), "no stale repetitions");
+        Check(!stop.Contains("hs_eu5_lease") && !stop.Contains("GetScriptedGui(") &&
+            !stop.Contains("add_morale") && !stop.Contains("add_food_percentage"), "no stale repetitions");
         Reject(() => new Eu5Widget("KOR'"), "country");
         Reject(() => new Eu5Widget("KOR\n"), "country trailing line");
         Reject(() => widget.Request(ticket, "B8", false, 0, Goods, "gold"), "unknown goods");
@@ -344,10 +346,94 @@ internal static class Eu5LinkTest
             .Single(section => section.Contains("name = \"hs_" + name + "\""));
     }
 
+    static void GrantDefinitions()
+    {
+        string session = Eu5Widget.Ticket();
+        string morale = Eu5Grants.Key(session, true, 0), food = Eu5Grants.Key(session, false, 5);
+        string both = Eu5Grants.Key(session, true, 5);
+        string[] keys = { morale, food, both, Eu5Grants.Key(session, true, 5.001m),
+            Eu5Grants.Key(Eu5Widget.Ticket(), true, 5) };
+        Check(keys.Distinct().Count() == keys.Length && keys.All(k => Regex.IsMatch(k, @"\A[a-z][a-z0-9_]*\z")),
+            "session, grant type and percentage identify distinct script-safe actions");
+        Check(both == Eu5Grants.Key(session, true, 5.000m) && both.Contains(session) &&
+            both.EndsWith("_5000", StringComparison.Ordinal), "canonical scaled food amount in name");
+        Reject(() => Eu5Grants.Key(session + "'", true, 0), "unsafe session name");
+        Reject(() => Eu5Grants.Key(session, false, 0), "no empty recurring action");
+        Reject(() => Eu5Grants.Key(session, true, -1), "negative food");
+        Reject(() => Eu5Grants.Key(session, false, 100.001m), "food limit");
+        Reject(() => Eu5Grants.Key(session, false, 5.0001m), "no key collision from rounding");
+        Reject(() => Eu5Grants.Definitions(session, "KOR }", 5), "unsafe scripted country");
+
+        string plain = Eu5Grants.Definitions(session, Tag, 0);
+        string all = Eu5Grants.Definitions(session, Tag, 5);
+        Structure(plain);
+        Structure(all);
+        var entries = Regex.Matches(all, @"(?ms)^([a-z0-9_]+) = \{.*?^\}").Cast<Match>()
+            .ToDictionary(m => m.Groups[1].Value, m => m.Value);
+        Check(entries.Count == 3 && entries[morale] == plain.TrimEnd() && entries.ContainsKey(food) &&
+            entries.ContainsKey(both), "morale only until food is configured");
+        Check(!all.Contains("error_log") && !all.Contains("ExecuteConsoleCommand") && !all.Contains("every_country"),
+            "scripted grants require no console calls, probes or country iteration");
+        foreach (var pair in entries)
+        {
+            string body = pair.Value;
+            Check(body.Contains("ai_is_valid = { always = no }") &&
+                body.Contains("root = { if = { limit = { " + Eu5Effects.Country(Tag) + " }"),
+                "single human country enforced inside every grant");
+            Check(Regex.Matches(body, "add_morale = 100").Count == (pair.Key == food ? 0 : 1) &&
+                Regex.Matches(body, @"change_province_food_percentage = 0\.05 ").Count == (pair.Key == morale ? 0 : 1) &&
+                Regex.Matches(body, @"add_food_percentage = 0\.05 ").Count == (pair.Key == morale ? 0 : 1),
+                "only the expected grants, once per eligible recipient");
+        }
+    }
+
+    const string PlayerScope = "(GuiScope.SetRoot(GetPlayer.MakeScope).End)";
+
+    static void CheckTick(string section, string session, bool morale, decimal food)
+    {
+        string action = "GetScriptedGui('" + Eu5Grants.Key(session, morale, food) + "').";
+        string trigger = section.Split('\n').Single(line => line.Contains("trigger_when"));
+        string grant = section.Split('\n').Single(line => line.Contains(".Execute(")).Trim();
+        Check(trigger.Contains(action + "IsValid" + PlayerScope) &&
+            grant == "on_start = \"[" + action + "Execute" + PlayerScope + "]\"" &&
+            grant.Contains(Eu5Grants.Invoke(session, morale, food)), "one ready scripted grant on the current player");
+        Check(trigger.Contains("Not(IsGamePaused)") && trigger.Contains("GetPlayer.GetTag,'KOR'") &&
+            trigger.Contains("GetPlayer.GetID") && trigger.Contains(session) &&
+            trigger.Contains("hs_eu5_request_hour") && trigger.Contains("hs_eu5_retired"), "running session only");
+        Check(!section.Contains("error_log") && !section.Contains("run ") && !section.Contains("ExecuteConsoleCommand") &&
+            !section.Contains("add_morale") && !section.Contains("add_food_percentage"),
+            "no console, inline effect or receipt on game clock ticks");
+    }
+
+    static void CheckActivation(Eu5Widget widget, string operation, bool morale, decimal food)
+    {
+        string ticket = Eu5Widget.Ticket();
+        string request = Widget(widget.Request(ticket, operation, morale, food, Goods), "request_" + ticket);
+        string trigger = request.Split('\n').Single(line => line.Contains("trigger_when"));
+        string key = Eu5Grants.Key(widget.Session, morale, food);
+        Check(trigger.Contains("GetScriptedGui('" + key + "').IsValid" + PlayerScope) &&
+            trigger.Contains("Not(GetVariableSystem.HasValue('hs_eu5_sent','" + ticket + "'))"),
+            "wait for the configured grant before first dispatch " + operation);
+        Check(request.Split('\n').Single(line => line.Contains("ExecuteConsoleCommand"))
+            .Contains("ExecuteConsoleCommand('run " + Eu5LinkFiles.RunFile(ticket) + "')") &&
+            !request.Contains(".Execute("), "the activation itself only runs the request file");
+        string script = Eu5Effects.Script(Tag, ticket, operation, operation == "A10" ? 1m : food);
+        Check(Regex.Matches(script, "add_morale").Count == (operation == "A10" ? 1 : 0) &&
+            Regex.Matches(script, "add_food_percentage").Count == (operation == "A11" ? 1 : 0) &&
+            Regex.Matches(script, "change_province_food_percentage").Count == (operation == "A11" ? 1 : 0),
+            "only a newly enabled effect gets an immediate grant " + operation);
+    }
+
     static void Repeats()
     {
         var widget = new Eu5Widget(Tag);
         string ticket = Eu5Widget.Ticket();
+        CheckActivation(widget, "A10", true, 0);
+        CheckActivation(widget, "A10", true, 5);
+        CheckActivation(widget, "A11", false, 5);
+        CheckActivation(widget, "A11", true, 5);
+        CheckActivation(widget, "configure", true, 25);
+        CheckActivation(widget, "configure", false, 25);
         string today = "GetVariableSystem.HasValue('hs_eu5_food_date',GetDateString)";
         string hour = "GetVariableSystem.HasValue('hs_eu5_morale_hour',GetDateStringWithHour)";
         string both = widget.Request(ticket, "configure", true, 5, Goods);
@@ -357,21 +443,14 @@ internal static class Eu5LinkTest
             !hourly.Contains("Not(" + today + ")") && hourly.Contains("Not(" + hour + ")"), "exclusive tick conditions");
         Check(daily.Contains("Set('hs_eu5_morale_hour',GetDateStringWithHour)") &&
             daily.Contains("Set('hs_eu5_food_date',GetDateString)"), "both clocks accounted for");
-        string command = daily.Split('\n').Single(line => line.Contains("ExecuteConsoleCommand("));
-        Check(command.Contains("add_morale") && command.Contains("add_food_percentage = 0.05"), "single midnight command");
-        Check(hourly.Contains("add_morale") && !hourly.Contains("add_food_percentage"), "hourly never adds supply");
-        foreach (string section in new[] { daily, hourly })
-        {
-            Check(section.Contains("Not(IsGamePaused)") && section.Contains(Eu5Effects.Country(Tag)), "running player only");
-            Check(!section.Contains("error_log") && !section.Contains("run ") && section.Contains("hs_eu5_request_hour") &&
-                section.Contains("hs_eu5_retired"), "autonomous game clock without probes");
-        }
+        CheckTick(daily, widget.Session, true, 5);
+        CheckTick(hourly, widget.Session, true, 0);
         string food = widget.Request(ticket, "configure", false, 25, Goods);
-        Check(!food.Contains("add_morale") && !food.Contains("hs_eu5_morale_hour") &&
-            Widget(food, "food").Contains("add_food_percentage = 0.25"), "only food");
+        Check(!food.Contains("hs_eu5_morale_hour") && !food.Contains("name = \"hs_morale\""), "only food");
+        CheckTick(Widget(food, "food"), widget.Session, false, 25);
         string morale = widget.Request(ticket, "A10", true, 0, Goods);
-        Check(!morale.Contains("food_percentage") && !morale.Contains("hs_eu5_food_date") &&
-            Widget(morale, "morale").Contains("add_morale"), "only morale");
+        Check(!morale.Contains("hs_eu5_food_date") && !morale.Contains("name = \"hs_food\""), "only morale");
+        CheckTick(Widget(morale, "morale"), widget.Session, true, 0);
         Reject(() => widget.Request(ticket, "pulse", true, 25, Goods), "no legacy heartbeat request");
         Check(!Eu5Effects.Script(Tag, ticket, "configure", 25).Contains("add_food_percentage"), "editing does not supply");
     }
@@ -745,14 +824,14 @@ internal static class Eu5LinkTest
             "only the dedicated temporary widget can expire");
         Eu5LinkFiles.Expire(window, session);
         string idle = File.ReadAllText(window);
-        Check(idle.Contains("hs_lost_" + session) && !idle.Contains("add_morale") &&
-            !idle.Contains("add_food_percentage") && !idle.Contains("hs_request_") &&
+        Check(idle.Contains("hs_lost_" + session) && !idle.Contains("GetScriptedGui(") && !idle.Contains("hs_request_") &&
             idle.Contains("hs_retire_") && idle.Contains("hs_lost_"), "expiry preserves cleanup but cannot repeat a grant");
         files.Restore(widget);
         files.ArmRepeats(session);
         files.Write(ticket, null, text);
         files.Restore();
-        Check(!File.ReadAllText(window).Contains("ExecuteConsoleCommand"), "normal disarm");
+        string disarmed = File.ReadAllText(window);
+        Check(!disarmed.Contains("ExecuteConsoleCommand") && !disarmed.Contains("GetScriptedGui("), "normal disarm");
     }
 
     // Exercise a real child process and the shipping timeout, not the
@@ -761,21 +840,68 @@ internal static class Eu5LinkTest
     {
         var widget = new Eu5Widget(Tag);
         string ticket = Eu5Widget.Ticket();
+        string recurring = Eu5Grants.Invoke(widget.Session, true, 100);
         files.ArmRepeats(widget.Session);
         files.Write(ticket, null, widget.Request(ticket, "A11", true, 100, Goods));
         using (var readLock = new FileStream(window, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             Thread.Sleep(12500);
             Check(!files.RenewRepeats(), "a late host must not revive expired payments");
-            Check(File.ReadAllText(window).Contains("add_morale"), "the test lock prevented replacement");
+            Check(File.ReadAllText(window).Contains(recurring), "the test lock prevented replacement");
         }
-        Check(SpinWait.SpinUntil(() => !File.ReadAllText(window).Contains("add_morale"), 6500),
+        Check(SpinWait.SpinUntil(() => !File.ReadAllText(window).Contains(recurring), 6500),
             "the guard retries when an active widget cannot be replaced");
         string inactive = File.ReadAllText(window);
-        Check(!inactive.Contains("add_food_percentage") && !inactive.Contains("hs_request_"),
+        Check(!inactive.Contains("GetScriptedGui(") && !inactive.Contains("hs_request_"),
             "the expired widget cannot grant or replay");
         files.Restore();
         Check(!File.ReadAllText(window).Contains("ExecuteConsoleCommand"), "cleanup recognizes guard-owned changes");
+    }
+
+    static void GrantFiles(string game, Func<Eu5LinkFiles> prepare)
+    {
+        string directory = Path.Combine(game, "in_game", "common", "scripted_guis");
+        string path = Path.Combine(directory, Eu5Grants.FileName);
+        string session = Eu5Widget.Ticket();
+        using (var files = prepare())
+            Reject(() => files.PrepareGrants(session, Tag, 10), "do not create a missing game directory");
+        Directory.CreateDirectory(directory);
+        byte[] saved;
+        using (var files = prepare())
+        {
+            Check(!File.Exists(path), "no grant file at startup");
+            Check(files.PrepareGrants(session, Tag, 0), "first activation requires registration");
+            Check(File.ReadAllText(path).EndsWith(Eu5Grants.Definitions(session, Tag, 0)), "first activation");
+            files.PrepareGrants(session, Tag, 100);
+            // Keep a lock that prevents rename and replacement on Windows.
+            using (var hold = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Check(!files.PrepareGrants(session, Tag, 100), "no re-registration at same percentage");
+                Check(!files.PrepareGrants(session, Tag, 0), "morale reuses registered actions");
+                Reject(() => files.PrepareGrants(session, Tag, 35), "locked edit");
+            }
+            foreach (int n in new[] { 25, 50, 5, 50 })
+                files.PrepareGrants(session, Tag, n);
+            string expected = Eu5Grants.Definitions(session, Tag, 50) + Eu5Grants.FoodEntries(session, Tag, 5);
+            Check(File.ReadAllText(path).EndsWith(expected) &&
+                !File.ReadAllText(path).Contains(Eu5Grants.Key(session, true, 25)), "only current and previous strength");
+            Reject(() => files.PrepareGrants(Eu5Widget.Ticket(), Tag, 25), "second session cannot replace actions");
+            saved = File.ReadAllBytes(path);
+        }
+        Check(!File.Exists(path), "remove grants on detach");
+        File.WriteAllBytes(path, saved);
+        using (var files = prepare()) Check(!File.Exists(path), "clean stale definitions from an interrupted session");
+        File.WriteAllText(path, "unrelated script");
+        using (var files = prepare())
+            Reject(() => files.PrepareGrants(session, Tag, 100), "preserve unrelated file");
+        Check(File.ReadAllText(path) == "unrelated script", "unrelated script survived");
+        File.Delete(path);
+        var changed = prepare();
+        changed.PrepareGrants(session, Tag, 100);
+        File.AppendAllText(path, "user changed");
+        Reject(() => changed.Dispose(), "refuse to remove changed actions");
+        Check(File.ReadAllText(path).EndsWith("user changed"), "changed actions retained");
+        File.Delete(path);
     }
 
     static void Files()
@@ -802,6 +928,7 @@ internal static class Eu5LinkTest
             Directory.CreateDirectory(folder);
             Directory.CreateDirectory(doc);
             LocationLog(doc).GetAwaiter().GetResult();
+            GrantFiles(game, prepare);
             using (var files = prepare()) SiteLossPoll(files);
             using (var files = prepare()) RepeatFiles(files, window);
             using (var files = prepare()) LockedExpiry(files, window);
@@ -876,6 +1003,7 @@ internal static class Eu5LinkTest
         Modifiers();
         Handshakes().GetAwaiter().GetResult();
         Commands();
+        GrantDefinitions();
         Repeats();
         MapSelection();
         LocalControlCap();
