@@ -93,7 +93,7 @@ namespace HEXSHIFT.Engine.Eu5
                     body = target == 0 ? Eu5LocalCap.Action(location, amount, session, receipt, editingSite) :
                         Eu5Stock.Action(id, amount, receipt, session);
                     break;
-                case "pulse": body = receipt("alive"); break;
+                case "configure": body = receipt("configured"); break;
                 case "release": body = Eu5Stock.Release(receipt, touched ?? new string[0], session); break;
                 case "stopped": body = receipt("off"); break;
                 case "A10":

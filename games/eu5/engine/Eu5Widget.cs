@@ -55,14 +55,13 @@ namespace HEXSHIFT.Engine.Eu5
             return "GetVariableSystem.Set('hs_eu5_" + key + "'," + value + ")";
         }
 
-        static void State(StringBuilder b, string name, string condition, IEnumerable<string> actions, string finish = null)
+        static void State(StringBuilder b, string name, string condition, IEnumerable<string> actions)
         {
             b.Append(" widget = {\n  name = \"hs_").Append(name)
                 .Append("\"\n  size = { 1 1 }\n  alwaystransparent = yes\n  state = {\n   name = \"hs_")
                 .Append(name).Append("\"\n   trigger_when = \"[").Append(condition).Append("]\"\n");
             foreach (string action in actions) b.Append("   on_start = \"[").Append(action).Append("]\"\n");
-            if (finish != null) b.Append("   on_finish = \"[").Append(finish).Append("]\"\n");
-            b.Append("   duration = ").Append(finish == null ? "0.1" : "12").Append("\n  }\n }\n");
+            b.Append("   duration = 0.1\n  }\n }\n");
         }
 
         string SameSession
@@ -70,42 +69,28 @@ namespace HEXSHIFT.Engine.Eu5
             get { return All(gate, Has("session", "'" + session + "'"), Has("player", "ToString_int32(GetPlayer.GetID)")); }
         }
 
-        string Tick(bool morale, decimal food, string pulse)
+        // Invoke previously registered actions from the game clock. Failed
+        // lookups must not consume a pending day or hour during a reload.
+        void Ticks(StringBuilder b, string id, bool morale, decimal food, Eu5Location site)
         {
-            string effects = morale ? Eu5Effects.Repeat("A10", 1) : "";
-            if (food > 0) effects += " " + Eu5Effects.Repeat("A11", food);
-            if (pulse != null) effects += " error_log = HX5_" + pulse + "_tick";
-            return "ExecuteConsoleCommand('effect if = { limit = { " + Eu5Effects.Country(tag) + " } " +
-                effects + " }')";
-        }
-
-        // EU5 rejects a second console command in the same frame. At midnight
-        // include morale in the supply action. If this is also a heartbeat,
-        // return its receipt from that very action instead of sending a ping.
-        string Ticks(StringBuilder b, string active, bool morale, decimal food, string pulse)
-        {
-            string prefix = pulse == null ? "" : "pulse_";
-            var pending = new List<string>();
-            if (pulse != null) pending.Add(Set("sent", "'" + pulse + "'"));
-            var done = new List<string>();
+            string active = All(SameSession, Has("sent", id), "Not(IsGamePaused)",
+                "Not(" + Has("request_hour", Hour) + ")", "Not(" + Has("retired", "'" + session + "'") + ")");
+            // A lost site's cleanup takes priority over an hourly grant.
+            // Defer it by one frame without consuming either game clock.
+            if (site != null)
+                active = All(active, "Or(" + Owned(site) + "," + Has("lost", id) + ")");
             if (food > 0)
             {
-                var daily = new List<string>(pending) { Set("food_date", Date) };
+                var daily = new List<string> { Set("food_date", Date) };
                 if (morale) daily.Add(Set("morale_hour", Hour));
-                daily.Add(Tick(morale, food, pulse));
+                daily.Add(Eu5Grants.Invoke(session, morale, food));
                 string today = Has("food_date", Date);
-                State(b, prefix + "food", All(active, "Not(" + today + ")"), daily);
+                State(b, "food", All(active, "Not(" + today + ")", Eu5Grants.Ready(session, morale, food)), daily);
                 active = All(active, today);
-                done.Add(today);
             }
             if (morale)
-            {
-                string now = Has("morale_hour", Hour);
-                State(b, prefix + "morale", All(active, "Not(" + now + ")"),
-                    new List<string>(pending) { Set("morale_hour", Hour), Tick(true, 0, pulse) });
-                done.Add(now);
-            }
-            return All(done.ToArray());
+                State(b, "morale", All(active, "Not(" + Has("morale_hour", Hour) + ")", Eu5Grants.Ready(session, true, 0)),
+                    new[] { Set("morale_hour", Hour), Eu5Grants.Invoke(session, true, 0) });
         }
 
         static string Selected(string key)
@@ -114,24 +99,50 @@ namespace HEXSHIFT.Engine.Eu5
             return "EqualTo_string(GoodsDetailsModeGetView.GetGoods.GetKey,'" + key + "')";
         }
 
-        void AppendRetirement(StringBuilder b, Eu5Location pending = null)
+        static string Owned(Eu5Location site)
+        {
+            string place = "GetLocationByKey('" + site.Tag + "')";
+            return All(place + ".GetOwner.IsPlayer", place + ".GetController.IsPlayer");
+        }
+
+        void AppendRetirement(StringBuilder b, Eu5Location pending = null, bool cleanup = true, string repeat = null)
         {
             // Run on the game's next frame, before the host tears down an
             // invalid connection. This is a cleanup-only operation.
             string stamp = "'" + session + "'";
+            var retire = new List<string> { Set("retired", stamp) };
+            if (cleanup) retire.Add("ExecuteConsoleCommand('run " + Eu5LinkFiles.RunFile(session) + "')");
             State(b, "retire_" + session, All(singlePlayer, Has("session", stamp),
-                "Not(EqualTo_string(GetPlayer.GetTag,'" + tag + "'))", "Not(" + Has("retired", stamp) + ")"),
-                new[] { Set("retired", stamp), "ExecuteConsoleCommand('run " + Eu5LinkFiles.RunFile(session) + "')" });
+                "Not(EqualTo_string(GetPlayer.GetTag,'" + tag + "'))", "Not(" + Has("retired", stamp) + ")"), retire);
+            if (repeat != null)
+                State(b, "player_changed_" + session, All(singlePlayer, Has("session", stamp),
+                    "EqualTo_string(GetPlayer.GetTag,'" + tag + "')",
+                    "Not(" + Has("player", "ToString_int32(GetPlayer.GetID)") + ")",
+                    "Not(" + Has("retired", stamp) + ")"), new[] { Set("retired", stamp) });
+            if (!cleanup) return;
             // Repeating supplies or morale can keep the request widget alive
             // after the first ON. Arm the watcher in that same request.
             Eu5Location site = ActiveSite ?? pending;
             if (site != null)
             {
-                string place = "GetLocationByKey('" + site.Tag + "')";
-                State(b, "lost_" + session, All(SameSession,
-                    "Not(" + All(place + ".GetOwner.IsPlayer", place + ".GetController.IsPlayer") + ")"),
-                    new[] { "ExecuteConsoleCommand('run " + Eu5LinkFiles.RunFile(session) + "')" });
+                var lost = new List<string>();
+                string condition = All(SameSession, "Not(" + Owned(site) + ")");
+                if (repeat != null)
+                {
+                    condition = All(condition, "Not(" + Has("lost", repeat) + ")");
+                    lost.Add(Set("lost", repeat));
+                }
+                lost.Add("ExecuteConsoleCommand('run " + Eu5LinkFiles.RunFile(session) + "')");
+                State(b, "lost_" + session, condition, lost);
             }
+        }
+
+        // A timeout may discard all request and repeat states, but must
+        // leave the country and selected-site cleanup states in place.
+        internal static string RepeatEnd(string session)
+        {
+            CheckTicket(session);
+            return "# HEXSHIFT end repeat " + session + "\n";
         }
 
         internal string Idle()
@@ -150,26 +161,26 @@ namespace HEXSHIFT.Engine.Eu5
                 pick || operation == "pick_location" || operation == "B8" || operation == "B6" || operation == "court_999";
             if (location != null && operation != "raise_control" && operation != "control_cap")
                 throw new ArgumentException("지점 적용 대상을 확인하세요.");
-            if (!Eu5Effects.Supports(operation) && !new[] { "hello", "release", "stopped", "pulse", "pick", "pick_location" }.Contains(operation))
+            if (!Eu5Effects.Supports(operation) && !new[] { "hello", "release", "stopped", "configure", "pick", "pick_location" }.Contains(operation))
                 throw new ArgumentException("지원하지 않는 연동 동작입니다.");
             var b = new StringBuilder();
             string id = "'" + ticket + "'";
             string condition = All(hello ? gate : SameSession, "Not(" + Has("sent", id) + ")");
             bool repeating = morale || food > 0;
-            if (operation == "pulse" && repeating)
-            {
-                string upToDate = Ticks(b, All(condition, "Not(IsGamePaused)"), morale, food, ticket);
-                condition = All(condition, "Or(IsGamePaused," + upToDate + ")");
-            }
+            if (repeating && (operation == "A10" || operation == "A11" || operation == "configure"))
+                condition = All(condition, Eu5Grants.Ready(session, morale, food));
             var actions = new List<string> { Set("sent", id) };
+            // Keep a user command and an automatic command out of the same
+            // frame. Leave the food date intact when editing its percentage.
+            if (repeating) actions.Add(Set("request_hour", Hour));
             if (hello)
             {
                 actions.Add(Set("session", "'" + session + "'"));
                 actions.Add(Set("player", "ToString_int32(GetPlayer.GetID)"));
             }
             // User actions must succeed through the corresponding .txt request.
-            Action<string, string> signal = (why, test) => State(b, why, test, new[] {
-                Set("sent", id), "ExecuteConsoleCommand('effect error_log = HX5_" + ticket + "_" + why + "')" });
+            Action<string, string> signal = (why, test) => State(b, why, test, new List<string>(actions) {
+                "ExecuteConsoleCommand('effect error_log = HX5_" + ticket + "_" + why + "')" });
             if (paused)
             {
                 signal("pause", All(condition, "Not(IsGamePaused)"));
@@ -211,15 +222,14 @@ namespace HEXSHIFT.Engine.Eu5
                 actions.Add("ExecuteConsoleCommand('run " + Eu5LinkFiles.RunFile(ticket) + "')");
                 State(b, "request_" + ticket, condition, actions);
             }
+            var pending = operation == "control_cap" ? location : null;
             if (repeating)
             {
-                // Expire in game if the controller stops renewing the lease.
-                State(b, "lease_" + ticket, All(SameSession, Has("sent", id)),
-                    new[] { Set("lease_hour", Hour), Set("lease", id) }, "GetVariableSystem.ClearIf('hs_eu5_lease'," + id + ")");
-                string active = All(SameSession, Has("lease", id), "Not(IsGamePaused)", "Not(" + Has("lease_hour", Hour) + ")");
-                Ticks(b, active, morale, food, null);
+                Ticks(b, id, morale, food, watchCountry ? ActiveSite ?? pending : null);
+                b.Append(RepeatEnd(session));
             }
-            if (watchCountry) AppendRetirement(b, operation == "control_cap" ? location : null);
+            if (watchCountry || repeating)
+                AppendRetirement(b, pending, watchCountry, repeating ? id : null);
             return Window(b.ToString());
         }
     }
