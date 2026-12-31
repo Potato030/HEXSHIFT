@@ -364,8 +364,8 @@ namespace HEXSHIFT.Engine
                 modifiers.Remove("control_cap");
                 Notice("최대 지배도 보정 해제", "소유권 또는 통제권 변경", false);
             }
-            if (Linked && link.NeedsRefresh)
-                await RefreshInternal();
+            if (Linked && !link.MaintainRepeats())
+                Notice("사기·식량 자동 지급 중지", "다시 사용할 기능을 켜세요.", true);
             if (session == null || profile == null || profile.ResourcesOnly || addresses.Count == 0)
                 return;
             try

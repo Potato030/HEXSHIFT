@@ -94,7 +94,7 @@ namespace HEXSHIFT.Engine.Eu5
             throw new ArgumentOutOfRangeException("amount");
         }
 
-        static string Remove(Part p)
+        static string Remove(Part p, bool sessionBound)
         {
             // Zero the exact strength we own and force recalculation while
             // paused. Never delete an existing or externally replaced effect.
@@ -103,7 +103,8 @@ namespace HEXSHIFT.Engine.Eu5
                 p.Owner + " } recalculate_immediately = yes }\n" +
                 "if = { limit = { " + p.Present + " } remove_country_modifier = " + p.Key + " }\n}\n" +
                 "if = { limit = { has_variable = " + p.Owner + " NOT = { " + p.Present + " } } remove_variable = " +
-                p.Owner + " if = { limit = { has_variable = " + p.Session + " } remove_variable = " + p.Session + " } }\n";
+                p.Owner + (sessionBound ? " if = { limit = { has_variable = " + p.Session + " } remove_variable = " +
+                    p.Session + " }" : "") + " }\n";
         }
 
         static string Add(Part p)
@@ -151,7 +152,7 @@ namespace HEXSHIFT.Engine.Eu5
             foreach (var p in Eu5Bonus.ById.Keys.SelectMany(id => Parts(id, 0)))
             {
                 string mark = SessionMark(p, nonce);
-                cleanup.Append(If(mark + " " + p.Owns, Remove(p), ""));
+                cleanup.Append(If(mark + " " + p.Owns, Remove(p, true), ""));
                 outstanding.Add("AND = { " + mark + " }");
             }
             string receipt = "error_log = HX5_" + session + "_";
@@ -168,7 +169,8 @@ namespace HEXSHIFT.Engine.Eu5
         {
             var pieces = Parts(id, amount);
             string safe = String.Join(" ", pieces.Select(p => "OR = { NOT = { " + p.Present + " } AND = { " + p.Owns + " } }"));
-            string remove = String.Concat(pieces.Select(Remove));
+            bool sessionBound = Eu5Bonus.ById.ContainsKey(id);
+            string remove = String.Concat(pieces.Select(p => Remove(p, sessionBound)));
             string empty = "NOR = { " + String.Join(" ", pieces.Select(p => p.Present)) + " }";
             string action = reply("off");
             if (amount != 0)
@@ -223,7 +225,7 @@ namespace HEXSHIFT.Engine.Eu5
                     // replacement, but don't report a successful cleanup of our pair.
                     bool bound = nonce != null && Eu5Bonus.ById.ContainsKey(id);
                     string mark = bound ? SessionMark(p, nonce) : p.Owns;
-                    cleanup.Append(bound ? If(mark, Remove(p), "") : Remove(p));
+                    cleanup.Append(bound ? If(mark, Remove(p, true), "") : Remove(p, false));
                     remaining.Add("AND = { " + mark + " }");
                 }
             }

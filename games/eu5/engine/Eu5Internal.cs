@@ -130,20 +130,6 @@ namespace HEXSHIFT.Engine
             }
         }
 
-        async Task RefreshInternal()
-        {
-            busy = true;
-            try { await link.Pulse(linkCancellation.Token); }
-            catch (OperationCanceledException) { }
-            catch (Exception e)
-            {
-                linkHint = "추가 기능을 사용하려면 다시 연결하세요.";
-                Log("EU5 pulse: " + e);
-                Notice("EU5 응답 없음", linkHint, true);
-            }
-            finally { busy = false; }
-        }
-
         public override async Task BeforeDisconnect()
         {
             if (link == null) return;

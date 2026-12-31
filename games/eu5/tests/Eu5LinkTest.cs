@@ -51,7 +51,7 @@ internal static class Eu5LinkTest
         Check(Eu5Effects.Scale("A13", .5m) == .005m, "population growth");
         Check(Eu5Effects.Scale("A11", 25) == .25m, "food ratio");
         Check(Eu5Link.ActionFor("A11", 25, 0) == "A11", "first food activation supplies immediately");
-        Check(Eu5Link.ActionFor("A11", 30, 25) == "pulse", "food edit uses the existing daily tick");
+        Check(Eu5Link.ActionFor("A11", 30, 25) == "configure", "food edit uses the existing daily tick");
         Check(Eu5Link.ActionFor("A11", 0, 25) == "stopped", "zero stops food without another grant");
         Check(Eu5Link.ActionFor("A10", 1, 25) == "A10", "morale remains independent of a food edit");
         Check(Eu5Effects.Scale("B8", 125) == 125, "goods units");
@@ -80,6 +80,10 @@ internal static class Eu5LinkTest
             Check(apply.Contains("occupied") && apply.Contains("unchecked") && apply.Contains("modifier:") &&
                 apply.Contains(" = scope:hs_expected_0") && apply.Contains("recalculate_immediately = yes"), "verify delta " + id);
             Check(!off.Contains("add_country_modifier") && off.Contains("log = off"), "disable " + id);
+            if (id.StartsWith("A"))
+                Check(!off.Contains("hexshift_session_") && !apply.Contains("hexshift_session_") &&
+                    !Eu5Stock.Release(log, new[] { id }, Eu5Widget.Ticket()).Contains("hexshift_session_"),
+                    "no nonexistent session keys for legacy modifiers " + id);
             foreach (var p in Eu5Stock.Parts(id, value))
             {
                 Check(apply.Contains("set_variable = { name = " + p.Owner + " value = " + Eu5Stock.Number(p.Size)), "record exact strength");
@@ -310,7 +314,7 @@ internal static class Eu5LinkTest
                 request.Contains("GetPlayer.GetTag,'KOR'"), "session checks " + id);
             Check(request.Contains("run " + Eu5LinkFiles.RunFile(ticket)) &&
                 request.Contains("Not(GetVariableSystem.HasValue('hs_eu5_sent'"), "one dispatch " + id);
-            Check(request.Contains("duration = 12") && request.Contains("ClearIf('hs_eu5_lease'") &&
+            Check(request.Contains(Eu5Widget.RepeatEnd(widget.Session)) && !request.Contains("hs_eu5_lease") &&
                 request.Contains("Not(IsGamePaused)") && request.Contains("GetDateStringWithHour"), "repeat lease");
             Check(request.Contains("_pause") == (id != "A10" && id != "A11"), "pause guard " + id);
             if (id == "B6") Check(effect.Contains("has_commander = no") && effect.Contains("every_navy") &&
@@ -346,40 +350,30 @@ internal static class Eu5LinkTest
         string ticket = Eu5Widget.Ticket();
         string today = "GetVariableSystem.HasValue('hs_eu5_food_date',GetDateString)";
         string hour = "GetVariableSystem.HasValue('hs_eu5_morale_hour',GetDateStringWithHour)";
-        string wait = "Not(GetVariableSystem.HasValue('hs_eu5_lease_hour',GetDateStringWithHour))";
-        string both = widget.Request(ticket, "pulse", true, 5, Goods);
+        string both = widget.Request(ticket, "configure", true, 5, Goods);
         Structure(both);
-        foreach (string prefix in new[] { "", "pulse_" })
+        string daily = Widget(both, "food"), hourly = Widget(both, "morale");
+        Check(daily.Contains("Not(" + today + ")") && hourly.Contains(today) &&
+            !hourly.Contains("Not(" + today + ")") && hourly.Contains("Not(" + hour + ")"), "exclusive tick conditions");
+        Check(daily.Contains("Set('hs_eu5_morale_hour',GetDateStringWithHour)") &&
+            daily.Contains("Set('hs_eu5_food_date',GetDateString)"), "both clocks accounted for");
+        string command = daily.Split('\n').Single(line => line.Contains("ExecuteConsoleCommand("));
+        Check(command.Contains("add_morale") && command.Contains("add_food_percentage = 0.05"), "single midnight command");
+        Check(hourly.Contains("add_morale") && !hourly.Contains("add_food_percentage"), "hourly never adds supply");
+        foreach (string section in new[] { daily, hourly })
         {
-            string daily = Widget(both, prefix + "food");
-            string hourly = Widget(both, prefix + "morale");
-            Check(daily.Contains("Not(" + today + ")") && hourly.Contains(today) &&
-                !hourly.Contains("Not(" + today + ")") && hourly.Contains("Not(" + hour + ")"), "exclusive tick conditions");
-            Check(daily.Contains("Set('hs_eu5_morale_hour',GetDateStringWithHour)") &&
-                daily.Contains("Set('hs_eu5_food_date',GetDateString)"), "both clocks accounted for");
-            string command = daily.Split('\n').Single(line => line.Contains("ExecuteConsoleCommand("));
-            Check(command.Contains("add_morale = 100") && command.Contains("change_province_food_percentage = 0.05") &&
-                command.Contains("add_food_percentage = 0.05"), "one daily command for both modes");
-            Check(hourly.Contains("add_morale") && !hourly.Contains("add_food_percentage"), "hourly never adds supply");
-            foreach (string section in new[] { daily, hourly })
-            {
-                bool ping = prefix != "";
-                Check(section.Contains("Not(IsGamePaused)") && section.Contains(Eu5Effects.Country(Tag)), "running player only");
-                Check(section.Contains("HX5_" + ticket + "_tick") == ping &&
-                    section.Contains("Set('hs_eu5_sent','" + ticket + "')") == ping, "only consume a pending heartbeat");
-                Check(section.Contains(wait) != ping, "separate lease start from repeat");
-            }
+            Check(section.Contains("Not(IsGamePaused)") && section.Contains(Eu5Effects.Country(Tag)), "running player only");
+            Check(!section.Contains("error_log") && !section.Contains("run ") && section.Contains("hs_eu5_request_hour") &&
+                section.Contains("hs_eu5_retired"), "autonomous game clock without probes");
         }
-        Check(Widget(both, "request_" + ticket).Contains("Or(IsGamePaused,And(" + today + "," + hour + "))"),
-            "normal ping only when paused or current");
-        string food = widget.Request(ticket, "pulse", false, 25, Goods);
+        string food = widget.Request(ticket, "configure", false, 25, Goods);
         Check(!food.Contains("add_morale") && !food.Contains("hs_eu5_morale_hour") &&
-            Widget(food, "pulse_food").Contains("add_food_percentage = 0.25"), "only food");
-        string morale = widget.Request(ticket, "pulse", true, 0, Goods);
+            Widget(food, "food").Contains("add_food_percentage = 0.25"), "only food");
+        string morale = widget.Request(ticket, "A10", true, 0, Goods);
         Check(!morale.Contains("food_percentage") && !morale.Contains("hs_eu5_food_date") &&
-            Widget(morale, "pulse_morale").Contains("add_morale"), "only morale");
-        string user = widget.Request(ticket, "A11", true, 25, Goods);
-        Check(!user.Contains("_tick") && !user.Contains("hs_pulse_"), "ordinary actions cannot acknowledge a heartbeat");
+            Widget(morale, "morale").Contains("add_morale"), "only morale");
+        Reject(() => widget.Request(ticket, "pulse", true, 25, Goods), "no legacy heartbeat request");
+        Check(!Eu5Effects.Script(Tag, ticket, "configure", 25).Contains("add_food_percentage"), "editing does not supply");
     }
 
     static string LocationRow(string ticket, string identifier)
@@ -501,10 +495,14 @@ internal static class Eu5LinkTest
         string first = widget.Request(ticket, "control_cap", true, 5, Goods, null, true, site);
         string place = "GetLocationByKey('" + site.Tag + "')";
         string watcher = "lost_" + session;
+        Check(Widget(first, "morale").Contains("Or(And(" + place) &&
+            Widget(first, "food").Contains("HasValue('hs_eu5_lost','" + ticket + "')") &&
+            Widget(first, watcher).Contains("Set('hs_eu5_lost','" + ticket + "')"),
+            "a lost site gets its own frame before the deferred midnight tick");
         widget.ActiveSite = site;
         var other = Eu5Location.Parse(LocationRow(ticket, "9661_qinhe") + ScanEnd(ticket), ticket);
         string elsewhere = widget.Request(ticket, "raise_control", false, 0, Goods, null, true, other);
-        foreach (string text in new[] { first, widget.Idle(), widget.Request(ticket, "pulse", true, 5, Goods, null, true), elsewhere })
+        foreach (string text in new[] { first, widget.Idle(), widget.Request(ticket, "configure", true, 5, Goods, null, true), elsewhere })
         {
             string loss = Widget(text, watcher);
             Check(loss.Contains("Not(And(" + place + ".GetOwner.IsPlayer," + place + ".GetController.IsPlayer))") &&
@@ -515,7 +513,7 @@ internal static class Eu5LinkTest
                 !loss.Contains("on_finish"), "reacquiring the site must not replay the boost");
         }
         widget.ActiveSite = null;
-        Check(!widget.Idle().Contains(watcher) && !widget.Request(ticket, "pulse", true, 5, Goods, null, true).Contains(watcher),
+        Check(!widget.Idle().Contains(watcher) && !widget.Request(ticket, "configure", true, 5, Goods, null, true).Contains(watcher),
             "other active effects cannot rearm an expired site");
 
         string retire = Eu5Stock.Retire(Tag, session);
@@ -624,10 +622,9 @@ internal static class Eu5LinkTest
         string inline = line.Replace(file, "").Replace("_on", "_pick_iron");
         Check(Eu5Link.Parse(inline, t) == "pick_iron", "selected good");
         string tick = inline.Replace("_pick_iron", "_tick");
-        Check(Eu5Link.Parse(tick, t, true) == "alive", "tick also acknowledges a heartbeat");
-        Check(Eu5Link.Parse(tick, t) == null && Eu5Link.Parse(line.Replace("_on", "_tick"), t, true) == null,
-            "tick cannot confirm user actions or come from a command file");
-        Reject(() => Eu5Link.Parse(tick + line.Replace("_on", "_alive"), t, true), "double heartbeat");
+        Check(Eu5Link.Parse(tick, t) == null && Eu5Link.Parse(line.Replace("_on", "_alive"), t) == null,
+            "ignore obsolete automatic check replies");
+        Eu5Link.CheckReply("configure", 25, "configured");
         Check(Eu5Link.Parse(line.Replace("_on", "_select"), t) == null, "file cannot select a good");
         Reject(() => Eu5Link.Parse(line + line, t), "duplicate receipt");
         Eu5Link.CheckReply("hello", 0, "ready");
@@ -730,6 +727,57 @@ internal static class Eu5LinkTest
         }
     }
 
+    static void RepeatFiles(Eu5LinkFiles files, string window)
+    {
+        var widget = new Eu5Widget(Tag) { ActiveSite = SelectedLocation() };
+        string session = widget.Session, ticket = Eu5Widget.Ticket();
+        string text = widget.Request(ticket, "A11", true, 100, Goods, null, true);
+        files.ArmRetirement(Tag, session);
+        files.ArmRepeats(session);
+        files.Write(ticket, null, text);
+        byte[] before = File.ReadAllBytes(window);
+        DateTime written = File.GetLastWriteTimeUtc(window);
+        for (int i = 0; i < 81; i++) Check(files.RenewRepeats(), "local renewal");
+        Eu5LinkFiles.Expire(window, Eu5Widget.Ticket());
+        Check(File.GetLastWriteTimeUtc(window) == written && File.ReadAllBytes(window).SequenceEqual(before),
+            "no update during continuous play, no other session can expire it");
+        Reject(() => Eu5LinkFiles.CheckRepeatPath(Path.Combine(Path.GetDirectoryName(window), "existing.gui")),
+            "only the dedicated temporary widget can expire");
+        Eu5LinkFiles.Expire(window, session);
+        string idle = File.ReadAllText(window);
+        Check(idle.Contains("hs_lost_" + session) && !idle.Contains("add_morale") &&
+            !idle.Contains("add_food_percentage") && !idle.Contains("hs_request_") &&
+            idle.Contains("hs_retire_") && idle.Contains("hs_lost_"), "expiry preserves cleanup but cannot repeat a grant");
+        files.Restore(widget);
+        files.ArmRepeats(session);
+        files.Write(ticket, null, text);
+        files.Restore();
+        Check(!File.ReadAllText(window).Contains("ExecuteConsoleCommand"), "normal disarm");
+    }
+
+    // Exercise a real child process and the shipping timeout, not the
+    // current EU5 process. Simulate a reader preventing replacement at expiry.
+    static void LockedExpiry(Eu5LinkFiles files, string window)
+    {
+        var widget = new Eu5Widget(Tag);
+        string ticket = Eu5Widget.Ticket();
+        files.ArmRepeats(widget.Session);
+        files.Write(ticket, null, widget.Request(ticket, "A11", true, 100, Goods));
+        using (var readLock = new FileStream(window, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Thread.Sleep(12500);
+            Check(!files.RenewRepeats(), "a late host must not revive expired payments");
+            Check(File.ReadAllText(window).Contains("add_morale"), "the test lock prevented replacement");
+        }
+        Check(SpinWait.SpinUntil(() => !File.ReadAllText(window).Contains("add_morale"), 6500),
+            "the guard retries when an active widget cannot be replaced");
+        string inactive = File.ReadAllText(window);
+        Check(!inactive.Contains("add_food_percentage") && !inactive.Contains("hs_request_"),
+            "the expired widget cannot grant or replay");
+        files.Restore();
+        Check(!File.ReadAllText(window).Contains("ExecuteConsoleCommand"), "cleanup recognizes guard-owned changes");
+    }
+
     static void Files()
     {
         int pid = System.Diagnostics.Process.GetCurrentProcess().Id;
@@ -755,6 +803,8 @@ internal static class Eu5LinkTest
             Directory.CreateDirectory(doc);
             LocationLog(doc).GetAwaiter().GetResult();
             using (var files = prepare()) SiteLossPoll(files);
+            using (var files = prepare()) RepeatFiles(files, window);
+            using (var files = prepare()) LockedExpiry(files, window);
             File.WriteAllText(playset, "playset");
             File.WriteAllText(source, "user");
             byte[] savedGui, savedReg, savedCommand;
@@ -816,6 +866,12 @@ internal static class Eu5LinkTest
 
     public static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == Eu5RepeatGuard.Mode)
+        {
+            Environment.ExitCode = Eu5RepeatGuard.WaitForExpiry();
+            return;
+        }
+        Eu5ClockTest.Run();
         PlayerActions(args[0]);
         Modifiers();
         Handshakes().GetAwaiter().GetResult();
