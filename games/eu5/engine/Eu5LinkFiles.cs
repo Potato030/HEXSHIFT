@@ -35,6 +35,8 @@ namespace HEXSHIFT.Engine.Eu5
         readonly string window, registry, scripts;
         readonly EventWaitHandle owner;
         FileStream retirement;
+        Eu5RepeatGuard guard;
+        string repeatSession;
         readonly Dictionary<string, byte[]> owned = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         bool madeRun, disposed;
 
@@ -97,6 +99,13 @@ namespace HEXSHIFT.Engine.Eu5
                 Require(Ours(previous));
             }
             byte[] bytes = Stamp(text);
+            if (previous == null || !bytes.SequenceEqual(previous))
+                Replace(path, previous, bytes);
+            owned[path] = bytes;
+        }
+
+        static void Replace(string path, byte[] previous, byte[] bytes)
+        {
             string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
@@ -111,12 +120,66 @@ namespace HEXSHIFT.Engine.Eu5
                     Require(Read(path).SequenceEqual(previous));
                     File.Replace(temp, path, null);
                 }
-                owned[path] = bytes;
             }
             finally
             {
                 if (File.Exists(temp)) File.Delete(temp);
             }
+        }
+
+        internal static void CheckRepeatPath(string path)
+        {
+            CheckPath(path);
+            Require(String.Equals(path, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) &&
+                path.EndsWith(Path.DirectorySeparatorChar + Path.Combine("game", "main_menu", "gui", Name + ".gui"),
+                    StringComparison.OrdinalIgnoreCase));
+        }
+
+        // Preserve only the already-generated cleanup states. A delayed
+        // expiry cannot edit the next session or a file edited by the user.
+        static byte[] WithoutRepeats(byte[] previous, string session)
+        {
+            string text = Encoding.UTF8.GetString(previous);
+            string marker = Eu5Widget.RepeatEnd(session);
+            int at = text.IndexOf(marker, StringComparison.Ordinal);
+            if (at < 0 || !text.EndsWith("}\n", StringComparison.Ordinal)) return null;
+            string tail = text.Substring(at + marker.Length);
+            return Stamp(Eu5Widget.Window(tail.Substring(0, tail.Length - 2)));
+        }
+
+        internal static void Expire(string path, string session)
+        {
+            CheckRepeatPath(path);
+            if (!File.Exists(path)) return;
+            var previous = Read(path);
+            if (!Ours(previous)) return;
+            var idle = WithoutRepeats(previous, session);
+            if (idle != null) Replace(path, previous, idle);
+        }
+
+        internal void ArmRepeats(string session)
+        {
+            if (guard != null)
+            {
+                Require(repeatSession == session && guard.Renew());
+                return;
+            }
+            guard = new Eu5RepeatGuard(window, session);
+            repeatSession = session;
+        }
+
+        internal bool RenewRepeats()
+        {
+            return guard != null && guard.Renew();
+        }
+
+        void RecognizeExpiry()
+        {
+            if (guard == null) return;
+            byte[] previous;
+            if (!owned.TryGetValue(window, out previous) || !File.Exists(window)) return;
+            var idle = WithoutRepeats(previous, repeatSession);
+            if (idle != null && Read(window).SequenceEqual(idle)) owned[window] = idle;
         }
 
         void Remove(string path)
@@ -246,7 +309,21 @@ namespace HEXSHIFT.Engine.Eu5
         }
 
         internal void Complete(string ticket) { Remove(Path.Combine(scripts, RunFile(ticket))); }
-        internal void Restore(Eu5Widget watch = null) { Put(window, watch == null ? Eu5Widget.Window("") : watch.Idle()); }
+        internal void Disarm()
+        {
+            if (guard == null) return;
+            Require(WithoutRepeats(owned[window], repeatSession) == null);
+            guard.Dispose();
+            guard = null;
+        }
+
+        internal void Restore(Eu5Widget watch = null)
+        {
+            RecognizeExpiry();
+            Put(window, watch == null ? Eu5Widget.Window("") : watch.Idle());
+            // Cancel only after the game no longer has an armed widget.
+            Disarm();
+        }
 
         public void Dispose()
         {
@@ -255,6 +332,7 @@ namespace HEXSHIFT.Engine.Eu5
             Exception failure = null;
             try
             {
+                try { RecognizeExpiry(); } catch (Exception e) { failure = e; }
                 if (retirement != null) retirement.Dispose();
                 // A changed file is left alone, without blocking cleanup of the
                 // remaining files. Never recursively remove a user directory.
@@ -267,7 +345,14 @@ namespace HEXSHIFT.Engine.Eu5
                         Directory.Delete(scripts, false);
                 }
             }
-            finally { owner.Dispose(); }
+            finally
+            {
+                try
+                {
+                    if (guard != null) guard.Close(!owned.ContainsKey(window));
+                }
+                finally { owner.Dispose(); }
+            }
             if (failure != null) throw failure;
         }
     }
