@@ -13,6 +13,7 @@ if (!$Game) {
     if ($LASTEXITCODE) { throw 'Host recovery tests failed to compile' }
     & "$Target\SessionRecoveryTests.exe"
     if ($LASTEXITCODE) { throw 'Host recovery tests failed' }
+    & "$PSScriptRoot\host\ModeKeys.test.ps1" -Target $Target
     & $compiler /nologo /codepage:65001 /platform:x64 /r:System.Web.Extensions.dll "/out:$Target\RuntimeReliabilityTests.exe" "$root\src\Games\SteamLibraries.cs" "$root\src\Protocol\StateFeed.cs" "$root\src\Protocol\LocalLog.cs" "$PSScriptRoot\RuntimeReliabilityTests.cs"
     if ($LASTEXITCODE) { throw 'Runtime tests failed to compile' }
     & "$Target\RuntimeReliabilityTests.exe"

@@ -17,7 +17,8 @@
     "test": "node --test tests/*.test.cjs && tsx --test src/*.test.ts",
     "package": "node scripts/package.cjs",
     "test:renderer": "tsx --test src/*.test.ts",
-    "test:main": "electron tests/main-smoke.cjs"
+    "test:main": "electron tests/main-smoke.cjs",
+    "test:modes": "electron tests/mode-smoke.cjs"
   },
   "dependencies": {
     "react": "19.3.1",

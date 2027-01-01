@@ -16,8 +16,6 @@ export function Dialogs(props: Workspace) {
     displayState,
     restoring,
     setReview,
-    working,
-    restore,
     keyFeature,
     run,
     setKeyFeature,
@@ -29,18 +27,12 @@ export function Dialogs(props: Workspace) {
       {section && controls && <Settings ctx={controls} section={section} close={() => setSection(null)} />}
       {review !== null && review === sessionId && displayState && (
         <Modal
-          title="저장한 모드"
+          title={props.modePage === 'load' ? '모드 불러오기' : '모드 내보내기'}
           onClose={() => {
             if (!restoring) setReview(null);
           }}
         >
-          <SavedReview
-            state={displayState}
-            working={working}
-            restoring={restoring}
-            close={() => setReview(null)}
-            restore={restore}
-          />
+          <SavedReview key={props.modePage} {...props} state={displayState} close={() => setReview(null)} />
         </Modal>
       )}
       {keyFeature && <HotkeyModal {...keyFeature} run={run} onClose={() => setKeyFeature(null)} />}

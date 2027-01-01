@@ -11,6 +11,9 @@ const tmp = identity.appIdentity(out);
 identity.appIdentity = () => tmp;
 identity.migrateSettings = () => {};
 app.setPath('userData', tmp.userData);
+const documents = path.join(out, 'documents');
+fs.mkdirSync(documents, { recursive: true });
+app.setPath('documents', documents);
 const { games } = require('../electron/game-catalog.cjs');
 const gameInfo = require('../electron/game-info.cjs');
 // A deterministic Steam library is the default. The opt-in check reads local files only.

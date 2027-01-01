@@ -28,6 +28,7 @@ const { registerPlay } = require('./play-ipc.cjs');
 const { registerUpdater } = require('./update-ipc.cjs');
 const { registerPreferences } = require('./preferences-ipc.cjs');
 const { registerGameTools } = require('./game-tools.cjs');
+const { registerModePresets } = require('./mode-ipc.cjs');
 let mainWindow,
   engine,
   lastState,
@@ -163,6 +164,7 @@ if (!app.requestSingleInstanceLock()) {
       });
       const exe = path.join(engineRoot, 'HEXSHIFT.Engine.exe');
       engine = new EngineClient(exe, ['--root', engineRoot, '--data', dataRoot], { cwd: engineRoot });
+      registerModePresets({ app, handle, state, engine, dialog, mainWindow, shell, closing: isClosing });
       engine.on('shutdownComplete', () => {
         if (!closing && !quitting) void safeClose();
       });
