@@ -920,12 +920,19 @@ app.whenReady().then(async()=>{
   await click('.titlebar-status [aria-label="일반 설정"]');
   await checkCleanView();
   await click('.settings-close button');
-  await click('[data-trigger=save]');
-  await verify("document.querySelector('.pop-save').innerText.includes('일회성') && !document.querySelector('.pop-save [role=switch]')","EU4 must not replay one-time effects");
-  await click('[data-trigger=save]');
+  async function checkFolderOnly(game) {
+    await click('[data-trigger=save]');
+    await verify("!!document.querySelector('.save-pill[aria-checked=false]:disabled') && " +
+      "[...document.querySelectorAll('.pop-save .menu-action')].map(b=>b.innerText.trim()).join('|')==='저장 폴더 열기' && " +
+      "!!document.querySelector('.pop-save .menu-action:enabled')",
+      game + ' must expose only its folder and never replay one-time or unsupported effects');
+    await click('[data-trigger=save]');
+  }
+  await checkFolderOnly('EU4');
   if(!await window.webContents.executeJavaScript(`document.querySelectorAll('[data-feature]').length===15 && document.body.innerText.includes('제독 무료 모집')`))throw new Error('EU4 feature list missing');
   await engine.request('selectGame',{game:'elden'});await pause(150);
   await checkArtwork('elden');
+  await checkFolderOnly('ELDEN RING');
   await verify("document.querySelectorAll('[data-feature] .pending-tag').length===32","Missing unimplemented labels");
   const stepped=(await engine.request('snapshot')).features.filter(row=>row.stepKeys);
   for(const id of new Set(stepped.map(row=>row.game))){
