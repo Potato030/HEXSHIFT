@@ -20,6 +20,8 @@ export function savedEffects(state: Snapshot | null) {
       available: !!(
         state.offline &&
         state.connected &&
+        !state.scanning &&
+        !state.resuming &&
         state.processId > 0 &&
         state.country &&
         f.ready &&
@@ -28,5 +30,15 @@ export function savedEffects(state: Snapshot | null) {
     }));
 }
 export function connectionId(state: Snapshot | null) {
-  return state?.connected ? [state.game, state.processId, state.country].join('/') : '';
+  return state?.connected && !state.scanning && !state.resuming
+    ? [state.game, state.processId, state.country].join('/') : '';
+}
+
+// Preserve only the review history during a retry. An interrupted connection
+// never authorizes restoring a mode until the host confirms it again.
+export function pendingReviewId(state: Snapshot | null, previous: string) {
+  if (!state?.processRunning || !state.offline || !(state.resuming || state.scanning)) return '';
+  const prefix = `${state.game}/${state.processId}/`;
+  return previous.startsWith(prefix) && (!state.country || previous === prefix + state.country)
+    ? previous : '';
 }

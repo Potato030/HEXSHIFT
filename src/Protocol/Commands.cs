@@ -113,6 +113,9 @@ namespace HEXSHIFT.Engine
                         settings.Offline = Bool(p, "offline", settings.Offline);
                         await Connect();
                         break;
+                    case "retryLink":
+                        await RetryLink(Str(p, "game"), Num(p, "processId"), Str(p, "country"));
+                        break;
                     case "connectWhenReady":
                     {
                         RequireIdle();

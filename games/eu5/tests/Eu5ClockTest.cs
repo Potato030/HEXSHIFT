@@ -189,6 +189,24 @@ internal static class Eu5ClockTest
             Expect(48, false, false, 0);
         }
 
+        internal void RetainedWindow()
+        {
+            Install("hello", false, 0);
+            var oldHello = states;
+            Install("A11", false, 25);
+            var oldGrant = states;
+            Install("stopped", false, 0);
+            var last = states;
+            // Simulate EU5 retaining two superseded GUI objects. Neither may
+            // send its run command again or resurrect a retired timer.
+            for (int i = 0; i < 8; ++i)
+                foreach (var previous in new[] { oldHello, oldGrant, last })
+                {
+                    states = previous;
+                    Expect(24 + i, false, false, 0);
+                }
+        }
+
         internal void Guards()
         {
             foreach (string key in inputs.Keys.ToArray())
@@ -213,6 +231,7 @@ internal static class Eu5ClockTest
 
     internal static void Run()
     {
+        new Clock().RetainedWindow();
         // EU5 supports daily and two-hour ticks. Also stress every individual hour.
         foreach (int step in new[] { 24, 2, 1 })
         foreach (bool paused in new[] { false, true })

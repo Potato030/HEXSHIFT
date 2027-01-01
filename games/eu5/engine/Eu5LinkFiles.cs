@@ -11,9 +11,12 @@ namespace HEXSHIFT.Engine.Eu5
 {
     // Only temporary HEXSHIFT files are created. The playset and the
     // game's own widgets and scripted actions are left intact.
-    internal sealed class Eu5LinkFiles : IDisposable
+    internal sealed partial class Eu5LinkFiles : IDisposable
     {
-        internal const string Name = "hexshift_link_probe";
+        // Keep this window distinct from clients whose only entry point was
+        // a registration file present during the game's initial load.
+        internal const string Name = "hexshift_eu5_runtime";
+        const string PreviousName = "hexshift_link_probe";
         const string Prefix = "\uFEFF# HEXSHIFT EU5 temporary v1 ";
         const string CountryFile = "a8640f3d59b1d4c1c5514f213640c3ef9a49e6eaac2b35cec0bf17b464e6f8f2";
         const string DefaultsFile = "8d5bd3339e822b90a3095e5a8487a6f5b1a4b7e6d75dce698479958cac3b1a81";
@@ -289,6 +292,16 @@ namespace HEXSHIFT.Engine.Eu5
             {
                 if (File.Exists(window)) Require(Ours(Read(window)));
                 if (File.Exists(registry)) Require(Ours(Read(registry)));
+                RecoverWindow(content);
+                // An interrupted older client may have left inert files. The
+                // shared process lease must be acquired before retiring them.
+                foreach (string path in new[] { Path.Combine(gui, PreviousName + ".gui"),
+                    Path.Combine(gui, "scripted_widgets", PreviousName + ".txt") })
+                {
+                    if (!File.Exists(path)) continue;
+                    byte[] old = Read(path);
+                    if (Ours(old)) { owned[path] = old; Remove(path); }
+                }
                 if (!Directory.Exists(scripts))
                 {
                     Directory.CreateDirectory(scripts);

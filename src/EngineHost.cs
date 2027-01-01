@@ -87,8 +87,11 @@ namespace HEXSHIFT.Engine
                     if (settingsFile.Blocked && keyClock.ElapsedMilliseconds >= nextSettingsRead)
                         RetrySettings();
                     RefreshProcess();
-                    if (!fixture && !busy && !scanning && !draining && Active.Connected)
-                        await Active.Poll();
+                    if (!fixture && !busy && !scanning && !draining && !shuttingDown)
+                    {
+                        if (recovery != null) await ResumeAfterLoad(keyClock.ElapsedMilliseconds);
+                        else if (Active.Connected) await Active.Poll();
+                    }
                     EmitState();
                 }
                 catch (Exception ex)
@@ -250,6 +253,7 @@ namespace HEXSHIFT.Engine
                 holdTimer.Dispose();
                 heldKey.Stop();
                 UnregisterKeys();
+                InvalidateConnection();
                 foreach (var module in catalog.Modules.Values)
                     module.Dispose();
                 if (selected != null)

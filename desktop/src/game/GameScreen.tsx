@@ -206,7 +206,8 @@ export function GameScreen({
           ) : (
             <Icon name="link" size={13} />
           )}
-          {progress ? playHint(progress) : snapshot?.message || snapshot?.status || '연결 대기'}
+          {progress ? playHint(progress) : snapshot?.resuming ? connection.label :
+            snapshot?.message || snapshot?.status || '연결 대기'}
         </span>
       </footer>
     </>

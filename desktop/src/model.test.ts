@@ -74,11 +74,13 @@ test('numpad key is distinct from number row and modifier restrictions remain', 
   assert.equal(hotkeyFromEvent({ ...event, metaKey: true }), null);
 });
 test('engine failure removes readiness without pretending active effects were reverted', () => {
-  const snapshot = { connected: true, busy: true, scanning: true, features: [{ id: 'A11', ready: true, enabled: true }] } as Snapshot;
+  const snapshot = { connected: true, busy: true, scanning: true, resuming: true, canRetryLink: true, features: [{ id: 'A11', ready: true, enabled: true }] } as Snapshot;
   const next = disconnectedSnapshot(snapshot, 'engine stopped');
   assert.equal(next.connected, false);
   assert.equal(next.busy, false);
   assert.equal(next.scanning, false);
+  assert.equal(next.resuming, false);
+  assert.equal(next.canRetryLink, false);
   assert.equal(next.features[0].ready, false);
   assert.equal(next.features[0].enabled, true);
   assert.equal(next.message, 'engine stopped');
