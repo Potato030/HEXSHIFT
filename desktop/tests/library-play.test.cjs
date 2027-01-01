@@ -25,8 +25,10 @@ test('only the selected library game is queried using fixed Windows tools', asyn
 test('running, concurrently starting and newly launched library games only open once', async () => {
   for (const id of ['steam_294100', 'ms_jigsaw', 'bsg_eft']) {
     let now = 100, running = false, count = 0;
+    const played = [];
     const play = createLibraryPlay({
       now: () => now, locked: () => false, running: async () => running,
+      onPlayed: game => played.push(game),
       prepare: async () => async () => { count++; }
     });
     await Promise.all([play.start(id), play.start(id)]);
@@ -34,12 +36,15 @@ test('running, concurrently starting and newly launched library games only open 
     assert.equal(count, 1);
     running = true;
     assert.equal(await play.status(id), 'running');
+    assert.deepEqual(played, [id]); // status polling and duplicates are not plays
     assert.equal(await play.start(id), 'running');
+    assert.deepEqual(played, [id, id]);
     assert.equal(count, 1);
     running = false;
     assert.equal(await play.status(id), 'idle');
     assert.equal(await play.start(id), 'opening');
     assert.equal(count, 2);
+    assert.deepEqual(played, [id, id, id]);
     now += 30001;
     assert.equal(await play.status(id), 'idle');
   }
@@ -47,15 +52,19 @@ test('running, concurrently starting and newly launched library games only open 
 
 test('a launch-only game starting during path lookup skips the launch, and errors release the lock', async () => {
   let running = false;
+  const played = [];
   const play = createLibraryPlay({
     locked: () => false, running: async () => running,
+    onPlayed: id => played.push(id),
     prepare: async () => { running = true; return assert.fail; }
   });
   assert.equal(await play.start('ms_jigsaw'), 'running');
   const failed = createLibraryPlay({
     locked: () => false, running: async () => false,
+    onPlayed: id => played.push(id),
     prepare: async () => async () => { throw Error('launch failed'); }
   });
   await assert.rejects(failed.start('bsg_eft'), /launch failed/);
   assert.equal(await failed.status('bsg_eft'), 'idle');
+  assert.deepEqual(played, ['ms_jigsaw']);
 });

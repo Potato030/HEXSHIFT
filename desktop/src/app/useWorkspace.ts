@@ -68,7 +68,9 @@ export function useWorkspace() {
     busy,
     !options || settingsOpen || !!keyFeature || leadersOpen || helpOpen,
     run,
-    showNotice
+    showNotice,
+    options,
+    change
   );
   const { sessionId, working, restoring, review, setReview } = modes;
   const { sessions, clearSessions } = useSessions(game, sessionId);

@@ -1,13 +1,17 @@
 'use strict';
 
-const { isTrainer } = require('./game-catalog.cjs');
+const { games, isTrainer, knownGame } = require('./game-catalog.cjs');
 const { createModeFiles } = require('./mode-files.cjs');
 const { createModeCodec } = require('./mode-codec.cjs');
 
-function validValue(feature, number) {
+function persistent(feature) {
   return feature.mode === 'external' && feature.targets == null &&
-    Number.isFinite(number) && number >= feature.min && number <= feature.max &&
-    (feature.kind === 'toggle' ? number === 0 || number === 1 : feature.kind === 'modifier' && number !== 0);
+    (feature.kind === 'toggle' || feature.kind === 'modifier');
+}
+
+function validValue(feature, number) {
+  return persistent(feature) && Number.isFinite(number) && number >= feature.min && number <= feature.max &&
+    (feature.kind === 'toggle' ? number === 0 || number === 1 : number !== 0);
 }
 
 function exportValues(snapshot, source, selection) {
@@ -28,43 +32,71 @@ function exportValues(snapshot, source, selection) {
   return Object.fromEntries(entries);
 }
 
-function registerModePresets({ app, handle, state, engine, dialog, mainWindow, shell, closing }) {
+function registerModePresets({ app, handle, state, engine, dialog, mainWindow, shell, closing, log }) {
   const codec = createModeCodec((method, params) => engine.request(method, params));
-  const files = createModeFiles(app.getPath('documents'), codec);
-  function current(game) {
+  let extraTitles = new Map(), files;
+  const titleForGame = (id) => games[id]?.title ?? extraTitles.get(id);
+  titleForGame.ids = () => [...Object.keys(games), ...extraTitles.keys()];
+  function store() {
+    return files ??= createModeFiles(app.getPath('documents'), codec, titleForGame);
+  }
+  function selected(game) {
     const snapshot = state();
-    if (closing() || !isTrainer(game) || game !== snapshot?.game) throw Error('현재 게임을 확인하세요.');
+    if (closing() || !knownGame(game) || game !== snapshot?.game) throw Error('현재 게임을 확인하세요.');
     return snapshot;
   }
+  function presetGame(game) {
+    const snapshot = selected(game);
+    if (!isTrainer(game) || !snapshot.features.some((f) => f.game === game && persistent(f)))
+      throw Error('이 게임에서 저장할 수 있는 지속 기능이 없습니다.');
+    return snapshot;
+  }
+  async function currentFolder(game, verify) {
+    verify(game);
+    const folder = await store().folder(game);
+    verify(game);
+    return folder;
+  }
   handle('modes:list', async (game) => {
-    current(game);
-    return files.list(game);
+    presetGame(game);
+    return store().list(game);
   });
   handle('modes:open', async (game, name) => {
-    current(game);
-    return files.open(game, name);
+    presetGame(game);
+    return store().open(game, name);
   });
   handle('modes:import', async (game) => {
-    current(game);
     const choice = await dialog.showOpenDialog(mainWindow, {
-      title: '모드 파일 불러오기', defaultPath: await files.folder(), properties: ['openFile'],
+      title: '모드 파일 불러오기', defaultPath: await currentFolder(game, presetGame), properties: ['openFile'],
       filters: [{ name: 'HEXSHIFT 모드', extensions: ['hxm'] }],
     });
     if (choice.canceled) return null;
-    return files.importFile(game, choice.filePaths[0], ({ values }) => {
-      const supported = current(game).features.some((f) =>
+    return store().importFile(game, choice.filePaths[0], ({ values }) => {
+      const supported = presetGame(game).features.some((f) =>
         f.game === game && Object.hasOwn(values, f.id) && validValue(f, values[f.id]));
       if (!supported) throw Error('이 게임에서 불러올 수 있는 지속 기능이 없습니다.');
     });
   });
   handle('modes:save', async (preset, source) => {
     const { game, name, values } = preset || {};
-    return files.save(game, name, exportValues(current(game), source, values));
+    const checked = exportValues(presetGame(game), source, values);
+    return store().save(game, name, checked);
   });
-  handle('modes:folder', async () => {
-    const error = await shell.openPath(await files.folder());
+  handle('modes:folder', async (game) => {
+    const error = await shell.openPath(await currentFolder(game, selected));
     if (error) throw Error('모드 폴더를 열 수 없습니다.');
   });
+  return {
+    // Titles come from the main process's library, never a renderer-supplied path.
+    onLibrary(entries) {
+      extraTitles = new Map(entries.map(({ id, title }) => [id, title]));
+    },
+    async onPlayed(game) {
+      // A missing or read-only Documents directory must not interrupt Play.
+      try { await store().played(game); }
+      catch (error) { log?.('Mode folder (' + game + '): ' + error.message); }
+    },
+  };
 }
 
 module.exports = { registerModePresets };

@@ -38,12 +38,13 @@ async function libraryRunning(id, exec = execFile) {
   }
 }
 
-function createLibraryPlay({ prepare, locked, running = libraryRunning, now = Date.now }) {
+function createLibraryPlay({ prepare, locked, running = libraryRunning, onPlayed, now = Date.now }) {
   const checking = new Set();
   const pending = new Map();
-  async function inspect(id) {
+  async function inspect(id, onRunning) {
     if (await running(id)) {
       pending.delete(id);
+      void onRunning?.(id);
       return 'running';
     }
     if (pending.get(id) > now()) return 'opening';
@@ -55,13 +56,14 @@ function createLibraryPlay({ prepare, locked, running = libraryRunning, now = Da
     if (checking.has(id)) return 'opening';
     checking.add(id);
     try {
-      const initial = await inspect(id);
+      const initial = await inspect(id, onPlayed);
       if (initial !== 'idle') return initial;
       const launch = await prepare(id);
-      const latest = await inspect(id);
+      const latest = await inspect(id, onPlayed);
       if (latest !== 'idle') return latest;
       if (locked()) throw Error('게임 실행이 취소되었습니다.');
       await launch();
+      void onPlayed?.(id);
       // Store launchers can return before the game reaches the running state.
       pending.set(id, now() + 30000);
       return 'opening';

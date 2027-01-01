@@ -46,15 +46,15 @@ export function sameValues(a: Record<string, number>, b: Record<string, number>)
     Object.entries(a).every(([key, value]) => Object.hasOwn(b, key) && value === b[key]);
 }
 
-export function loadChoices(state: Snapshot, files: ModePreset[]) {
+export function loadChoices(state: Snapshot, files: ModePreset[], last?: string) {
   const remembered = exportValues(state, 'saved');
   const choices = files.filter((file) => file.game === state.game)
     .map((file) => ({ name: file.name, values: file.values, file: file.name }));
-  if (!Object.keys(remembered).length) return choices;
-  // A saved file matching local memory already represents the same choice.
-  // Preserve every named file, even when several have the same effects.
-  const match = choices.findIndex((item) => sameValues(item.values, remembered));
-  if (match < 0) return [{ name: '최근 기억한 설정', values: remembered, file: null }, ...choices];
+  // Prefer a confirmed load over timestamps. When the file is missing,
+  // keep the library's newest-first order. Retain legacy data for export.
+  if (!choices.length && Object.keys(remembered).length)
+    return [{ name: '최근 기억한 설정', values: remembered, file: null }];
+  const match = choices.findIndex((item) => item.name === last);
   if (match > 0) choices.unshift(...choices.splice(match, 1));
   return choices;
 }

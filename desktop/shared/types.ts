@@ -85,6 +85,7 @@ export type DesktopOptions = {
   mutedToasts: GameId[];
   favorites: string[];
   localGames: GameId[];
+  modeProfiles?: Partial<Record<GameId, { enabled?: boolean; last?: string }>>;
   customFiles: Partial<Record<GameId, string>>;
   libraryLayout: 'list' | 'grid';
   librarySort: 'recent' | 'title';
@@ -144,7 +145,7 @@ export interface HEXSHIFTBridge {
     open(game: GameId, name: string): Promise<ModePreset>;
     importFile(game: GameId): Promise<ModePreset | null>;
     save(preset: ModePreset, source: ModeSource): Promise<ModePreset>;
-    folder(): Promise<void>;
+    folder(game: GameId): Promise<void>;
   };
   libraryInfo(): Promise<LibraryInfo>;
   playExtra(id: string): Promise<LibraryPlayStatus>;
