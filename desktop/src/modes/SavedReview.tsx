@@ -9,7 +9,7 @@ import { modeError } from './useSavedModes';
 import './presets.css';
 
 type Props = Pick<Workspace, 'modePage' | 'modeLibrary' | 'modeLoadError' | 'refreshModes' |
-  'working' | 'restoring' | 'restore' | 'savePreset'> & {
+  'working' | 'restoring' | 'restore' | 'savePreset' | 'lastModeName'> & {
   state: Snapshot;
   close: () => void;
 };
@@ -30,7 +30,7 @@ const bridge = window.hexshift?.modePresets;
 
 export function SavedReview({
   modePage, modeLibrary, modeLoadError, refreshModes, state, working, restoring, close,
-  restore, savePreset,
+  restore, savePreset, lastModeName,
 }: Props) {
   const exporting = modePage === 'export';
   const [current, select] = useState<string>();
@@ -42,7 +42,7 @@ export function SavedReview({
   const loading = !exporting && !modeLibrary;
   const choices: Choice[] = exporting
     ? exportChoices(state)
-    : loadChoices(state, modeLibrary?.presets ?? []);
+    : loadChoices(state, modeLibrary?.presets ?? [], lastModeName);
   const key = (item: Choice) => item.file ? 'file:' + item.file : item.source ?? 'saved';
   const first = !exporting && state.connected
     ? choices.find((item) => modeRows(state, item.values).some((row) => row.available))
@@ -96,8 +96,9 @@ export function SavedReview({
     <div className="mode-library" data-page={modePage} aria-busy={busy || loading}>
       <div className="mode-context">
         <span>{titleFor(state.game)}{state.connected && state.country ? ' · ' + state.country : ''}</span>
-        <button className="mode-folder" disabled={busy} onClick={() => void action(bridge.folder)}>
-          <Icon name="folder" size={15} />문서 / HEXSHIFT
+        <button className="mode-folder" disabled={busy} aria-label="저장 폴더 열기"
+          onClick={() => void action(() => bridge.folder(state.game))}>
+          <Icon name="folder" size={15} />저장 폴더 열기
         </button>
       </div>
       {exporting && (
@@ -124,7 +125,7 @@ export function SavedReview({
             {choices.map((item) => (
               <button key={key(item)} type="button" className="mode-choice" disabled={busy || loading}
                 aria-pressed={selected === item} onClick={() => choose(key(item))}>
-                <Icon name={item.file ? 'file' : item.source === 'active' ? 'bolt' : 'clock'} size={16} />
+                <Icon name={item.file ? (item.file === lastModeName ? 'clock' : 'file') : item.source === 'active' ? 'bolt' : 'clock'} size={16} />
                 <span>{item.name}</span>
                 <small>{Object.keys(item.values).length}</small>
               </button>

@@ -41,12 +41,15 @@ test('only the current game is offered and local memory does not duplicate a nam
     { game: 'eu5', name: '전쟁', values: { speed: 20, morale: 0 } },
     { game: 'eu5', name: '백업', values: { morale: 0, speed: 20 } },
   ];
-  const names = () => loadChoices(s, files).map(item => item.name);
+  const names = (last?: string) => loadChoices(s, files, last).map(item => item.name);
   assert.deepEqual(names(), ['훈련', '전쟁', '백업']);
   s.settings.savedModes = { morale: 0, speed: 20 };
-  assert.deepEqual(names(), ['전쟁', '훈련', '백업']);
+  assert.deepEqual(names('전쟁'), ['전쟁', '훈련', '백업']);
+  assert.deepEqual(names('백업'), ['백업', '훈련', '전쟁']);
+  assert.deepEqual(names('다른 게임'), ['훈련', '전쟁', '백업']);
   s.settings.savedModes = { speed: 20 };
-  assert.deepEqual(names(), ['최근 기억한 설정', '훈련', '전쟁', '백업']);
+  assert.deepEqual(names('삭제된 파일'), ['훈련', '전쟁', '백업']);
+  assert.equal(loadChoices(s, [])[0].name, '최근 기억한 설정');
 });
 
 test('rejects unknown and invalid rows and blocks held or already active effects', () => {

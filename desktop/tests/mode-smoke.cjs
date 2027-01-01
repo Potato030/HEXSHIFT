@@ -25,7 +25,7 @@ app.setPath('userData', profile);
 app.setPath('sessionData', profile);
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 const docs = path.join(output, 'Documents');
-const folder = path.join(docs, 'HEXSHIFT');
+const folder = path.join(docs, 'HEXSHIFT', 'Europa Universalis V');
 const engines = [];
 function fixture(id) {
   const instance = new EngineClient(path.join(bin, 'HEXSHIFT.Engine.exe'),
@@ -79,12 +79,12 @@ async function main() {
   win.webContents.on('console-message', e => { if (e.level === 'error' || e.level === 3) errors.push(e.message); });
   const picker = [];
 
-  let scans = 0;
+  let scans = 0, openedFolders = 0;
   registerModePresets({
     app: { getPath: id => { assert.equal(id, 'documents'); return docs; } },
     handle: (name, fn) => bindings(name, (...args) => { if (name === 'modes:list') ++scans; return fn(...args); }),
     state: () => state, engine, mainWindow: win, closing: () => false,
-    shell: { openPath: async p => { assert.equal(p,folder); return ''; } },
+    shell: { openPath: async p => { assert.equal(p,folder); ++openedFolders; return ''; } },
     dialog: { showOpenDialog: async () => ({ canceled: !picker.length, filePaths: picker.splice(0,1) }) },
   });
   bindings('engine:request', (method, params) => {
@@ -109,9 +109,14 @@ async function main() {
   await win.loadFile(path.join(root, 'dist/index.html'));
   await win.webContents.insertCSS('*, *::before, *::after { animation: none !important; transition: none !important; }');
   await test("!!document.querySelector('[data-trigger=save]')");
+  assert.equal(fs.existsSync(folder), false);
+  assert.equal(await js("document.querySelector('.save-pill').getAttribute('aria-checked')"), 'true');
   await click('[data-trigger=save]');
   await capture('menu');
-  await click('.pop-save .menu-action:nth-of-type(2)');
+  await click('.pop-save .menu-action:nth-of-type(3)');
+  assert.equal(openedFolders,1);
+  await click('[data-trigger=save]');
+  await click('.pop-save .menu-action:first-of-type');
   await test("document.querySelectorAll('.saved-review input:checked').length===3");
   await js("(()=>{let f=document.querySelector('.mode-filename input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(f,'고려 전쟁'); f.dispatchEvent(new Event('input',{bubbles:true}))})()");
   await capture('export');
@@ -126,6 +131,10 @@ async function main() {
   assert.deepEqual((await otherKeys.decode(bytes)).values,values);
   // External file detection must work with memory disabled and a profile
   // containing only one-time input, unrelated games, or damaged files.
+  await click('.save-pill');
+  await test("document.querySelector('.save-pill').getAttribute('aria-checked')==='false'");
+  assert.deepEqual(state.settings.savedModes,values);
+  assert.deepEqual(fs.readFileSync(file),bytes);
   state.settings.savedModes = null;
   const home = createModeCodec((method, params) => engine.request(method, params));
   fs.writeFileSync(path.join(folder, 'Victoria.hxm'), await home.encode({
@@ -134,6 +143,14 @@ async function main() {
   Object.assign(state, { connected:true, processId:12345, country:'KOR', processRunning:true, scanning:false });
   for (const f of state.features.filter(f=>f.game==='eu5')) f.ready=true;
   await emit();
+  assert.equal(scans,0);
+  assert.equal(await js("!!document.querySelector('.mode-library')"),false);
+  await click('.save-pill');
+  await test("document.querySelector('.save-pill').getAttribute('aria-checked')==='true'");
+  await emit();
+  assert.equal(await js("!!document.querySelector('.mode-library')"),false);
+  state.connected=false;await emit();
+  state.connected=true;await emit();
   await test("document.querySelectorAll('.saved-review input:checked').length===3");
   assert.equal(await js("document.querySelectorAll('.mode-choice').length"),1);
   await capture('load');
@@ -145,7 +162,7 @@ async function main() {
   await emit();
   assert.equal(await js("!!document.querySelector('.mode-library')"),false);
   await click('[data-trigger=save]');
-  await click('.pop-save .menu-action');
+  await click('.pop-save .menu-action:nth-of-type(2)');
   await test("document.querySelectorAll('.mode-choice').length===1");
   const external = path.join(output, '다른 PC에서 보낸 설정.hxm');
   fs.writeFileSync(external, await otherKeys.encode({
@@ -164,6 +181,7 @@ async function main() {
   await click('.review-actions .primary');
   await test("!!document.querySelector('.mode-feedback [role=alert]')");
   assert.deepEqual(requests,[]);
+  assert.equal(preferences.get().modeProfiles.eu5.last,undefined);
   fs.writeFileSync(imported,ok);
   await click('.saved-review input');
   await click('.review-actions .primary');
@@ -173,6 +191,26 @@ async function main() {
   assert.equal(state.settings.savedModes,null);
   await emit();
   assert.equal(await js("!!document.querySelector('.mode-library')"),false);
+  assert.equal(preferences.get().modeProfiles.eu5.last,'다른 PC에서 보낸 설정');
+  // A later exported file should not override the last one the user applied.
+  fs.writeFileSync(path.join(folder,'가장 최근 내보낸 파일.hxm'),bytes);
+  state.connected=false;await emit();
+  for(const f of state.features.filter(f=>f.game==='eu5'))f.enabled=false;
+  state.connected=true;await emit();
+  await test("document.querySelector('.mode-choice[aria-pressed=true]')?.textContent.includes('다른 PC')");
+  assert.equal(requests.length,2);
+  await capture('recent');
+  await click('.review-actions button:first-child');
+  await click('.save-pill');
+  const disabledScans=scans;
+  state.connected=false;await emit();
+  state.connected=true;await emit();
+  assert.equal(scans,disabledScans);
+  assert.equal(await js("!!document.querySelector('.mode-library')"),false);
+  await click('[data-trigger=save]');
+  await click('.pop-save .menu-action:nth-of-type(2)');
+  await test("document.querySelector('.mode-choice[aria-pressed=true]')?.textContent.includes('다른 PC')");
+  assert.equal(requests.length,2);
   assert.deepEqual(errors,[]);
   console.log('PASS encrypted profiles, two isolated Windows identities, real renderer and IPC, projected game', output);
   win.destroy();

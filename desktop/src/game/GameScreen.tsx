@@ -19,6 +19,8 @@ type Props = Pick<
   | 'controls'
   | 'video'
   | 'openModes'
+  | 'modeAuto'
+  | 'setModeAuto'
   | 'progress'
   | 'navigate'
   | 'working'
@@ -39,6 +41,8 @@ export function GameScreen({
   controls,
   video,
   openModes,
+  modeAuto,
+  setModeAuto,
   progress,
   navigate,
   working,
@@ -103,7 +107,8 @@ export function GameScreen({
         </div>
         {controls && (
           <>
-            <GameToolbar key={game} ctx={controls} openModes={openModes} video={video} />
+            <GameToolbar key={game} ctx={controls} openModes={openModes} video={video}
+              modeAuto={modeAuto} setModeAuto={setModeAuto} />
             <GameFacts ctx={controls} />
           </>
         )}

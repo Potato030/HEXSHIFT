@@ -5,7 +5,7 @@ contextBridge.exposeInMainWorld('hexshift', {
     open: (game, name) => ipcRenderer.invoke('modes:open', game, name),
     importFile: (game) => ipcRenderer.invoke('modes:import', game),
     save: (preset, source) => ipcRenderer.invoke('modes:save', preset, source),
-    folder: () => ipcRenderer.invoke('modes:folder'),
+    folder: (game) => ipcRenderer.invoke('modes:folder', game),
   },
   request: (method, params) => ipcRenderer.invoke('engine:request', method, params),
   subscribe: (listener) => {

@@ -18,6 +18,8 @@ namespace HEXSHIFT.Engine.Eu5
         const string AudioFile = "audio_ui.gui";
         const string AudioHash = "5503fee1370d0b646b32a4617e88bf95ced28ea046fea677bae61ac461993d08";
         const string StartupMark = "# HEXSHIFT temporary window ";
+        const string RepeatMark = "# HEXSHIFT repeat window ";
+        readonly string repeatSourceHash = AudioHash;
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool SetFileInformationByHandle(SafeFileHandle handle, int infoClass,
             ref byte disposition, uint size);
@@ -32,12 +34,58 @@ namespace HEXSHIFT.Engine.Eu5
         // mount point. Never open the shipped main_menu file for writing.
         internal static byte[] WindowBytes(string source, Eu5Widget widget, string ticket)
         {
+            return WithChild(source, AudioHash, StartupMark + ticket, widget.StartWindow(ticket));
+        }
+
+        static byte[] WithChild(string source, string expectedHash, string marker, string child)
+        {
             const string anchor = "name = \"audio_ui_window\"";
             if (!File.Exists(source)) return null;
             byte[] original = Read(source);
-            if (Hash(original) != AudioHash) return null;
+            if (Hash(original) != expectedHash) return null;
             string body = Encoding.UTF8.GetString(original).TrimStart('\uFEFF');
-            return Stamp(StartupMark + ticket + "\n" + body.Replace(anchor, anchor + "\n" + widget.StartWindow(ticket)));
+            int at = body.IndexOf(anchor, StringComparison.Ordinal);
+            if (at < 0 || at != body.LastIndexOf(anchor, StringComparison.Ordinal)) return null;
+            return Stamp(marker + "\n" + body.Insert(at + anchor.Length, "\n" + child));
+        }
+
+        // A runtime-created window can disappear while playing. Keep only
+        // the clock-driven children on a normally mounted screen. A bootstrap
+        // file, mod or unknown replacement must never be adopted as our own.
+        internal void PrepareRepeatWindow(string session, string body)
+        {
+            Eu5Widget.CheckTicket(session);
+            CheckRepeatPath(window);
+            Require(!disposed && guard != null && repeatSession == session && guard.Renew() &&
+                grantSession == session && owned.ContainsKey(grants) && Read(grants).SequenceEqual(owned[grants]));
+            if (String.IsNullOrWhiteSpace(body) || body.Length > 65536 ||
+                !body.TrimStart().StartsWith("widget = {", StringComparison.Ordinal) ||
+                !body.TrimEnd().EndsWith("}", StringComparison.Ordinal) ||
+                body.Contains("ExecuteConsoleCommand") || body.Contains("window = {"))
+                throw new ArgumentException("EU5 자동 지급 위젯을 확인하세요.");
+            string pattern = @"GetScriptedGui\('(hs5_" + session + @"_(?:morale|(?:food|both)_[0-9]{1,6}))'\)";
+            string definitions = Encoding.UTF8.GetString(owned[grants]);
+            var calls = Regex.Matches(body, pattern);
+            if (calls.Count == 0 || calls.Count != Regex.Matches(body, "GetScriptedGui").Count ||
+                calls.Cast<Match>().Any(call => !definitions.Contains("\n" + call.Groups[1].Value + " = {\n")))
+                throw new ArgumentException("EU5 자동 지급 세션을 확인하세요.");
+
+            CheckPath(repeatWindow);
+            byte[] previous;
+            if (owned.TryGetValue(repeatWindow, out previous))
+                Require(WindowTicket(previous, RepeatMark) == session && Read(repeatWindow).SequenceEqual(previous));
+            else if (!Directory.Exists(Path.GetDirectoryName(repeatWindow)) ||
+                File.Exists(repeatWindow) || Directory.Exists(repeatWindow))
+                throw new InvalidOperationException("EU5 자동 지급용 임시 창 경로를 사용할 수 없습니다.");
+            byte[] next = WithChild(Path.Combine(Path.GetDirectoryName(window), AudioFile),
+                repeatSourceHash, RepeatMark + session, body);
+            if (next == null || next.Length > 1024 * 1024)
+                throw new InvalidOperationException("EU5 자동 지급용 원본 창 버전을 확인하세요.");
+            if (previous != null && previous.SequenceEqual(next)) return;
+            Require(guard.Renew());
+            Replace(repeatWindow, previous, next);
+            owned[repeatWindow] = next;
+            Require(guard.Renew());
         }
 
         internal IDisposable StartWindow(Eu5Widget widget, string attemptedTicket)
@@ -62,11 +110,11 @@ namespace HEXSHIFT.Engine.Eu5
             catch { guard.Dispose(); throw; }
         }
 
-        static string WindowTicket(byte[] bytes)
+        static string WindowTicket(byte[] bytes, string marker)
         {
             if (!Ours(bytes)) return null;
             string text = Encoding.UTF8.GetString(bytes).Substring(Prefix.Length + 65);
-            var match = Regex.Match(text, @"\A" + Regex.Escape(StartupMark) + @"([a-f0-9]{32})\n");
+            var match = Regex.Match(text, @"\A" + Regex.Escape(marker) + @"([a-f0-9]{32})\n");
             return match.Success ? match.Groups[1].Value : null;
         }
 
@@ -79,8 +127,13 @@ namespace HEXSHIFT.Engine.Eu5
             try
             {
                 byte[] bytes = Read(path);
-                string ticket = WindowTicket(bytes);
-                if (ticket != null) RemoveWindow(path, ticket, Hash(bytes));
+                foreach (string marker in new[] { StartupMark, RepeatMark })
+                {
+                    string ticket = WindowTicket(bytes, marker);
+                    if (ticket == null) continue;
+                    RemoveWindow(path, ticket, Hash(bytes), marker);
+                    return;
+                }
             }
             catch (InvalidDataException) { }
             catch (UnauthorizedAccessException) { }
@@ -91,11 +144,30 @@ namespace HEXSHIFT.Engine.Eu5
         // handshake. In particular, a mod or update replacing it is preserved.
         internal static void RemoveWindow(string path, string ticket, string hash)
         {
+            RemoveWindow(path, ticket, hash, StartupMark);
+        }
+
+        static void ExpireRepeatWindow(string path, string session)
+        {
+            if (!File.Exists(path)) return;
+            byte[] bytes = Read(path);
+            if (WindowTicket(bytes, RepeatMark) == session)
+                RemoveWindow(path, session, Hash(bytes), RepeatMark);
+        }
+
+        static void RemoveWindow(string path, string ticket, string hash, string marker)
+        {
             Eu5Widget.CheckTicket(ticket);
             Require(!String.IsNullOrEmpty(hash) && hash.Length == 64);
             CheckPath(path);
             Require(String.Equals(path, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) &&
                 path.EndsWith(Path.DirectorySeparatorChar + WindowPath("game"), StringComparison.OrdinalIgnoreCase));
+            DeleteChecked(path, bytes => Hash(bytes) == hash && WindowTicket(bytes, marker) == ticket);
+        }
+
+        static void DeleteChecked(string path, Func<byte[], bool> matches)
+        {
+            CheckPath(path);
             if (!File.Exists(path)) return;
             // Verify and delete through one handle. A replaced file cannot
             // be removed by racing a second path lookup after verification.
@@ -104,11 +176,11 @@ namespace HEXSHIFT.Engine.Eu5
             {
                 Require(stream.Length <= 1024 * 1024);
                 byte[] bytes = new BinaryReader(stream).ReadBytes((int)stream.Length);
-                Require(bytes.Length == stream.Length && Hash(bytes) == hash && WindowTicket(bytes) == ticket);
+                Require(bytes.Length == stream.Length && matches(bytes));
                 byte delete = 1;
                 const int FileDispositionInfo = 4;
                 if (!SetFileInformationByHandle(stream.SafeFileHandle, FileDispositionInfo, ref delete, 1))
-                    throw new IOException("EU5 임시 창을 정리할 수 없습니다.", Marshal.GetHRForLastWin32Error());
+                    throw new IOException("EU5 임시 파일을 정리할 수 없습니다.", Marshal.GetHRForLastWin32Error());
             }
         }
     }

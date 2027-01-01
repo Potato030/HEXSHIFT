@@ -196,13 +196,22 @@ namespace HEXSHIFT.Engine.Eu5
             }
             if (watch) files.ArmRetirement(tag, widget.Session);
             string reply = null;
+            bool repeating = nextMorale || nextFood > 0;
+            bool mount = repeating && Eu5Widget.ChangesClock(action);
+            bool dispatched = false;
             using (var reader = new Eu5ReplyReader(files.Log, ticket, action == "hello"))
             {
                 try
                 {
                     try
                     {
-                        if (nextMorale || nextFood > 0) files.ArmRepeats(widget.Session);
+                        if (repeating) files.ArmRepeats(widget.Session);
+                        if (mount)
+                        {
+                            var site = action == "control_cap" ? location : widget.ActiveSite;
+                            files.PrepareRepeatWindow(widget.Session, widget.RepeatBody(nextMorale, nextFood, ticket, site));
+                        }
+                        dispatched = true;
                         files.Write(ticket, script, request);
                         var clock = Stopwatch.StartNew();
                         // Keep an uncertain write eligible for cleanup. A confirmed
@@ -219,6 +228,8 @@ namespace HEXSHIFT.Engine.Eu5
                             if (reply != null) break;
                         }
                         if (reply == null) throw reader.Timeout();
+                        if (mount) widget.ClockTicket = ticket;
+                        else if (!repeating) widget.ClockTicket = null;
                         if (reply == "off" || (candidate && (reply == "occupied" || reply == "pause" ||
                             reply == "select_location" || reply == "location_changed" || reply == "foreign_location")))
                             touched.Remove(tracked);
@@ -235,6 +246,13 @@ namespace HEXSHIFT.Engine.Eu5
                 }
                 catch
                 {
+                    // A refused first mount cannot have dispatched a game
+                    // action, and must not invalidate unrelated modifiers.
+                    if (!dispatched && !Morale && Food == 0)
+                    {
+                        files.Disarm();
+                        throw;
+                    }
                     Stale = true;
                     Morale = false;
                     Food = 0;
@@ -322,10 +340,20 @@ namespace HEXSHIFT.Engine.Eu5
             if (disposed || Stale || Food != 0 || Morale || (!morale && food == 0))
                 throw new InvalidOperationException("EU5 자동 지급 상태를 확인하세요.");
             Eu5Effects.Scale("A11", food);
-            string reply = await Exchange("configure", 0, morale, food, token, resumeClock: true);
-            CheckReply("configure", 0, reply);
-            Morale = morale;
-            Food = food;
+            try
+            {
+                string reply = await Exchange("configure", 0, morale, food, token, resumeClock: true);
+                CheckReply("configure", 0, reply);
+                Morale = morale;
+                Food = food;
+            }
+            catch
+            {
+                // Cancellation can also arrive during the database reload,
+                // before the request reader or the worker has been created.
+                files.Restore(WatchingCountry ? widget : null);
+                throw;
+            }
         }
 
         internal Task Apply(string id, decimal value, CancellationToken cancellation, int target = 0)

@@ -36,17 +36,18 @@ function snapshot() {
 
 function register(root) {
   const handlers = new Map();
-  const folder = path.join(root, 'HEXSHIFT');
+  const folder = path.join(root, 'HEXSHIFT', 'Europa Universalis V');
   const mainWindow = {};
   const ctx = {
-    state: snapshot(), folder, handlers, calls: [], closing: false, dialogs: [], opened: [],
+    state: snapshot(), folder, handlers, calls: [], closing: false, dialogs: [], opened: [], logs: [],
     pick: () => null,
     invoke: (method, ...args) => handlers.get('modes:' + method)(...args),
   };
-  registerModePresets({
+  const hooks = registerModePresets({
     app: { getPath(name) { assert.equal(name, 'documents'); return root; } },
     handle(name, fn) { assert.ok(!handlers.has(name)); handlers.set(name, fn); },
     state: () => ctx.state, engine: { request: signingService(ctx.calls) },
+    log: message => ctx.logs.push(message),
     closing: () => ctx.closing, mainWindow,
     dialog: {
       async showOpenDialog(win, options) {
@@ -62,7 +63,7 @@ function register(root) {
       async openPath(file) { ctx.opened.push(file); return ctx.shellError || ''; },
     },
   });
-  return ctx;
+  return Object.assign(ctx, hooks);
 }
 
 test('preset channels keep signing private and accept only a numeric restore for a session', async t => {
@@ -138,12 +139,103 @@ test('canceled pickers and a closing or changed game do not create any presets',
   assert.deepEqual(await fs.readdir(ctx.folder), []);
 });
 
-test('the folder command opens the fixed directory and handles shell errors', async t => {
-  const ctx = register(await temporaryModeRoot(t));
-  await ctx.invoke('folder');
+test('opening a folder requires the current game and always uses its catalog title', async t => {
+  const root = await temporaryModeRoot(t);
+  const ctx = register(root);
+  for (const id of [undefined, null, 'eu4', '../eu5', 'steam_1', 'elden', { path: root }])
+    await assert.rejects(ctx.invoke('folder', id));
+  assert.deepEqual(await fs.readdir(root), []);
+  await ctx.invoke('folder', game);
   assert.deepEqual(ctx.opened, [ctx.folder]);
+  ctx.state.game = 'victoria3';
+  await ctx.invoke('folder', 'victoria3');
+  assert.deepEqual(ctx.opened, [ctx.folder, path.join(root, 'HEXSHIFT', 'Victoria 3')]);
   ctx.shellError = 'unavailable';
-  await assert.rejects(ctx.invoke('folder'));
+  await assert.rejects(ctx.invoke('folder', 'victoria3'), /열 수 없습니다/);
+  ctx.closing = true;
+  await assert.rejects(ctx.invoke('folder', 'victoria3'));
+  assert.equal(ctx.opened.length, 3);
+});
+
+test('preview and one-shot games can open only their own folder before connecting', async t => {
+  const root = await temporaryModeRoot(t);
+  const ctx = register(root);
+  ctx.state.connected = false;
+  ctx.state.processRunning = false;
+  ctx.state.features = ctx.state.features.filter(f => f.game === game);
+  ctx.state.features.push({ game: 'eu4', id: 'ducats', mode: 'external', kind: 'number' });
+  for (const [id, title] of [['elden', 'ELDEN RING'], ['eu4', 'Europa Universalis IV']]) {
+    ctx.state.game = id;
+    await assert.rejects(ctx.invoke('folder', game), /현재 게임/);
+    await assert.rejects(ctx.invoke('list', id), /지속 기능/);
+    await assert.rejects(ctx.invoke('open', id, food.name), /지속 기능/);
+    await assert.rejects(ctx.invoke('import', id), /지속 기능/);
+    await assert.rejects(ctx.invoke('save', { ...food, game: id }, 'saved'), /지속 기능/);
+    await ctx.invoke('folder', id);
+    assert.equal(ctx.opened.at(-1), path.join(root, 'HEXSHIFT', title));
+  }
+  assert.equal(ctx.opened.length, 2);
+  assert.deepEqual(ctx.dialogs, []);
+  assert.deepEqual(ctx.calls, []);
+});
+
+test('folder IPC never treats a library title, path or unknown snapshot ID as catalog selection', async t => {
+  const root = await temporaryModeRoot(t);
+  const ctx = register(root);
+  ctx.onLibrary([{ id: 'steam_100', title: 'ELDEN RING' }]);
+  for (const id of ['steam_100', 'ELDEN RING', '../elden', 'constructor', undefined]) {
+    ctx.state.game = id;
+    await assert.rejects(ctx.invoke('folder', id), /현재 게임/);
+  }
+  assert.deepEqual(await fs.readdir(root), []);
+  assert.deepEqual(ctx.opened, []);
+});
+
+test('startup, library discovery and passive preset lists never create game folders', async t => {
+  const root = await temporaryModeRoot(t);
+  const ctx = register(root);
+  ctx.onLibrary([
+    { id: 'steam_100', title: 'Cities: Skylines' },
+    { id: 'steam_200', title: 'Unplayed' },
+    { id: 'steam_300', title: 'Europa Universalis V' },
+  ]);
+  assert.deepEqual(await ctx.invoke('list', game), { presets: [], invalid: 0 });
+  assert.deepEqual(await fs.readdir(root), []);
+  await ctx.onPlayed('steam_100');
+  const base = path.join(root, 'HEXSHIFT');
+  assert.deepEqual(await fs.readdir(base), ['Cities： Skylines']);
+  await ctx.onPlayed(game);
+  await ctx.onPlayed(game);
+  await ctx.onPlayed('steam_300');
+  assert.deepEqual((await fs.readdir(base)).sort(), [
+    'Cities： Skylines', 'Europa Universalis V', 'Europa Universalis V [steam_300]',
+  ]);
+  assert.deepEqual(ctx.opened, []);
+  assert.deepEqual(ctx.logs, []);
+  assert.deepEqual(ctx.calls, []);
+});
+
+test('a blocked Documents folder cannot turn a successful Play into an error', async t => {
+  const root = await temporaryModeRoot(t);
+  const file = path.join(root, 'HEXSHIFT');
+  await fs.writeFile(file, 'original');
+  const ctx = register(root);
+  await ctx.onPlayed(game);
+  assert.equal(ctx.logs.length, 1);
+  await assert.rejects(ctx.invoke('folder', game));
+  assert.deepEqual(ctx.opened, []);
+  assert.equal(await fs.readFile(file, 'utf8'), 'original');
+});
+
+test('an asynchronous folder lookup never opens the previous game after switching', async t => {
+  const ctx = register(await temporaryModeRoot(t));
+  for (const id of [game, 'elden']) {
+    ctx.state.game = id;
+    const opening = ctx.invoke('folder', id);
+    ctx.state.game = 'eu4';
+    await assert.rejects(opening, /현재 게임/);
+  }
+  assert.deepEqual(ctx.opened, []);
 });
 
 test('a single file can be imported by another PC without key setup or calling its engine', async t => {

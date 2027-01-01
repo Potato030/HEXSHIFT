@@ -59,7 +59,7 @@ test('an invalid signature from the signing service leaves no file behind', asyn
   });
   const files = createModeFiles(root, codec);
   await assert.rejects(files.save('eu5', '실패', values));
-  assert.deepEqual(await fs.readdir(await files.folder()), []);
+  assert.deepEqual(await fs.readdir(await files.folder('eu5')), []);
 });
 
 test('copying a single HXM file to another Documents folder makes it available on startup', async t => {
@@ -69,8 +69,8 @@ test('copying a single HXM file to another Documents folder makes it available o
   const calls = [];
   const second = createModeFiles(secondDir, createModeCodec(signingService(calls)));
   const saved = await first.save('eu5', '고려 연구', values);
-  const source = path.join(await first.folder(), '고려 연구.hxm');
-  const target = await second.folder();
+  const source = path.join(await first.folder('eu5'), '고려 연구.hxm');
+  const target = await second.folder('eu5');
   await fs.copyFile(source, path.join(target, '고려 연구.hxm'));
   assert.deepEqual(await fs.readdir(target), ['고려 연구.hxm']);
   const restarted = createModeFiles(secondDir, createModeCodec(signingService(calls)));

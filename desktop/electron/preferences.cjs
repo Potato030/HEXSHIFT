@@ -1,4 +1,5 @@
 const { settingsFile } = require('./settings-file.cjs');
+const { checkName } = require('./mode-files.cjs');
 const path = require('node:path');
 
 const { games, isTrainer, executableName, canonicalGameId } = require('./game-catalog.cjs');
@@ -35,7 +36,19 @@ function normalize(input) {
   }
   result.volume = Number.isFinite(data.volume) ? Math.max(0, Math.min(100, Math.round(data.volume))) : 100;
   result.customFiles = {};
+  result.modeProfiles = {};
   for (const game of Object.keys(games).filter(isTrainer)) {
+    const profile = Object.hasOwn(data, 'modeProfiles') && data.modeProfiles &&
+      Object.hasOwn(data.modeProfiles, game) && data.modeProfiles[game];
+    if (profile && typeof profile === 'object' && !Array.isArray(profile)) {
+      const item = {};
+      if (Object.hasOwn(profile, 'enabled') && typeof profile.enabled === 'boolean') item.enabled = profile.enabled;
+      // Store only display names, never an arbitrary filesystem location.
+      if (Object.hasOwn(profile, 'last')) {
+        try { item.last = checkName(profile.last); } catch { /* Ignore a stale or unsafe name. */ }
+      }
+      if (Object.keys(item).length) result.modeProfiles[game] = item;
+    }
     const file = data.customFiles?.[game];
     if (!file) continue;
     try {
@@ -93,7 +106,7 @@ function createPreferences(directory, log = () => {}) {
       }
       // A second click can arrive before the renderer receives the real
       // favorites. Keep refusing stale arrays until the next full read.
-      if (refreshLists && Object.keys(delta).some(key => lists.includes(key) || key === 'customFiles'))
+      if (refreshLists && Object.keys(delta).some(key => lists.includes(key) || key === 'customFiles' || key === 'modeProfiles'))
         throw Error('화면 설정을 다시 읽었습니다. 목록을 확인한 후 다시 시도하세요.');
       const next = normalize({ ...value, ...delta });
       file.save(next);

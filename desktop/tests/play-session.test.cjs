@@ -4,7 +4,7 @@ const {createPlaySession}=require('../electron/play-session.cjs');
 
 function fixture(change={},handlers={}){
   const state={game:'eu5',offline:true,processId:0,processRunning:false,busy:false,connected:false,scanning:false,...change};
-  const events=[],errors=[],requests=[],launches=[],checks=[];
+  const events=[],errors=[],requests=[],launches=[],checks=[],played=[];
   let time=1000;
   const session=createPlaySession({
     state:()=>state,progress:value=>events.push(value),notice:e=>errors.push(e),now:()=>time,
@@ -13,9 +13,22 @@ function fixture(change={},handlers={}){
     request:async(method,params)=>{requests.push({method,...params});return {waiting:true};},
     ...handlers
   });
+  session.onPlayed=game=>played.push(game);
   async function tick(ms=750,patch={}){time+=ms;Object.assign(state,patch);await session.tick();}
-  return {session,state,events,errors,requests,launches,checks,tick};
+  return {session,state,events,errors,requests,launches,checks,played,tick};
 }
+test('only a confirmed game or successful launch prepares a folder, without delaying Play',async()=>{
+  const active=fixture({processRunning:true,processId:45});
+  await active.session.start('eu5','steam',true);
+  assert.deepEqual(active.played,['eu5']);
+  const live=fixture();
+  live.session.onPlayed=game=>{live.played.push(game);return new Promise(()=>{});};
+  await live.session.start('eu5','local',false);
+  assert.deepEqual(live.played,['eu5']);
+  const failed=fixture({},{prepareLaunch:async()=>async()=>{throw Error('failed');}});
+  await assert.rejects(failed.session.start('eu5','steam',true));
+  assert.deepEqual(failed.played,[]);
+});
 test('Steam starts once and waits through launcher and save load before attachment',async()=>{
   const {session,errors,requests,launches,tick,checks}=fixture();
   await session.start('eu5','steam',true);
@@ -72,7 +85,7 @@ test('a stale running snapshot does not suppress a real launch',async()=>{
 test('heartbeat during the final launch check cannot connect after cancellation or a game switch',async()=>{
   for(const action of ['cancel','switch','timeout']){
     let checked=0,resume;
-    const {session,state,tick,requests,launches}=fixture({},{
+    const {session,state,tick,requests,launches,played}=fixture({},{
       checkProcess:async()=>++checked===1?{...state}:new Promise(resolve=>resume=resolve)
     });
     const started=session.start('eu5','steam',true);
@@ -87,6 +100,7 @@ test('heartbeat during the final launch check cannot connect after cancellation 
     await started;
     assert.equal(session.status(),null);
     assert.equal(requests.length+launches.length,0,action);
+    assert.deepEqual(played,[],action);
   }
 });
 test('a live game needs no launch source and a failed recheck never opens a path',async()=>{
@@ -133,9 +147,11 @@ test('source selection and launch-only requests never attach to an existing game
   const missing=fixture({},{prepareLaunch:async()=>null});
   assert.equal(await missing.session.start('eu5','steam',true),'source');
   assert.equal(missing.session.status(),null);
+  assert.deepEqual(missing.played,[]);
   const plain=fixture({processRunning:true,processId:21});
   await plain.session.start('eu5','local',false);
   assert.equal(plain.launches.length+plain.requests.length,0);
+  assert.deepEqual(plain.played,['eu5']);
   assert.equal(plain.session.status(),null);
 });
 test('a single Play connects every trainer with new preferences, before or after launch',async()=>{
