@@ -56,6 +56,7 @@ def run():
                     want = 'experimental-validation-hold' if name == 'status' and held else expected[name]
                     assert want == actual[name], (name, expected['id'])
                 assert expected.get('unitLabel') == actual.get('unitLabel')
+                assert actual['appliedValue'] is None
                 assert expected.get('targets') == actual.get('targets') and actual['targetIndex'] == 0
                 assert expected.get('warning') == actual.get('warning')
                 if expected['game'] == 'eu5':
@@ -117,6 +118,21 @@ def run():
             request('setModeSave', {'game': 'eu5', 'enabled': 1}, False)
             state = request('setModeSave', {'game': 'eu5', 'enabled': True})
             assert state['settings']['savedModes'] == {}
+            preset = dict(game='eu5', id='A12', country='KOR', processId=123, value=37.5)
+            # This fixture can validate requests but cannot connect or execute.
+            denied = request('restorePresetMode', preset, False)
+            assert '현재 연결' in denied['error']
+            for omit in preset:
+                request('restorePresetMode', {k: v for k, v in preset.items() if k != omit}, False)
+            for change in (dict(id='A1'), dict(id='control_cap'), dict(id='unknown'),
+                           dict(value=True), dict(value=None), dict(value='10'), dict(value=[5]),
+                           dict(value=0), dict(value=-1), dict(value=1001), dict(id='A10', value=0.5),
+                           dict(processId=0), dict(processId='123'), dict(processId=1.5),
+                           dict(country=True), dict(game=1), dict(targetIndex=0), dict(path='ignored')):
+                invalid = request('restorePresetMode', {**preset, **change}, False)
+                assert '현재 연결' not in invalid['error'], change
+            after = request('snapshot')
+            assert after['settings']['savedModes'] == {} and after['features'] == state['features']
             request('setValue', {'game': 'eu4', 'id': 'control_cap', 'value': 107}, False)
             state = request('setValue', {'game': 'eu5', 'id': 'control_cap', 'value': 108})
             cap = next(f for f in state['features'] if f['id'] == 'control_cap')
@@ -146,6 +162,11 @@ def run():
             assert request('snapshot')['settings']['savedModes'] == {}
             state = request('setModeSave', {'game': 'eu5', 'enabled': False})
             assert state['settings']['savedModes'] is None
+            request('selectGame', {'game': 'victoria3'})
+            global_action = dict(game='victoria3', id='V3_battle', country='KOR', processId=123, value=1)
+            assert '지속 기능' in request('restorePresetMode', global_action, False)['error']
+            assert request('snapshot')['settings']['savedModes'] is None
+            request('selectGame', {'game': 'eu5'})
             request('setModeSave', {'game': 'eu5', 'enabled': True})
             request('setGameHotkeys', {'game': 'eu4', 'enabled': False}, False)
             state = request('setGameHotkeys', {'game': 'eu5', 'enabled': False})

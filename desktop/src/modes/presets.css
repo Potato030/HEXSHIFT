@@ -1,0 +1,66 @@
+.modal:has(.mode-library) {
+  width:min(692px,100%);
+  padding:24px;
+  background:linear-gradient(135deg,#1a2429,#151b20 68%);
+  border-color:#ffffff1c;
+}
+.mode-library {color:#dfe7ec;font-size:13px;line-height:1.4}
+.mode-context,.mode-folder,.mode-filename,.mode-heading,.mode-footer,
+.mode-choice,.mode-file-actions button {display:flex;align-items:center;gap:8px}
+.mode-context,.mode-footer,.mode-heading {justify-content:space-between}
+.mode-context {margin:5px 0 19px;font-size:12px;color:#a9bac5}
+.mode-folder,.mode-file-actions button {color:#b6c6ce;font-size:12px}
+.mode-library svg {flex:none}
+.mode-library button:not(:disabled):is(:hover,:focus-visible) {color:var(--accent)}
+.mode-library .primary:not(:disabled):is(:hover,:focus-visible) {color:#10221e}
+.mode-filename {padding:10px 13px;gap:10px;background:#0c1216;border:1px solid #ffffff24;
+  color:#a5b6c0;border-radius:10px;margin-bottom:14px}
+.mode-filename:focus-within {border-color:var(--accent)}
+.mode-filename input {flex:1;min-width:0;font:inherit;line-height:1.6;color:white;
+  outline:0;border:0;background:none;user-select:text}
+.mode-filename input::placeholder {color:#8b9ba6}
+.mode-filename span {border-left:1px solid var(--line);padding-left:12px}
+.mode-panes {display:grid;grid-template-columns: minmax(165px, 36%) minmax(0,1fr);
+  background:#0e151990;border:1px solid #ffffff12;border-radius:12px;overflow:hidden;
+  height:clamp(210px,41vh,356px)}
+.mode-library[data-page=export] .mode-panes {height:clamp(190px,34vh,310px)}
+.mode-sources,.mode-preview {display:flex;flex-direction:column;min-height:0;min-width:0}
+.mode-sources {border-right:1px solid #ffffff10;background:#ffffff03}
+.mode-heading {height:41px;flex:none;padding:0 16px;font-size:12px;color:#afbec7}
+.mode-heading .icon-button {width:24px;height:24px;margin-right:-3px}
+.mode-heading strong {font-weight:600}
+.mode-heading strong span {margin-left:4px;color:var(--accent);font-variant-numeric:tabular-nums}
+.mode-choices,.mode-library .saved-review {flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:#465259 transparent;
+  min-height:0;max-height:none;margin:0;padding:0 8px 8px}
+.mode-choice {min-height:40px;width:100%;border-radius:8px;padding:9px;text-align:left;
+  color:#c4d3dc;line-height:1.4;gap:9px;font-size:13px}
+.mode-choice span {overflow-wrap:anywhere;white-space:normal;flex:1}
+.mode-choice small {opacity:.75;font-size:11px;font-variant-numeric:tabular-nums}
+.mode-choice[aria-pressed=true] {background:color-mix(in srgb,var(--accent) 13%, transparent);color:var(--accent)}
+.mode-choice:not([aria-pressed=true]):hover {background:#ffffff08}
+.mode-library .saved-review {padding:0 16px 8px}
+.mode-library .saved-review label {min-height:40px;gap:10px;padding:9px 0;font-size:13px;border-color:#ffffff0c}
+.mode-library .saved-review label:last-child {border-bottom:0}
+.mode-library input[type=checkbox] {margin:0;accent-color:var(--accent);flex-shrink:0;width:14px;height:14px}
+.mode-library label:has(input[type=checkbox]:enabled) {cursor:pointer}
+.mode-library label[data-blocked=true] {opacity:.64}
+.mode-library .saved-review label b {font-size:12px;font-weight:600}
+.mode-library .saved-review label small {font-size:11px;color:#9baeb8}
+.mode-file-actions {display:grid;padding:6px 8px;border-top:1px solid #ffffff10}
+.mode-file-actions button {min-height:32px;text-align:left;padding:6px 8px;border-radius:6px}
+.mode-file-actions button:hover {background:#ffffff06}
+.mode-empty {font-size:12px;line-height:1.6;color:#90a4b0;padding:18px 10px;text-align:center;word-break:keep-all}
+.mode-all,.mode-feedback,.mode-footer>span {color:#a1b2bd;font-size:12px}
+.mode-feedback:not(:empty) {margin-top:10px;overflow-wrap:anywhere}
+.mode-feedback [role=alert] {color:#ffb18e}
+.mode-footer {margin-top:20px}
+.mode-footer .review-actions {margin-left:auto}
+@media(max-height:650px) {
+  .modal:has(.mode-library){padding:17px}
+  .mode-context {margin-bottom:10px}
+  .mode-footer {margin-top:12px}
+}
+@media(max-width:660px) {
+  .mode-panes{grid-template-columns:154px minmax(0,1fr)}
+  .mode-footer{flex-wrap:wrap}
+}

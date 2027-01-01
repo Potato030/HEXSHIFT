@@ -5,15 +5,16 @@ import { definition, isTrainer, titleFor } from '../catalog';
 import { MenuAction, SwitchRow } from '../ui/Preferences';
 import { QuickSettings } from '../settings/QuickSettings';
 import type { Context, Menu } from '../controlModel';
-import { savedEffects } from '../modes/saved';
+import { exportValues, persistent } from '../modes/saved';
+import type { ModePage } from '../modes/useSavedModes';
 import type { Recording } from '../recording/useRecording';
 export function GameToolbar({
   ctx,
-  review,
+  openModes,
   video,
 }: {
   ctx: Context;
-  review: () => void;
+  openModes: (page: ModePage) => void;
   video: Recording | null;
 }) {
   const { game, state, working, run } = ctx;
@@ -21,14 +22,11 @@ export function GameToolbar({
   const ref = useRef<HTMLDivElement>(null);
   const [remove, setRemove] = useState(false);
   const modes = state?.settings.savedModes;
-  const count = savedEffects(state).length;
-  const supported = !!state?.features.some(
-    (f) =>
-      f.game === game &&
-      f.mode === 'external' &&
-      f.status !== 'experimental-validation-hold' &&
-      ['modifier', 'toggle'].includes(f.kind)
-  );
+  const count = Object.keys(modes ?? {}).length;
+  const eligible = state?.features.filter((f) => f.game === game && persistent(f)) ?? [];
+  const supported = eligible.some((f) => f.status !== 'experimental-validation-hold');
+  const canExport = !!state && (Object.keys(exportValues(state, 'saved')).length > 0 ||
+    Object.keys(exportValues(state, 'active')).length > 0);
   function close() {
     set(null);
     setRemove(false);
@@ -214,7 +212,7 @@ export function GameToolbar({
             ) : remove ? (
               <div className="reset-confirm">
                 <strong>모드 저장을 끌까요?</strong>
-                <p>저장 목록만 삭제되며 현재 효과는 유지됩니다.</p>
+                <p>기억한 설정만 삭제됩니다. 내보낸 파일과 현재 효과는 유지됩니다.</p>
                 <div>
                   <button className="fine-button" onClick={() => setRemove(false)}>
                     취소
@@ -233,7 +231,7 @@ export function GameToolbar({
             ) : (
               <>
                 <SwitchRow
-                  title="지속 기능 기억"
+                  title={modes == null ? '지속 기능 기억' : '지속 기능 기억 · ' + count + '개'}
                   value={modes != null}
                   disabled={working}
                   on={(enabled) => {
@@ -244,14 +242,16 @@ export function GameToolbar({
                     void run('setModeSave', { game, enabled });
                   }}
                 />
-                {modes != null && (
-                  <MenuAction
-                    icon="reset"
-                    title={'저장한 기능 ' + count + '개'}
-                    disabled={!count || working}
-                    on={go(review)}
-                  />
-                )}
+              </>
+            )}
+            {!!eligible.length && !remove && (
+              <>
+                <div className="fly-divider" />
+                <MenuAction icon="download" title="불러오기" disabled={working} on={go(() => openModes('load'))} />
+                <MenuAction icon="upload" title="내보내기" disabled={!canExport || working}
+                  on={go(() => openModes('export'))} />
+                <MenuAction icon="folder" title="저장 폴더 열기"
+                  on={go(() => void window.hexshift.modePresets.folder().catch(ctx.report))} />
               </>
             )}
           </>

@@ -98,6 +98,8 @@ app.whenReady().then(async()=>{
   ipcMain.handle('preferences:get',()=>preferences.get());
   ipcMain.handle('preferences:patch',(_e,delta)=>preferences.patch(delta));
   ipcMain.handle('preferences:preview',()=>{});
+  // Encrypted import and export use real fixture keys in mode-smoke.cjs.
+  ipcMain.handle('modes:list',()=>({presets:[],invalid:0}));
   const {library:catalog}=fromApp('electron/game-catalog.cjs');
   const cache=process.env.HEXSHIFT_PREVIEW_LOCAL_ART==='1'?await fromApp('electron/game-info.cjs').libraryInfo():null;
   const extra=Object.entries(catalog).map(([id,[title,initials,genres]],i)=>{

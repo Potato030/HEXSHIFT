@@ -20,6 +20,7 @@ namespace HEXSHIFT.Engine
         internal TaskCompletionSource<bool> pendingRelease;
         internal string tag = "KOR";
         internal IDictionary<string, decimal> restored;
+        readonly Dictionary<string, decimal> applied = new Dictionary<string, decimal>();
         bool connected;
         public override string Id { get { return "fixture"; } }
         public override bool Connected { get { return connected; } }
@@ -61,8 +62,13 @@ namespace HEXSHIFT.Engine
         public override Task Apply(Feature f, bool? enabled)
         {
             writes++;
+            if (f.id == "invalid") throw new ArgumentException("unsupported precision");
+            applied[f.id] = f.value;
             return Task.FromResult(true);
         }
+
+        public override bool Enabled(Feature f) { return applied.ContainsKey(f.id); }
+        public override decimal AppliedValue(Feature f) { return applied[f.id]; }
 
         internal override SessionResume CaptureResume()
         {
@@ -103,6 +109,7 @@ namespace HEXSHIFT.Engine
 
         public override void Disconnect()
         {
+            applied.Clear();
             country = "";
             busy = linked = connected = false;
         }
@@ -267,6 +274,58 @@ namespace HEXSHIFT.Engine
             Reject<InvalidOperationException>(RetryLink(game, pid, "KOR"), "already linked");
         }
 
+        void PresetTests()
+        {
+            SelectGame("fixture").GetAwaiter().GetResult();
+            Connect().GetAwaiter().GetResult();
+            var boost = features.Single(f => f.id == "boost");
+            var p = new Dictionary<string, object> {
+                {"game", game}, {"id", boost.id}, {"country", "KOR"}, {"processId", selected.Id}, {"value", 3.25m}
+            };
+            foreach (var change in new Dictionary<string, object> {
+                {"game", "other"}, {"country", "FRA"}, {"processId", selected.Id + 1}
+            })
+            {
+                var stale = new Dictionary<string, object>(p);
+                stale[change.Key] = change.Value;
+                Reject<InvalidOperationException>(RestoreSavedMode(boost, stale, true), "wrong " + change.Key);
+            }
+            settings.Offline = false;
+            Reject<InvalidOperationException>(RestoreSavedMode(boost, p, true), "not offline");
+            settings.Offline = true;
+            Spec.integers = true;
+            Reject<ArgumentOutOfRangeException>(RestoreSavedMode(boost, p, true), "fractional integer");
+            Spec.integers = false;
+            Verify(Fake.writes == 0 && !settings.SavedModes.ContainsKey(game), "preset changed inactive memory");
+
+            boost.step = 10;
+            RestoreSavedMode(boost, p, true).GetAwaiter().GetResult();
+            Verify(Fake.writes == 1 && Fake.Enabled(boost) && Fake.AppliedValue(boost) == 3.25m &&
+                !settings.SavedModes.ContainsKey(game), "preset applied without enabling memory");
+            Reject<InvalidOperationException>(RestoreSavedMode(boost, p, true), "already enabled");
+            SetValue(boost, 8);
+            var row = new JavaScriptSerializer().Serialize(Describe(boost));
+            Verify(row.Contains("\"appliedValue\":3.25") && boost.value == 8, "export used draft instead of active value");
+            SetModeSave(new Dictionary<string, object> {{"game", game}, {"enabled", true}});
+            var saved = settings.SavedModes[game];
+            Verify(saved[boost.id] == 3.25m, "remembered the wrong boost");
+            p["id"] = "morale";
+            p["value"] = 0;
+            RestoreSavedMode(Find(p), p, true).GetAwaiter().GetResult();
+            Verify(Fake.writes == 2 && saved["morale"] == 0 && saved.Count == 2, "legacy toggle not captured");
+
+            p["id"] = "invalid";
+            p["value"] = 2;
+            var rejected = Find(p);
+            decimal prior = rejected.value;
+            Reject<ArgumentException>(RestoreSavedMode(rejected, p, true), "module rejection");
+            Verify(rejected.value == prior && !saved.ContainsKey(rejected.id), "failed effect persisted");
+            CancelAndDetach().GetAwaiter().GetResult();
+            Reject<InvalidOperationException>(RestoreSavedMode(boost, new Dictionary<string, object> {
+                {"game", game}, {"id", boost.id}, {"country", "KOR"}, {"processId", selected.Id}, {"value", 3.25m}
+            }, true), "disconnected preset");
+        }
+
         void Exercise()
         {
             var f = Fake;
@@ -372,6 +431,7 @@ namespace HEXSHIFT.Engine
                     host.settings.Hotkeys = false;
                     host.settings.Paths["fixture"] = host.settings.Paths["other"] = path;
                     host.Exercise();
+                    host.PresetTests();
                 }
             }
             finally
