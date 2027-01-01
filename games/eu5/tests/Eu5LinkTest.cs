@@ -300,6 +300,23 @@ internal static class Eu5LinkTest
         var widget = new Eu5Widget(Tag);
         string ticket = Eu5Widget.Ticket();
         Check(Eu5Effects.Ids.Distinct().Count() == 44, "44 additional actions");
+        string firstHello = widget.Request(ticket, "hello", false, 0, Goods);
+        var second = new Eu5Widget(Tag);
+        string secondHello = second.Request(Eu5Widget.Ticket(), "hello", false, 0, Goods);
+        Check(firstHello.Contains("Set('hs_eu5_sent_" + widget.Session + "'") &&
+            !secondHello.Contains("hs_eu5_sent_" + widget.Session) &&
+            !firstHello.Contains("hs_eu5_sent_" + second.Session) &&
+            !firstHello.Contains("'hs_eu5_sent'"), "a second session cannot re-arm the first window");
+        string boot = widget.StartWindow(ticket);
+        Check(boot.Contains("gui.createwidget gui/" + Eu5LinkFiles.Name + ".gui " + Eu5LinkFiles.Name) &&
+            boot.Contains("hs_eu5_issued_" + ticket) && boot.Contains("hs_eu5_created_" + ticket) &&
+            boot.Contains("InDebugMode") && boot.Contains("GetPlayer.IsPlayer") && boot.Contains("GetPlayer.GetTag,'KOR'") &&
+            boot.Contains("Not(GameIsMultiplayer)") && boot.Contains("Not(GameHasMultiplePlayers)") &&
+            boot.Contains("Not(GameIsIronman)") && boot.Contains("Not(CanGetAchievements)") &&
+            !boot.Contains("run ") && !boot.Contains("effect ") && Regex.Matches(boot, "ExecuteConsoleCommand").Count == 1,
+            "late registration creates only an inert single-player window");
+        Reject(() => widget.StartWindow("bad"), "invalid bootstrap marker");
+        Structure(boot);
         foreach (string id in Eu5Effects.Ids)
         {
             string key = id == "B8" ? "iron" : null;
@@ -314,7 +331,7 @@ internal static class Eu5LinkTest
                 request.Contains("Not(CanGetAchievements)") && request.Contains("GetPlayer.GetID") &&
                 request.Contains("GetPlayer.GetTag,'KOR'"), "session checks " + id);
             Check(request.Contains("run " + Eu5LinkFiles.RunFile(ticket)) &&
-                request.Contains("Not(GetVariableSystem.HasValue('hs_eu5_sent'"), "one dispatch " + id);
+                request.Contains("Not(GetVariableSystem.HasValue('hs_eu5_sent_" + widget.Session + "'"), "one dispatch " + id);
             Check(request.Contains(Eu5Widget.RepeatEnd(widget.Session)) && !request.Contains("hs_eu5_lease") &&
                 request.Contains("Not(IsGamePaused)") && request.Contains("GetDateStringWithHour"), "repeat lease");
             Check(request.Contains("_pause") == (id != "A10" && id != "A11"), "pause guard " + id);
@@ -412,7 +429,7 @@ internal static class Eu5LinkTest
         string trigger = request.Split('\n').Single(line => line.Contains("trigger_when"));
         string key = Eu5Grants.Key(widget.Session, morale, food);
         Check(trigger.Contains("GetScriptedGui('" + key + "').IsValid" + PlayerScope) &&
-            trigger.Contains("Not(GetVariableSystem.HasValue('hs_eu5_sent','" + ticket + "'))"),
+            trigger.Contains("Not(GetVariableSystem.HasValue('hs_eu5_sent_" + widget.Session + "','" + ticket + "'))"),
             "wait for the configured grant before first dispatch " + operation);
         Check(request.Split('\n').Single(line => line.Contains("ExecuteConsoleCommand"))
             .Contains("ExecuteConsoleCommand('run " + Eu5LinkFiles.RunFile(ticket) + "')") &&
@@ -434,6 +451,19 @@ internal static class Eu5LinkTest
         CheckActivation(widget, "A11", true, 5);
         CheckActivation(widget, "configure", true, 25);
         CheckActivation(widget, "configure", false, 25);
+        foreach (bool hasFood in new[] { false, true })
+            foreach (bool hasMorale in new[] { false, true })
+            {
+                if (!hasFood && !hasMorale) continue;
+                string resumed = Widget(widget.Request(ticket, "configure", hasMorale, hasFood ? 25 : 0,
+                    Goods, resumeClock: true), "request_" + ticket);
+                Check(resumed.Contains("Set('hs_eu5_morale_hour',GetDateStringWithHour)") == hasMorale &&
+                    resumed.Contains("Set('hs_eu5_food_date',GetDateString)") == hasFood &&
+                    resumed.Contains("Set('hs_eu5_request_hour',GetDateStringWithHour)") &&
+                    !resumed.Contains(".Execute("), "resuming uses the loaded game clock without granting a bonus");
+            }
+        Reject(() => widget.Request(ticket, "A10", true, 0, Goods, resumeClock: true),
+            "only reconfiguration may restore the game clock");
         string today = "GetVariableSystem.HasValue('hs_eu5_food_date',GetDateString)";
         string hour = "GetVariableSystem.HasValue('hs_eu5_morale_hour',GetDateStringWithHour)";
         string both = widget.Request(ticket, "configure", true, 5, Goods);
@@ -726,6 +756,186 @@ internal static class Eu5LinkTest
             Reject(() => Eu5Link.CheckReply("A12", 50, reply), reply);
     }
 
+    static void ReplyLog(string doc)
+    {
+        string path = Path.Combine(doc, "replies.log");
+        string ticket = Eu5Widget.Ticket(), row = ScanEnd(ticket).Replace("_scanned", "_ready");
+        var utf8 = new UTF8Encoding(false);
+        Reject(() => { using (new Eu5ReplyReader(path, ticket, false)) { } }, "require a log for player actions");
+        using (var reader = new Eu5ReplyReader(path, ticket, true))
+        {
+            Check(reader.Read() == null && reader.Timeout().Message.Contains("로그 없음"), "wait for the first log");
+            File.WriteAllText(path, row, Encoding.UTF8);
+            Check(reader.Read() == "ready", "late-created log with UTF-8 BOM");
+        }
+        using (var locked = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        using (var reader = new Eu5ReplyReader(path, ticket, true))
+        {
+            Check(reader.Read() == null && reader.Timeout().Message.Contains("로그 잠김"), "temporary sharing violation");
+            locked.Dispose();
+            File.WriteAllText(path, row, utf8);
+            Check(reader.Read() == "ready", "recover when log is unlocked");
+        }
+        File.WriteAllBytes(path, Encoding.UTF8.GetPreamble());
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            File.AppendAllText(path, row, utf8);
+            Check(reader.Read() == "ready", "BOM before the first message");
+        }
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            using (var writer = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+            {
+                writer.Lock(0, writer.Length);
+                Check(reader.Read() == null && reader.Timeout().Message.Contains("로그 잠김"), "defer a locked byte range");
+                writer.Unlock(0, writer.Length);
+            }
+            File.AppendAllText(path, row, utf8);
+            Check(reader.Read() == "ready", "same request survives a temporary read lock");
+        }
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            string detail = reader.Timeout().Message;
+            Check(reader.Read() == null && detail.Contains("응답 없음") && !detail.Contains(ticket) &&
+                !detail.Contains(path), "ignore existing messages and keep diagnostics private");
+            File.AppendAllText(path, new string('한', 120000) + row + ScanEnd(Eu5Widget.Ticket()) +
+                row.Replace(Eu5LinkFiles.RunFile(ticket), "other.txt"), utf8);
+            Check(reader.Read() == null && reader.Timeout().Message.Contains("대량 로그") && reader.Start > 0,
+                "skip noise, long-line suffix, wrong ticket and wrong source without confusing volume with truncation");
+            byte[] bytes = utf8.GetBytes(row.Replace("12:01:02", "시각"));
+            using (var writer = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read))
+            {
+                writer.Write(bytes, 0, 2);
+                writer.Flush();
+                Check(reader.Read() == null, "partial UTF-8");
+                writer.Write(bytes, 2, bytes.Length - 3);
+                writer.Flush();
+                Check(reader.Read() == null, "partial CRLF");
+                writer.WriteByte((byte)'\n');
+                writer.Flush();
+                Check(reader.Read() == "ready", "resume a fragmented line");
+            }
+        }
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            File.AppendAllText(path, row.TrimEnd(), utf8);
+            Check(reader.Read() == null, "pending before truncation");
+            File.WriteAllText(path, "\n", utf8);
+            Check(reader.Read() == null && reader.Start == 0 && reader.Timeout().Message.Contains("로그 잘림"),
+                "do not join fragments across truncation");
+            File.AppendAllText(path, row, utf8);
+            Check(reader.Read() == "ready", "resume after truncation");
+        }
+        File.WriteAllText(path, new string('a', 512) + "\n", utf8);
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            File.WriteAllText(path, row + new string('b', 1024) + "\n", utf8);
+            Check(reader.Read() == "ready" && reader.Start == 0, "truncate and regrow between samples");
+        }
+        File.WriteAllText(path, new string('z', row.Length), utf8);
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            File.Move(path, path + ".1");
+            Check(reader.Read() == null, "tolerate a rename gap");
+            File.WriteAllText(path, row, utf8);
+            Check(reader.Read() == "ready" && reader.Timeout().Message.Contains("로그 교체") &&
+                reader.Start == 0, "same-size replacement under the original name");
+        }
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            File.AppendAllText(path, row, utf8);
+            File.Move(path, path + ".2");
+            File.WriteAllText(path, "new\n", utf8);
+            Check(reader.Read() == "ready", "drain the old handle after rename");
+        }
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            File.AppendAllText(path, row, utf8);
+            File.Move(path, path + ".3");
+            File.WriteAllText(path, row, utf8);
+            Reject(() => reader.Read(), "duplicates across old and new logs");
+        }
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            File.AppendAllText(path, row + new string('x', 1024 * 1024) + "\n" + row, utf8);
+            Check(reader.Read() == null, "yield while a burst is still pending");
+            Reject(() => reader.Read(), "duplicates across batches of the same burst");
+        }
+    }
+
+    static void ExchangeLog(Eu5LinkFiles files, string run)
+    {
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        int validations = 0;
+        Action validate = () => ++validations;
+        File.WriteAllText(files.Log, "before\n");
+        using (var link = (Eu5Link)typeof(Eu5Link).GetConstructors(flags).Single().Invoke(new object[] { files, Tag, validate }))
+        {
+            // Use the real exchange, replacing only the game's log writer.
+            var request = link.Apply("B6", 1, CancellationToken.None);
+            string script = Directory.GetFiles(run).Single();
+            string ticket = Regex.Match(Path.GetFileName(script), @"[a-f0-9]{32}").Value;
+            File.Move(files.Log, files.Log + ".previous");
+            File.WriteAllText(files.Log, new string('x', 300000) + "\n" + ScanEnd(ticket).Replace("_scanned", "_leaders"));
+            request.GetAwaiter().GetResult();
+            Check(validations == 2 && !link.Stale && !File.Exists(script), "one action despite a roll and heavy output");
+
+            using (var stop = new CancellationTokenSource())
+            {
+                request = link.Apply("B6", 1, stop.Token);
+                stop.Cancel();
+                try { request.GetAwaiter().GetResult(); throw new Exception("Expected a cancelled exchange"); }
+                catch (OperationCanceledException) { }
+                Check(validations == 3 && link.Stale && !Directory.EnumerateFiles(run).Any(),
+                    "discard an uncertain action without replay on cancellation");
+            }
+            var retry = link.Recover(CancellationToken.None);
+            string hello = Directory.GetFiles(run).Single();
+            string challenge = Regex.Match(Path.GetFileName(hello), @"[a-f0-9]{32}").Value;
+            Check(challenge != ticket && File.ReadAllText(hello).Contains("HX5_" + challenge + "_ready") &&
+                !File.ReadAllText(hello).Contains("create_character"), "retry issues a new hello, not an action");
+            File.AppendAllText(files.Log, ScanEnd(ticket).Replace("_scanned", "_leaders") +
+                ScanEnd(challenge).Replace("_scanned", "_ready"));
+            retry.GetAwaiter().GetResult();
+            Check(!link.Stale && !File.Exists(hello) && validations == 5,
+                "a fresh receipt restores a stale link and ignores the late result");
+        }
+    }
+
+    static void ResumeGrants(Eu5LinkFiles files, string run, string window)
+    {
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        Action validate = () => { };
+        using (var link = (Eu5Link)typeof(Eu5Link).GetConstructors(flags).Single().Invoke(new object[] { files, Tag, validate }))
+        {
+            var resume = link.ResumeClock(true, 70, CancellationToken.None);
+            Check(SpinWait.SpinUntil(() => Directory.GetFiles(run, "hexshift_eu5_*.txt").Length == 1 ||
+                resume.IsCompleted, 6000), "resume is bounded");
+            if (resume.IsFaulted) resume.GetAwaiter().GetResult();
+            string script = Directory.GetFiles(run, "hexshift_eu5_*.txt").Single();
+            string ticket = Regex.Match(Path.GetFileName(script), @"[a-f0-9]{32}").Value;
+            string body = File.ReadAllText(script);
+            Check(body.Contains("HX5_" + ticket + "_configured") && !body.Contains("add_morale") &&
+                !body.Contains("add_food_percentage") && !body.Contains("change_province_food_percentage") &&
+                !link.Morale && link.Food == 0, "wait for the real configure receipt without immediate delivery");
+            File.AppendAllText(files.Log, ScanEnd(ticket).Replace("_scanned", "_configured"));
+            resume.GetAwaiter().GetResult();
+            Check(link.Morale && link.Food == 70 && link.MaintainRepeats(), "both timers armed after configure");
+            string request = Widget(File.ReadAllText(window), "request_" + ticket);
+            Check(request.Contains("Set('hs_eu5_morale_hour',GetDateStringWithHour)") &&
+                request.Contains("Set('hs_eu5_food_date',GetDateString)"), "do not repay a loaded day or hour");
+            Reject(() => link.ResumeClock(true, 70, CancellationToken.None).GetAwaiter().GetResult(),
+                "no double resume");
+            var release = link.Release();
+            string stop = Directory.GetFiles(run, "hexshift_eu5_*.txt").Single();
+            string stopTicket = Regex.Match(Path.GetFileName(stop), @"[a-f0-9]{32}").Value;
+            File.AppendAllText(files.Log, ScanEnd(stopTicket).Replace("_scanned", "_off"));
+            release.GetAwaiter().GetResult();
+            Check(!link.Morale && link.Food == 0 && !File.ReadAllText(window).Contains("GetScriptedGui("),
+                "release resumed timers normally");
+        }
+    }
+
     static async Task LocationLog(string doc)
     {
         string logs = Directory.CreateDirectory(Path.Combine(doc, "logs")).FullName;
@@ -858,6 +1068,68 @@ internal static class Eu5LinkTest
         Check(!File.ReadAllText(window).Contains("ExecuteConsoleCommand"), "cleanup recognizes guard-owned changes");
     }
 
+    static void WindowGuard(string game, Func<Eu5LinkFiles> prepare)
+    {
+        var target = Directory.CreateDirectory(Path.Combine(game, "in_game", "gui")).FullName;
+        string path = Path.Combine(target, "audio_ui.gui");
+        string source = Path.Combine(game, "main_menu", "gui", "audio_ui.gui");
+        string ticket = Eu5Widget.Ticket();
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var stamp = (Func<string, byte[]>)Delegate.CreateDelegate(typeof(Func<string, byte[]>),
+            typeof(Eu5LinkFiles).GetMethod("Stamp", flags));
+        var hash = (Func<byte[], string>)Delegate.CreateDelegate(typeof(Func<byte[], string>),
+            typeof(Eu5LinkFiles).GetMethod("Hash", flags));
+        byte[] original = Encoding.UTF8.GetBytes("foreign component");
+        byte[] ours = stamp("# HEXSHIFT temporary window " + ticket + "\nsynthetic test\n");
+        string digest = hash(ours);
+        File.WriteAllBytes(source, original);
+        using (var files = prepare())
+        {
+            Check(files.StartWindow(new Eu5Widget(Tag), ticket) == null && !File.Exists(path),
+                "a different source build cannot open a window");
+        }
+        File.WriteAllBytes(path, original);
+        using (var files = prepare())
+        {
+            Check(files.StartWindow(new Eu5Widget(Tag), ticket) == null &&
+                File.ReadAllBytes(path).SequenceEqual(original), "unrelated overlay is never overwritten");
+        }
+        Reject(() => Eu5LinkFiles.RemoveWindow(source, ticket, digest), "reject a base game path");
+        Reject(() => Eu5LinkFiles.RemoveWindow(path, ticket, hash(original)), "reject a file without a stamp");
+        File.WriteAllBytes(path, ours);
+        Reject(() => Eu5LinkFiles.RemoveWindow(path, Eu5Widget.Ticket(), digest), "ignore the wrong window owner");
+        Check(File.Exists(path), "wrong owner did not delete a file");
+        using (var files = prepare()) Check(!File.Exists(path), "recover an abandoned window on next attach");
+        using (new Eu5WindowGuard(path, ticket, digest)) File.WriteAllBytes(path, ours);
+        Check(!File.Exists(path), "close temporary window before returning to the UI");
+        // EOF without parent cleanup is the same pipe state as an engine crash.
+        using (var guard = new Eu5WindowGuard(path, ticket, digest))
+        {
+            File.WriteAllBytes(path, ours);
+            var worker = (System.Diagnostics.Process)typeof(Eu5WindowGuard)
+                .GetField("worker", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(guard);
+            using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                worker.StandardInput.Close();
+                Check(!worker.WaitForExit(220), "guard waits for a locked window");
+            }
+            Check(worker.WaitForExit(2500) && worker.ExitCode == 0 && !File.Exists(path),
+                "worker cleans the exact window after parent EOF and a transient lock");
+        }
+        Reject(() => {
+            using (new Eu5WindowGuard(path, ticket, digest))
+            {
+                File.WriteAllBytes(path, ours);
+                File.AppendAllText(path, "user edit");
+            }
+        }, "never delete a replacement on shutdown");
+        Eu5LinkFiles.RecoverWindow(game);
+        Check(File.ReadAllText(path).EndsWith("user edit") && File.ReadAllBytes(source).SequenceEqual(original),
+            "modified and original files preserved after recovery");
+        File.Delete(path);
+        File.Delete(source);
+    }
+
     static void GrantFiles(string game, Func<Eu5LinkFiles> prepare)
     {
         string directory = Path.Combine(game, "in_game", "common", "scripted_guis");
@@ -927,8 +1199,12 @@ internal static class Eu5LinkTest
         {
             Directory.CreateDirectory(folder);
             Directory.CreateDirectory(doc);
+            ReplyLog(doc);
             LocationLog(doc).GetAwaiter().GetResult();
+            using (var files = prepare()) ExchangeLog(files, run);
+            WindowGuard(game, prepare);
             GrantFiles(game, prepare);
+            using (var files = prepare()) ResumeGrants(files, run, window);
             using (var files = prepare()) SiteLossPoll(files);
             using (var files = prepare()) RepeatFiles(files, window);
             using (var files = prepare()) LockedExpiry(files, window);
@@ -993,6 +1269,11 @@ internal static class Eu5LinkTest
 
     public static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == Eu5WindowGuard.Mode)
+        {
+            Environment.ExitCode = Eu5WindowGuard.WaitForCleanup();
+            return;
+        }
         if (args.Length == 1 && args[0] == Eu5RepeatGuard.Mode)
         {
             Environment.ExitCode = Eu5RepeatGuard.WaitForExpiry();

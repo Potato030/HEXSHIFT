@@ -21,6 +21,8 @@ namespace HEXSHIFT.Engine
         {
             if (args.Length == 1 && args[0] == Eu5.Eu5RepeatGuard.Mode)
                 return Eu5.Eu5RepeatGuard.WaitForExpiry();
+            if (args.Length == 1 && args[0] == Eu5.Eu5WindowGuard.Mode)
+                return Eu5.Eu5WindowGuard.WaitForCleanup();
             Console.InputEncoding = new UTF8Encoding(false);
             Console.OutputEncoding = new UTF8Encoding(false);
             string root = AppDomain.CurrentDomain.BaseDirectory, data = Path.GetFullPath(Path.Combine(root, "..", "data"));

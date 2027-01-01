@@ -41,6 +41,8 @@ export type Snapshot = {
   connected: boolean;
   busy: boolean;
   scanning: boolean;
+  resuming?: boolean;
+  canRetryLink?: boolean;
   processRunning: boolean;
   processId: number;
   country: string;

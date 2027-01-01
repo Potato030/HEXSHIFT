@@ -8,7 +8,7 @@ namespace HEXSHIFT.Engine
 {
     sealed partial class Eu5Module
     {
-        const string NoLink = "EU5를 종료한 뒤 HEXSHIFT에서 플레이를 누르고 기존 저장 게임을 불러오세요.";
+        const string NoLink = "EU5에서 국가를 불러온 뒤 추가 연결을 다시 시도하세요.";
         string linkHint = NoLink;
         Eu5Link link;
         Eu5LinkFiles prepared;
@@ -54,7 +54,8 @@ namespace HEXSHIFT.Engine
 
         static string ConnectionHint(Exception error)
         {
-            if (error is TimeoutException) return NoLink;
+            if (error is TimeoutException)
+                return "추가 연결 응답이 없습니다. EU5 디버그 모드와 플레이 국가를 확인하세요.";
             if (error is UnauthorizedAccessException)
                 return "EU5 설치 폴더와 문서 폴더의 쓰기 권한을 확인하세요.";
             if (error is InvalidDataException || error is InvalidOperationException)
@@ -91,6 +92,7 @@ namespace HEXSHIFT.Engine
             {
                 link = await Eu5Link.Connect(prepared, country, () => { CheckedCountry(); }, token);
                 prepared = null;
+                linkHint = NoLink;
                 linkCancellation = new CancellationTokenSource();
             }
             catch (OperationCanceledException) { throw; }

@@ -140,7 +140,7 @@ export function useWorkspace() {
       await selectGame(item.game);
       return;
     }
-    if (snapshot?.connected && !(await run('disconnect'))) return;
+    if ((snapshot?.connected || snapshot?.resuming || snapshot?.scanning) && !(await run('disconnect'))) return;
     setPlainId(item.id);
     navigate('custom');
     setReview(null);

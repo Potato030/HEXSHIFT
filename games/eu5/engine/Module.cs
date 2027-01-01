@@ -150,11 +150,18 @@ namespace HEXSHIFT.Engine
             var matched = await Task.Run(() => profiles.Select(current.ImageHash()));
             token.ThrowIfCancellationRequested();
             profile = matched;
-            if (CurrentLinkBuild) PrepareWidget(selected.Id, path);
+            if (CurrentLinkBuild)
+            {
+                linkPid = selected.Id;
+                linkPath = path;
+                PrepareWidget(linkPid, linkPath);
+            }
             countryRoot = await Task.Run(() => current.LocalCountry(matched.playerManagerRva, matched.countryDatabaseRva, matched.playerVtableRva, matched.countryVtableRva));
             token.ThrowIfCancellationRequested();
             country = Encoding.ASCII.GetString(current.Read(countryRoot + profile.countryTagOffset, 4)).TrimEnd('\0');
             profile.CheckTag(country);
+            if (Resuming && ResumeCountry != country)
+                throw new InvalidOperationException("플레이 국가가 변경되었습니다. 다시 연결하세요.");
             cultureId = BitConverter.ToInt32(current.Read(countryRoot + profile.countryCultureOffset, 4), 0);
             cultureRoot = current.DatabaseObject(profile.cultureDatabaseRva, cultureId, profile.cultureVtableRva, 8);
             CheckedCountry();
@@ -171,6 +178,11 @@ namespace HEXSHIFT.Engine
 
             if (CurrentLinkBuild)
                 await ConnectInternal(token);
+            if (!Resuming) ReportConnection();
+        }
+
+        void ReportConnection()
+        {
             if (CurrentLinkBuild && !Linked)
                 Notice("EU5 · 기본 " + addresses.Count + "개 연결", linkHint, false);
             else
@@ -461,6 +473,9 @@ namespace HEXSHIFT.Engine
             // Target choices are session preferences. Detach also runs while
             // waiting for the player to finish loading a country.
             CloseInternal();
+            linkPid = 0;
+            linkPath = null;
+            pendingResume = null;
             StopAdvanced();
             if (morale != null)
             {

@@ -15,6 +15,9 @@ namespace HEXSHIFT.Engine.Eu5
         readonly string session = Ticket();
         readonly string gate, tag, singlePlayer;
         internal string Session { get { return session; } }
+        // A debug window may outlive its file. An old window must never
+        // re-arm merely because a different connection used a new ticket.
+        string SentKey { get { return "sent_" + session; } }
         internal Eu5Location ActiveSite { get; set; }
         internal Eu5Widget(string country)
         {
@@ -45,6 +48,22 @@ namespace HEXSHIFT.Engine.Eu5
             return expression;
         }
 
+        // A single child of the temporary, already-loaded window. It can
+        // only ask the debug UI to create our inert window. No game action,
+        // path or console string is accepted from a caller.
+        internal string StartWindow(string attemptedTicket)
+        {
+            CheckTicket(attemptedTicket);
+            string stamp = "'" + attemptedTicket + "'";
+            string created = "created_" + attemptedTicket;
+            var child = new StringBuilder();
+            State(child, "start_" + attemptedTicket, All(gate,
+                "Not(" + Has("issued_" + attemptedTicket, "'1'") + ")", "Not(" + Has(created, stamp) + ")"),
+                new[] { Set(created, stamp), "ExecuteConsoleCommand('gui.createwidget gui/" +
+                    Eu5LinkFiles.Name + ".gui " + Eu5LinkFiles.Name + "')" });
+            return child.ToString();
+        }
+
         static string Has(string key, string value)
         {
             return "GetVariableSystem.HasValue('hs_eu5_" + key + "'," + value + ")";
@@ -73,7 +92,7 @@ namespace HEXSHIFT.Engine.Eu5
         // lookups must not consume a pending day or hour during a reload.
         void Ticks(StringBuilder b, string id, bool morale, decimal food, Eu5Location site)
         {
-            string active = All(SameSession, Has("sent", id), "Not(IsGamePaused)",
+            string active = All(SameSession, Has(SentKey, id), "Not(IsGamePaused)",
                 "Not(" + Has("request_hour", Hour) + ")", "Not(" + Has("retired", "'" + session + "'") + ")");
             // A lost site's cleanup takes priority over an hourly grant.
             // Defer it by one frame without consuming either game clock.
@@ -153,9 +172,10 @@ namespace HEXSHIFT.Engine.Eu5
         }
 
         internal string Request(string ticket, string operation, bool morale, decimal food, string[] goods, string selected = null,
-            bool watchCountry = false, Eu5Location location = null)
+            bool watchCountry = false, Eu5Location location = null, bool resumeClock = false)
         {
             CheckTicket(ticket);
+            if (resumeClock && operation != "configure") throw new ArgumentException("resumeClock");
             bool hello = operation == "hello", pick = operation == "pick";
             bool paused = Eu5Effects.IsStat(operation) || Eu5OneShot.ById.ContainsKey(operation) ||
                 pick || operation == "pick_location" || operation == "B8" || operation == "B6" || operation == "court_999";
@@ -165,11 +185,16 @@ namespace HEXSHIFT.Engine.Eu5
                 throw new ArgumentException("지원하지 않는 연동 동작입니다.");
             var b = new StringBuilder();
             string id = "'" + ticket + "'";
-            string condition = All(hello ? gate : SameSession, "Not(" + Has("sent", id) + ")");
+            // The latest active ticket gates recurring effects, but is not
+            // itself a receipt. A still-loaded older layout must not replay
+            // when the new request changes SentKey. No mark per clock tick.
+            string once = "issued_" + ticket;
+            string condition = All(hello ? gate : SameSession, "Not(" + Has(SentKey, id) + ")",
+                "Not(" + Has(once, "'1'") + ")");
             bool repeating = morale || food > 0;
             if (repeating && (operation == "A10" || operation == "A11" || operation == "configure"))
                 condition = All(condition, Eu5Grants.Ready(session, morale, food));
-            var actions = new List<string> { Set("sent", id) };
+            var actions = new List<string> { Set(once, "'1'"), Set(SentKey, id) };
             // Keep a user command and an automatic command out of the same
             // frame. Leave the food date intact when editing its percentage.
             if (repeating) actions.Add(Set("request_hour", Hour));
@@ -217,8 +242,8 @@ namespace HEXSHIFT.Engine.Eu5
             }
             if (!pick)
             {
-                if (operation == "A10") actions.Add(Set("morale_hour", Hour));
-                if (operation == "A11") actions.Add(Set("food_date", Date));
+                if (operation == "A10" || (resumeClock && morale)) actions.Add(Set("morale_hour", Hour));
+                if (operation == "A11" || (resumeClock && food > 0)) actions.Add(Set("food_date", Date));
                 actions.Add("ExecuteConsoleCommand('run " + Eu5LinkFiles.RunFile(ticket) + "')");
                 State(b, "request_" + ticket, condition, actions);
             }

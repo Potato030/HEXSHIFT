@@ -107,7 +107,9 @@ def run():
             request('setHotkey', {'id': 'A12', 'vk': 97, 'decrease': True}, False)
             request('connectWhenReady',{'game':'eu5','processId':123},False)
             request('connectWhenReady',{'game':'eu4','processId':123},False)
-            assert not request('snapshot')['connected']
+            request('retryLink', {'game':'eu5', 'processId':123, 'country':'KOR'}, False)
+            disconnected = request('snapshot')
+            assert not any(disconnected[k] for k in ('connected','resuming','scanning','canRetryLink'))
             assert not any(f['ready'] for f in state['features'])
             assert state['settings']['savedModes'] is None
             assert state['settings']['gameHotkeys'] is True

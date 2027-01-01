@@ -5,6 +5,14 @@ $root = Split-Path $PSScriptRoot -Parent
 & python "$root\desktop\scripts\game_catalog.py"
 if ($LASTEXITCODE) { throw 'Game catalog compilation failed' }
 if (!$Game) {
+    $hostSources = @("$root\src\EngineHost.cs", "$PSScriptRoot\host\SessionRecoveryTests.cs")
+    foreach ($folder in 'Games','Input','Preferences','Protocol') {
+        $hostSources += (Get-ChildItem -LiteralPath "$root\src\$folder" -File -Filter '*.cs').FullName
+    }
+    & $compiler /nologo /codepage:65001 /platform:x64 /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll "/out:$Target\SessionRecoveryTests.exe" @hostSources
+    if ($LASTEXITCODE) { throw 'Host recovery tests failed to compile' }
+    & "$Target\SessionRecoveryTests.exe"
+    if ($LASTEXITCODE) { throw 'Host recovery tests failed' }
     & $compiler /nologo /codepage:65001 /platform:x64 /r:System.Web.Extensions.dll "/out:$Target\RuntimeReliabilityTests.exe" "$root\src\Games\SteamLibraries.cs" "$root\src\Protocol\StateFeed.cs" "$root\src\Protocol\LocalLog.cs" "$PSScriptRoot\RuntimeReliabilityTests.cs"
     if ($LASTEXITCODE) { throw 'Runtime tests failed to compile' }
     & "$Target\RuntimeReliabilityTests.exe"

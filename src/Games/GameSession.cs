@@ -19,12 +19,17 @@ namespace HEXSHIFT.Engine
         Process selected;
         int sessionPid;
         long sessionTicks;
+        string sessionPath;
+        bool sessionEstablished;
+        SessionRecovery recovery;
+        readonly Queue<long> recoveryAttempts = new Queue<long>();
         CancellationTokenSource connectCancellation;
         async Task SelectGame(string id)
         {
-            RequireIdle();
             if (!catalog.games.ContainsKey(id))
                 throw new ArgumentException("지원하지 않는 게임입니다.");
+            if (recovery != null && scanning) await CancelAndDetach();
+            RequireIdle();
             if (Active.Connected) await CancelAndDetach();
             else Detach();
             game = id;
@@ -35,13 +40,14 @@ namespace HEXSHIFT.Engine
 
         async Task SetPath(string id, string raw)
         {
-            RequireIdle();
             GameSpec spec;
             if (!catalog.games.TryGetValue(id, out spec))
                 throw new ArgumentException("지원하지 않는 게임입니다.");
             var path = Path.GetFullPath(raw);
             if (!File.Exists(path) || !String.Equals(Path.GetFileName(path), Path.GetFileName(spec.executable), StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("올바른 게임 실행 파일을 선택하세요.");
+            if (id == game && recovery != null && scanning) await CancelAndDetach();
+            RequireIdle();
             if (id == game)
             {
                 if (Active.Connected) await CancelAndDetach();
@@ -130,6 +136,7 @@ namespace HEXSHIFT.Engine
                 {
                     foreach (var p in matches)
                         p.Dispose();
+                    InvalidateConnection();
                     if (!busy && !scanning && Active.Connected)
                         Detach();
                     if (!busy && !scanning) Active.CancelPreparation();
@@ -148,28 +155,26 @@ namespace HEXSHIFT.Engine
                 if (selected != null)
                     selected.Dispose();
                 selected = found;
-                if (Active.Connected && !busy && !scanning)
+                if ((recovery != null && (!settings.Offline || !recovery.Matches(game, found.Id, stamp, path))) ||
+                    (sessionPid != 0 && (sessionPid != found.Id || sessionTicks != stamp ||
+                        !String.Equals(sessionPath, path, StringComparison.OrdinalIgnoreCase))))
                 {
-                    if (sessionPid != found.Id || sessionTicks != stamp)
-                        Detach();
-                    else
-                        try
-                        {
-                            Active.Check();
-                        }
-                        catch (Exception error)
-                        {
-                            Detach();
-                            message = error.Message;
-                        }
+                    InvalidateConnection();
+                    if (!busy && !scanning) Detach();
+                }
+                else if (Active.Connected && !busy && !scanning && !draining)
+                {
+                    try { Active.Check(); }
+                    catch (Exception error) { SuspendSession(error); }
                 }
 
-                status = scanning ? "게임 연결 중…" : Active.Status;
+                status = recovery != null ? "게임 재연결 중…" : scanning ? "게임 연결 중…" : Active.Status;
                 RegisterKeys();
                 return null;
             }
             catch (Exception e)
             {
+                InvalidateConnection();
                 if (!busy && !scanning)
                     Detach();
                 status = "프로세스 확인 실패";
@@ -182,7 +187,8 @@ namespace HEXSHIFT.Engine
         {
             if (fixture)
                 throw new InvalidOperationException("테스트 모드에서는 게임에 연결하지 않습니다.");
-            RefreshProcess();
+            string problem = RefreshProcess();
+            if (problem != null) throw new InvalidOperationException(problem);
             if (!SupportsTraining)
                 throw new InvalidOperationException("연결 기능은 준비 중입니다.");
             if (!settings.Offline)
@@ -191,22 +197,16 @@ namespace HEXSHIFT.Engine
                 throw new InvalidOperationException("연결할 게임을 먼저 실행하세요.");
             if (expectedProcess != 0 && selected.Id != expectedProcess)
                 throw new InvalidOperationException("게임이 변경되었습니다. 다시 연결하세요.");
+            if (recovery != null)
+                throw new InvalidOperationException("게임 재연결 중입니다.");
             if (Active.Connected)
                 return;
-            scanning = true;
-            connectCancellation = new CancellationTokenSource();
-            EmitState();
+
+            recoveryAttempts.Clear();
+            var token = BeginConnection();
             try
             {
-                sessionPid = selected.Id;
-                sessionTicks = selected.StartTime.ToUniversalTime().Ticks;
-                using (var process = Process.GetProcessById(sessionPid))
-                {
-                    if (process.StartTime.ToUniversalTime().Ticks != sessionTicks)
-                        throw new InvalidOperationException("실행 중인 게임이 변경되었습니다.");
-                    await Active.Connect(process, settings.PathFor(game, Spec), connectCancellation.Token);
-                    connectCancellation.Token.ThrowIfCancellationRequested();
-                }
+                await OpenSession(token);
             }
             catch (InvalidOperationException error)
             {
@@ -221,29 +221,85 @@ namespace HEXSHIFT.Engine
                 Detach();
                 throw;
             }
-            finally
-            {
-                scanning = false;
-                connectCancellation.Dispose();
-                connectCancellation = null;
-                RefreshProcess();
-            }
+            finally { EndConnection(); }
 
             if (!Active.Connected)
                 throw new InvalidOperationException("게임이 변경되었습니다. 다시 연결하세요.");
+            sessionEstablished = true;
             message = String.IsNullOrWhiteSpace(Active.Country) ? "" : Active.Country + " · 직접 연결";
+        }
+
+        async Task RetryLink(string expectedGame, decimal expectedPid, string expectedCountry)
+        {
+            RequireIdle();
+            if (fixture || !settings.Offline || !SupportsTraining || !sessionEstablished ||
+                String.IsNullOrEmpty(expectedCountry) || game != expectedGame || sessionPid != expectedPid ||
+                Active.Country != expectedCountry || RefreshProcess() != null || !sessionEstablished ||
+                !Active.Connected || Active.Country != expectedCountry || !Active.CanRetryLink)
+                throw new InvalidOperationException("현재 연결된 게임과 국가를 확인하세요.");
+
+            // Retrying an optional channel cannot start a new game or
+            // replace a healthy base session on failure or cancellation.
+            var token = BeginConnection();
+            try
+            {
+                await Active.RetryLink(token);
+                token.ThrowIfCancellationRequested();
+            }
+            finally { EndConnection(); }
+            if (!sessionEstablished || !Active.Connected || Active.Country != expectedCountry)
+                throw new InvalidOperationException("게임 상태가 변경되었습니다.");
+        }
+
+        CancellationToken BeginConnection()
+        {
+            scanning = true;
+            connectCancellation = new CancellationTokenSource();
+            UnregisterKeys();
+            EmitState();
+            return connectCancellation.Token;
+        }
+
+        async Task OpenSession(CancellationToken token)
+        {
+            sessionPid = selected.Id;
+            sessionTicks = selected.StartTime.ToUniversalTime().Ticks;
+            sessionPath = settings.PathFor(game, Spec);
+            using (var process = Process.GetProcessById(sessionPid))
+            {
+                if (process.StartTime.ToUniversalTime().Ticks != sessionTicks ||
+                    !String.Equals(process.MainModule.FileName, sessionPath, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("실행 중인 게임이 변경되었습니다.");
+                await Active.Connect(process, sessionPath, token);
+                token.ThrowIfCancellationRequested();
+            }
+        }
+
+        void EndConnection()
+        {
+            scanning = false;
+            connectCancellation.Dispose();
+            connectCancellation = null;
+            RefreshProcess();
+        }
+
+        void InvalidateConnection()
+        {
+            recovery = null;
+            if (connectCancellation != null) connectCancellation.Cancel();
         }
 
         void Detach(bool keepPreparation = false)
         {
             UnregisterKeys();
-            if (connectCancellation != null)
-                connectCancellation.Cancel();
+            InvalidateConnection();
+            sessionEstablished = false;
             Active.Disconnect();
             if (!keepPreparation) Active.CancelPreparation();
             message = "";
             sessionPid = 0;
             sessionTicks = 0;
+            sessionPath = null;
         }
 
         Task pendingDetach;
@@ -260,10 +316,9 @@ namespace HEXSHIFT.Engine
             try
             {
                 var elapsed = Stopwatch.StartNew();
+                InvalidateConnection();
                 Active.Cancel();
                 UnregisterKeys();
-                if (connectCancellation != null)
-                    connectCancellation.Cancel();
                 while (busy || scanning)
                 {
                     // Native requests may already be in progress for 30 s.

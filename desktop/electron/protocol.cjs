@@ -1,8 +1,9 @@
-const { knownGame } = require('./game-catalog.cjs');
+const { knownGame, isTrainer } = require('./game-catalog.cjs');
 const METHODS = new Set([
   'snapshot',
   'selectGame',
   'connect',
+  'retryLink',
   'disconnect',
   'setValue',
   'setTarget',
@@ -26,6 +27,11 @@ function validateRequest(method, params = {}) {
     throw new Error('요청 형식이 올바르지 않습니다.');
   if (JSON.stringify(params).length > 16384) throw new Error('요청이 너무 큽니다.');
   if (params.game !== undefined && !knownGame(params.game)) throw new Error('지원하지 않는 게임입니다.');
+  if (method === 'retryLink' && (
+    !isTrainer(params.game) || !Number.isSafeInteger(params.processId) || params.processId <= 0 ||
+    typeof params.country !== 'string' || !params.country.trim() ||
+    Object.keys(params).some((key) => !['game', 'processId', 'country'].includes(key))
+  )) throw new Error('현재 연결된 게임과 국가를 확인하세요.');
   if (method === 'setEnabled' && 'value' in params && (
     !params.game || typeof params.id !== 'string' || !params.id || params.enabled !== true ||
     !Number.isFinite(params.value) || !Number.isSafeInteger(params.processId) || params.processId <= 0 ||

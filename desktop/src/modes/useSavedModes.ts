@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import type { GameId, Snapshot } from '../../shared/types';
 import type { Run } from '../controlModel';
 import type { Notify } from '../notifications/useNotifications';
-import { connectionId, savedEffects } from './saved';
+import { connectionId, pendingReviewId, savedEffects } from './saved';
 
 export function useSavedModes(
   snapshot: Snapshot | null,
@@ -22,14 +22,15 @@ export function useSavedModes(
   useEffect(() => {
     if (review !== null && review !== sessionId && !restoring) setReview(null);
     if (!sessionId) {
-      lastConnection.current = '';
+      lastConnection.current = pendingReviewId(snapshot, lastConnection.current);
       return;
     }
 
     if (lastConnection.current === sessionId || working || blocked) return;
+    if (!available && snapshot?.canRetryLink) return;
     lastConnection.current = sessionId;
     if (available) setReview(sessionId);
-  }, [sessionId, review, working, blocked, restoring, available]);
+  }, [snapshot, sessionId, review, working, blocked, restoring, available]);
   async function restore(selected: string[]) {
     if (!snapshot || !sessionId || working || sessionId !== review || !selected.length) return;
     setRestoring(true);
