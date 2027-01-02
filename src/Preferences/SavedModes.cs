@@ -26,7 +26,7 @@ namespace HEXSHIFT.Engine
         {
             // Saved modes contain only a scalar. Even index zero may refer to a
             // different place after reconnecting. Preserve older values on disk.
-            return Persistent(f) && !(f.kind == "modifier" && f.targets != null);
+            return Persistent(f) && f.targets == null;
         }
 
         void RememberEffect(Feature f)
@@ -55,14 +55,40 @@ namespace HEXSHIFT.Engine
             Save();
         }
 
-        async Task RestoreSavedMode(Feature f, Dictionary<string, object> p)
+        decimal PresetValue(Feature f, Dictionary<string, object> p)
+        {
+            // Presets supply a number, never an action, binding, script or target.
+            // Num() alone would coerce a string, boolean or null to a decimal.
+            object raw;
+            if (p.Count != 5 || !p.TryGetValue("game", out raw) || !(raw is string) ||
+                !p.TryGetValue("id", out raw) || !(raw is string) ||
+                !p.TryGetValue("country", out raw) || !(raw is string) ||
+                !p.TryGetValue("processId", out raw) || !(raw is int) || (int)raw <= 0 ||
+                !p.TryGetValue("value", out raw) || !(raw is int || raw is long || raw is decimal || raw is double))
+                throw new ArgumentException("모드 파일의 적용 정보를 확인하세요.");
+            decimal value = Num(p, "value");
+            ValidateValue(f, value);
+            // Zero is a legacy ON value for toggles but removes numeric effects.
+            // Game-specific precision is checked in Apply, not by the UI step.
+            if (f.kind == "toggle" ? value != 0 && value != 1 : value == 0)
+                throw new ArgumentException("모드 파일의 적용값을 확인하세요.");
+            return value;
+        }
+
+        async Task RestoreSavedMode(Feature f, Dictionary<string, object> p, bool fromPreset)
         {
             RequireIdle();
             Dictionary<string, decimal> saved;
             decimal value;
             if (!CanSaveMode(f))
                 throw new InvalidOperationException(Persistent(f) ? "대상을 선택하는 보정은 직접 켜세요." : "저장할 수 있는 지속 기능을 선택하세요.");
-            if (Str(p, "game") != game || !settings.Offline || !Ready(f) || Active.Enabled(f) || !settings.SavedModes.TryGetValue(game, out saved) || !saved.TryGetValue(f.id, out value) || value < f.min || value > f.max || Str(p, "country") != Active.Country || selected == null || Num(p, "processId") != selected.Id)
+            if (fromPreset) value = PresetValue(f, p);
+            else if (!settings.SavedModes.TryGetValue(game, out saved) || !saved.TryGetValue(f.id, out value) ||
+                     value < f.min || value > f.max)
+                throw new InvalidOperationException("저장된 지속 기능을 확인하세요.");
+            if (Str(p, "game") != game || !sessionEstablished || !Ready(f) || Active.Enabled(f) ||
+                Active.Hold(f.id) != null || String.IsNullOrWhiteSpace(Active.Country) ||
+                Str(p, "country") != Active.Country || selected == null || Num(p, "processId") != selected.Id)
                 throw new InvalidOperationException("현재 연결과 저장된 지속 기능을 확인하세요.");
             await ApplyModeValue(f, value);
         }

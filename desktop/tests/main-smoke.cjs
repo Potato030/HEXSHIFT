@@ -11,6 +11,9 @@ const tmp = identity.appIdentity(out);
 identity.appIdentity = () => tmp;
 identity.migrateSettings = () => {};
 app.setPath('userData', tmp.userData);
+const documents = path.join(out, 'documents');
+fs.mkdirSync(documents, { recursive: true });
+app.setPath('documents', documents);
 const { games } = require('../electron/game-catalog.cjs');
 const gameInfo = require('../electron/game-info.cjs');
 // A deterministic Steam library is the default. The opt-in check reads local files only.
@@ -183,9 +186,13 @@ app.on('browser-window-created', (_, win) => {
       assert.equal(isolated, true);
       await assert.rejects(run("window.hexshift.request('checkGameProcess',{game:'eu5'})"), /허용되지 않은 요청/);
       assert.deepEqual(checks, []);
+      const gameFolder = path.join(documents, 'HEXSHIFT', games.eu5.title);
+      assert.equal(fs.existsSync(gameFolder), false);
       await run("document.querySelector('.play-control .connect-button').click()");
       for (let i = 0; i < 100 && !opens.length; i++) await wait(50);
       assert.deepEqual(opens, [steamPlan]);
+      for (let i = 0; i < 100 && !fs.existsSync(gameFolder); i++) await wait(25);
+      assert.ok(fs.statSync(gameFolder).isDirectory());
       assert.deepEqual(checks, ['eu5', 'eu5']);
       const status = await run('window.hexshift.playStatus()');
       assert.equal(status.auto, true);

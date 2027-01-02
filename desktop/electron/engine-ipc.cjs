@@ -36,7 +36,7 @@ function registerEngine({ handle, engine, playSession, log, broadcast, showNotic
         (method === 'setPreferences' && params.offline === false)
       )
         await playSession.cancel();
-      if (method === 'connect') throw Error('자동 연결을 먼저 취소하세요.');
+      if (method === 'connect' || method === 'retryLink') throw Error('자동 연결을 먼저 취소하세요.');
     }
     const result = await engine.request(method, params);
     if (result?.features) accept(result);

@@ -34,6 +34,7 @@ namespace HEXSHIFT.Engine
             var module = catalog.Modules[f.game];
             var hold = module.Hold(f.id);
             bool ready = Ready(f);
+            bool enabled = f.game == game && module.Enabled(f);
             var hotkey = module.Spec.kind == "trainer" ? DescribeBinding(BindingKey(f)) : null;
             return new
             {
@@ -54,7 +55,8 @@ namespace HEXSHIFT.Engine
                 f.max,
                 f.value,
                 f.unitScale,
-                enabled = f.game == game && module.Enabled(f),
+                enabled,
+                appliedValue = enabled && CanSaveMode(f) && hold == null ? (decimal?)module.AppliedValue(f) : null,
                 ready,
                 unavailableReason = !ready && f.game == game && module.Connected
                     ? hold ?? module.UnavailableReason(f) : null,
@@ -77,7 +79,9 @@ namespace HEXSHIFT.Engine
                 { "buildProfile", Active.ProfileSummary },
                 { "connected", Active.Connected && !scanning && !draining },
                 { "busy", busy || draining },
-                { "scanning", scanning },
+                { "scanning", scanning || recovery != null },
+                { "resuming", recovery != null },
+                { "canRetryLink", Active.Connected && !scanning && !draining && !busy && Active.CanRetryLink },
                 { "processRunning", selected != null },
                 { "processId", selected == null ? 0 : selected.Id },
                 { "country", Active.Country },

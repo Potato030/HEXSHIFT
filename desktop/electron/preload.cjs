@@ -1,5 +1,12 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('hexshift', {
+  modePresets: {
+    list: (game) => ipcRenderer.invoke('modes:list', game),
+    open: (game, name) => ipcRenderer.invoke('modes:open', game, name),
+    importFile: (game) => ipcRenderer.invoke('modes:import', game),
+    save: (preset, source) => ipcRenderer.invoke('modes:save', preset, source),
+    folder: (game) => ipcRenderer.invoke('modes:folder', game),
+  },
   request: (method, params) => ipcRenderer.invoke('engine:request', method, params),
   subscribe: (listener) => {
     const handler = (_event, message) => listener(message);

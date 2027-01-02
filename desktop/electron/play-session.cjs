@@ -167,6 +167,8 @@ function createPlaySession({ state, checkProcess, prepareLaunch, request, progre
         await launch();
         if (!active()) return finish(job);
       }
+      // The process was confirmed running or the launch request succeeded.
+      void session.onPlayed?.(game);
       job.preparing = false;
       void tick(latest);
     } catch (error) {
@@ -176,6 +178,7 @@ function createPlaySession({ state, checkProcess, prepareLaunch, request, progre
       }
     }
   }
-  return { start, cancel, tick, status, clear: () => finish(current) };
+  const session = { start, cancel, tick, status, clear: () => finish(current), onPlayed: null };
+  return session;
 }
 module.exports = { createPlaySession };

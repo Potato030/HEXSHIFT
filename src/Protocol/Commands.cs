@@ -55,15 +55,23 @@ namespace HEXSHIFT.Engine
         {
             object id;
             request.TryGetValue("id", out id);
+            bool signing = false;
             try
             {
+                string method = Str(request, "method");
+                signing = method == "modeSign";
                 if (shuttingDown)
                     throw new InvalidOperationException("종료 중입니다.");
-                string method = Str(request, "method");
-                CheckSettingsAccess(method);
                 object raw;
                 var p = request.TryGetValue("params", out raw) ? raw as Dictionary<string, object> : null;
                 p = p ?? new Dictionary<string, object>();
+                if (signing)
+                {
+                    var reply = await Task.Run(() => ModeKeys.Sign(fixture, p));
+                    Write(new { id, ok = true, result = reply });
+                    return;
+                }
+                CheckSettingsAccess(method);
                 object result = null;
                 switch (method)
                 {
@@ -112,6 +120,9 @@ namespace HEXSHIFT.Engine
                         RequireIdle();
                         settings.Offline = Bool(p, "offline", settings.Offline);
                         await Connect();
+                        break;
+                    case "retryLink":
+                        await RetryLink(Str(p, "game"), Num(p, "processId"), Str(p, "country"));
                         break;
                     case "connectWhenReady":
                     {
@@ -175,7 +186,8 @@ namespace HEXSHIFT.Engine
                         SetModeSave(p);
                         break;
                     case "restoreSavedMode":
-                        await RestoreSavedMode(Find(p), p);
+                    case "restorePresetMode":
+                        await RestoreSavedMode(Find(p), p, method == "restorePresetMode");
                         break;
                     case "setGameHotkeys":
                         if (Str(p, "game") != game || !p.ContainsKey("enabled") || !(p["enabled"] is bool))
@@ -224,6 +236,12 @@ namespace HEXSHIFT.Engine
             }
             catch (Exception e)
             {
+                if (signing)
+                {
+                    // Never send payloads or provider details to notices or logs.
+                    Write(new { id, ok = false, error = "모드 파일에 서명할 수 없습니다." });
+                    return;
+                }
                 if (Str(request, "method") != "connectWhenReady")
                     Notice("적용 안 됨", e.Message, true);
                 Write(new { id, ok = false, error = e.Message });

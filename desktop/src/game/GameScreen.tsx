@@ -18,8 +18,9 @@ type Props = Pick<
   | 'currentGame'
   | 'controls'
   | 'video'
-  | 'setReview'
-  | 'sessionId'
+  | 'openModes'
+  | 'modeAuto'
+  | 'setModeAuto'
   | 'progress'
   | 'navigate'
   | 'working'
@@ -39,8 +40,9 @@ export function GameScreen({
   currentGame,
   controls,
   video,
-  setReview,
-  sessionId,
+  openModes,
+  modeAuto,
+  setModeAuto,
   progress,
   navigate,
   working,
@@ -105,7 +107,8 @@ export function GameScreen({
         </div>
         {controls && (
           <>
-            <GameToolbar key={game} ctx={controls} review={() => setReview(sessionId)} video={video} />
+            <GameToolbar key={game} ctx={controls} openModes={openModes} video={video}
+              modeAuto={modeAuto} setModeAuto={setModeAuto} />
             <GameFacts ctx={controls} />
           </>
         )}
@@ -206,7 +209,8 @@ export function GameScreen({
           ) : (
             <Icon name="link" size={13} />
           )}
-          {progress ? playHint(progress) : snapshot?.message || snapshot?.status || '연결 대기'}
+          {progress ? playHint(progress) : snapshot?.resuming ? connection.label :
+            snapshot?.message || snapshot?.status || '연결 대기'}
         </span>
       </footer>
     </>

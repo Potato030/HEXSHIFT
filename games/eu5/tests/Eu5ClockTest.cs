@@ -25,6 +25,7 @@ internal static class Eu5ClockTest
             { "GetPlayer.GetTag", "KOR" }, { "GetPlayer.GetID", "42" }
         };
         string[][][] states;
+        string[][][] clockStates;
         string command;
         string unavailable;
 
@@ -145,26 +146,40 @@ internal static class Eu5ClockTest
             return key;
         }
 
-        internal void Install(string op, bool morale, decimal food, int hour = 0)
+        static string[][][] ParseStates(string text)
         {
-            string ticket = Eu5Widget.Ticket();
-            string text = widget.Request(ticket, op, morale, food, new string[0]);
-            states = Regex.Split(text, @"\bstate\s*=\s*\{").Skip(1)
+            return Regex.Split(text, @"\bstate\s*=\s*\{").Skip(1)
                 .Select(s => Regex.Matches(s, @"(?:trigger_when|on_start)\s*=\s*""\[(.*?)\]""").Cast<Match>()
                     .Select(m => Regex.Matches(m.Groups[1].Value, @"'[^']*'|[\w.]+|[(),]").Cast<Match>()
                         .Select(t => t.Value).ToArray()).ToArray()).ToArray();
+        }
+
+        internal void Install(string op, bool morale, decimal food, int hour = 0)
+        {
+            string ticket = Eu5Widget.Ticket();
+            states = ParseStates(widget.Request(ticket, op, morale, food, new string[0]));
             if (morale || food > 0)
             {
                 LoadScripts(food);
+                Check(Frame(hour, false) == "", "activation before clock window was mounted");
+                clockStates = ParseStates(widget.RepeatBody(morale, food, ticket));
+                states = states.Concat(clockStates).ToArray();
                 // Invalidate only the expected key so checking a different action cannot pass.
                 unavailable = Grant(morale, food);
                 Check(Frame(hour, false) == "", op + " request when scripted GUI is invalid");
                 unavailable = null;
+                Check(Frame(hour, true) == "", "clock window can initialize while paused");
+                widget.ClockTicket = ticket;
             }
             Check(Frame(hour, false) == "run " + Eu5LinkFiles.RunFile(ticket), op + " request");
             Effects(Eu5Effects.Script("KOR", ticket, op, op == "A10" ? 1 : food),
                 op == "A10", op == "A11" ? food : 0, op);
             Expect(hour, false, false, 0);
+        }
+
+        internal void LoseRequestWindow()
+        {
+            states = clockStates;
         }
 
         internal void Expect(int hour, bool paused, bool morale, decimal food)
@@ -187,6 +202,24 @@ internal static class Eu5ClockTest
             Expect(24, false, false, 0);
             inputs["GetPlayer.GetID"] = "42";
             Expect(48, false, false, 0);
+        }
+
+        internal void RetainedWindow()
+        {
+            Install("hello", false, 0);
+            var oldHello = states;
+            Install("A11", false, 25);
+            var oldGrant = states;
+            Install("stopped", false, 0);
+            var last = states;
+            // Simulate EU5 retaining two superseded GUI objects. Neither may
+            // send its run command again or resurrect a retired timer.
+            for (int i = 0; i < 8; ++i)
+                foreach (var previous in new[] { oldHello, oldGrant, last })
+                {
+                    states = previous;
+                    Expect(24 + i, false, false, 0);
+                }
         }
 
         internal void Guards()
@@ -213,6 +246,21 @@ internal static class Eu5ClockTest
 
     internal static void Run()
     {
+        new Clock().RetainedWindow();
+        var detached = new Clock();
+        detached.Install("hello", false, 0);
+        detached.Install("A11", false, 50);
+        detached.Install("A10", true, 50);
+        detached.LoseRequestWindow();
+        detached.Expect(24, false, true, 50);
+        detached.Expect(25, false, true, 0);
+        detached.Install("stopped", false, 50, 25);
+        detached.LoseRequestWindow();
+        detached.Expect(26, false, false, 0);
+        detached.Expect(48, false, false, 50);
+        detached.Install("stopped", false, 0, 48);
+        detached.LoseRequestWindow();
+        detached.Expect(72, false, false, 0);
         // EU5 supports daily and two-hour ticks. Also stress every individual hour.
         foreach (int step in new[] { 24, 2, 1 })
         foreach (bool paused in new[] { false, true })

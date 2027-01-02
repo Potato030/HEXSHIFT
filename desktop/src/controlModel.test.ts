@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {connectionId,nextSessions,pushEvent,savedEffects,setMembership} from './controlModel';
 import type {Snapshot} from './model';
-import {connectionStatus,playLabel,playReady} from './play/labels';
+import {connectionStatus,endPlayLabel,playLabel,playReady} from './play/labels';
+import {pendingReviewId} from './modes/saved';
 
 function fixture():Snapshot{
   const base = {game:'eu5' as const,mode:'external',status:'active',min:0,max:100,ready:true,enabled:false,value:50,
@@ -46,6 +47,41 @@ test('a partial game connection counts only active external rows of the current 
   assert.equal(playLabel(state,null),'플레이 중');
   state.features=state.features.filter(f=>f.ready && f.status!=='experimental-validation-hold');
   assert.equal(connectionStatus(state,null).label,'연결됨');
+});
+test('only an eligible partial connection offers a session-scoped link retry',()=>{
+  const state=fixture();
+  state.canRetryLink=true;
+  state.features=Array.from({length:57},(_,i)=>({...state.features[0],id:String(i),ready:i<13}));
+  const target={game:'eu5',processId:7,country:'KOR'};
+  assert.deepEqual(connectionStatus(state,null),{ready:true,label:'연결됨 13/57',retry:target});
+  for (const change of [
+    {connected:false},{offline:false},{processRunning:false},{country:''},{processId:0},
+    {scanning:true},{resuming:true},{busy:true},{canRetryLink:false},
+    {features:state.features.map(f=>({...f,ready:true}))},
+    {features:state.features.map(f=>({...f,ready:false}))}
+  ]) assert.equal(connectionStatus({...state,...change},null).retry,undefined);
+  assert.equal(connectionStatus(state,{game:'eu5',phase:'connecting',source:'steam',auto:true}).retry,undefined);
+  state.game='eu4';
+  state.features=state.features.map(f=>({...f,game:'eu4'}));
+  assert.deepEqual(connectionStatus(state,null).retry,{...target,game:'eu4'});
+});
+test('a pending same-session recovery retains review history but grants no restore or play access',()=>{
+  const active=fixture();
+  const previous=connectionId(active);
+  const pending={...active,connected:false,scanning:true,resuming:true,country:''};
+  assert.equal(playReady(pending),false);
+  assert.equal(playLabel(pending,null),'재연결 중');
+  assert.equal(endPlayLabel(pending,null),'재연결 취소');
+  assert.deepEqual(connectionStatus(pending,null),{ready:false,label:'재연결 중'});
+  assert.equal(connectionId(pending),'');
+  assert.ok(savedEffects(pending).every(row=>!row.available));
+  assert.equal(pendingReviewId(pending,previous),connectionId(active));
+  assert.equal(pendingReviewId({...pending,resuming:false,country:'KOR'},previous),previous);
+  for(const change of [
+    {processId:4},{country:'FRA'},{game:'eu4' as const},{scanning:false,resuming:false},
+    {offline:false},{processRunning:false}
+  ]) assert.equal(pendingReviewId({...pending,...change},previous),'');
+  assert.equal(pendingReviewId(null,previous),'');
 });
 test('saved list shows the applied value independently of the current draft',()=>{
   const state=fixture();

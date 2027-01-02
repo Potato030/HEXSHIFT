@@ -39,6 +39,8 @@ export function disconnectedSnapshot(snapshot: Snapshot, message: string): Snaps
     connected: false,
     busy: false,
     scanning: false,
+    resuming: false,
+    canRetryLink: false,
     status: '트레이너 연결 끊김',
     message,
     features: snapshot.features.map((feature) => ({ ...feature, ready: false })),

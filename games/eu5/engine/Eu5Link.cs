@@ -12,11 +12,17 @@ namespace HEXSHIFT.Engine.Eu5
 {
     internal sealed class Eu5Link : IDisposable
     {
+        internal sealed class NeedsPause : InvalidOperationException
+        {
+            internal NeedsPause() : base("게임을 일시정지한 뒤 적용하세요.") { }
+        }
+
         readonly Eu5LinkFiles files;
         readonly Eu5Widget widget;
         readonly string tag;
         readonly Action validate;
         readonly HashSet<string> touched = new HashSet<string>(StringComparer.Ordinal);
+        string helloTicket;
         bool disposed;
         internal bool Morale { get; private set; }
         internal decimal Food { get; private set; }
@@ -38,15 +44,33 @@ namespace HEXSHIFT.Engine.Eu5
             // Let the game finish registering the inert widget. A running
             // session may already have the same named window from an earlier Play.
             await Task.Delay(1350, cancellation);
-            Eu5Link result = null;
-            await Handshake(async () => {
-                if (result != null) await Task.Delay(350, cancellation);
-                // The first window may have loaded during the save transition.
-                // Give the new probe its own session and receipt.
-                result = new Eu5Link(folder, country, validate);
-                await result.Send("hello", 0, cancellation);
-            }, cancellation);
+            var result = new Eu5Link(folder, country, validate);
+            await result.OpenWindow(cancellation);
             return result;
+        }
+
+        async Task OpenWindow(CancellationToken token)
+        {
+            bool first = true;
+            await Handshake(async () => {
+                if (first)
+                {
+                    first = false;
+                    await Send("hello", 0, token);
+                    return;
+                }
+                // A cold Steam session has no registered window. Start an
+                // inert one, then issue a fresh read-only challenge on a
+                // later reload. EU5 rejects nested console commands.
+                validate();
+                using (var startup = files.StartWindow(widget, helloTicket))
+                {
+                    await Task.Delay(startup == null ? 350 : 2200, token);
+                    validate();
+                    await Send("hello", 0, token);
+                }
+            }, token);
+            Stale = false;
         }
 
         // Only the read-only hello can be repeated. A missing acknowledgement
@@ -83,9 +107,8 @@ namespace HEXSHIFT.Engine.Eu5
             return result;
         }
 
-        internal static string Parse(string tail, string ticket)
+        internal static string Parse(string tail, string ticket, string result = null)
         {
-            string result = null;
             foreach (Match row in Replies(tail, ticket))
             {
                 string code = row.Groups[1].Value;
@@ -137,7 +160,7 @@ namespace HEXSHIFT.Engine.Eu5
                 case "no_capital": throw new InvalidOperationException("자국이 통제하는 수도가 없습니다.");
                 case "no_pop": throw new InvalidOperationException("수도에 만족도를 올릴 자국 주민이 없습니다.");
                 case "no_person": throw new InvalidOperationException("자국에만 속하는 통치자 또는 후계자를 선택하세요.");
-                case "pause": throw new InvalidOperationException("게임을 일시정지한 뒤 적용하세요.");
+                case "pause": throw new NeedsPause();
                 case "occupied": throw new InvalidOperationException("게임이 이미 사용 중인 보정입니다. 기존 효과를 유지했습니다.");
                 case "invalid_goods":
                 case "select": throw new InvalidOperationException("게임에서 재화 상세 화면을 열고 수량을 확인하세요.");
@@ -150,13 +173,15 @@ namespace HEXSHIFT.Engine.Eu5
         }
 
         async Task<string> Exchange(string action, decimal value, bool nextMorale, decimal nextFood,
-            CancellationToken cancellation, string goods = null, int target = 0, Eu5Location location = null, string ticket = null)
+            CancellationToken cancellation, string goods = null, int target = 0, Eu5Location location = null,
+            string ticket = null, bool resumeClock = false)
         {
             ticket = ticket ?? Eu5Widget.Ticket();
+            if (action == "hello") helloTicket = ticket;
             bool editingSite = Eu5LocalCap.Selected(action, target) && value > 0 && widget.ActiveSite != null;
             string script = action == "pick" ? null : Eu5Effects.Script(tag, ticket, action, value, goods, touched, target, widget.Session, location, editingSite);
             bool watch = action != "release" && ((Eu5Bonus.ById.ContainsKey(action) && value > 0) || WatchingCountry);
-            string request = widget.Request(ticket, action, nextMorale, nextFood, files.Goods, goods, watch, location);
+            string request = widget.Request(ticket, action, nextMorale, nextFood, files.Goods, goods, watch, location, resumeClock);
             cancellation.ThrowIfCancellationRequested();
             validate();
             // An unavailable optional definition file must not disconnect
@@ -171,61 +196,68 @@ namespace HEXSHIFT.Engine.Eu5
             }
             if (watch) files.ArmRetirement(tag, widget.Session);
             string reply = null;
-            using (var log = new FileStream(files.Log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            bool repeating = nextMorale || nextFood > 0;
+            bool mount = repeating && Eu5Widget.ChangesClock(action);
+            bool dispatched = false;
+            using (var reader = new Eu5ReplyReader(files.Log, ticket, action == "hello"))
             {
-                // A fast ownership change can share a read buffer with "on".
-                long start = log.Seek(0, SeekOrigin.End);
-                using (var reader = new StreamReader(log, Encoding.UTF8, false, 4096, true))
+                try
                 {
-                    var tail = new StringBuilder();
-                    var buffer = new char[4096];
                     try
                     {
-                        try
+                        if (repeating) files.ArmRepeats(widget.Session);
+                        if (mount)
                         {
-                            if (nextMorale || nextFood > 0) files.ArmRepeats(widget.Session);
-                            files.Write(ticket, script, request);
-                            var clock = Stopwatch.StartNew();
-                            // Keep an uncertain write eligible for cleanup. A confirmed
-                            // rejection or disable must not affect a later game event.
-                            bool localCap = Eu5LocalCap.Selected(action, target);
-                            string tracked = localCap ? Eu5LocalCap.Tracking : action;
-                            bool candidate = Eu5Effects.IsStat(action) && value != 0 && touched.Add(tracked);
-                            // Never issue a second request when the outcome of the
-                            // first one is unknown, including one-shot actions.
-                            while (clock.ElapsedMilliseconds < 6000)
-                            {
-                                await Task.Delay(65, cancellation);
-                                if (log.Length < log.Position || tail.Length > 131072)
-                                    throw new IOException("EU5 로그가 변경되었습니다.");
-                                int count = reader.Read(buffer, 0, buffer.Length);
-                                if (count == 0) continue;
-                                tail.Append(buffer, 0, count);
-                                reply = Parse(tail.ToString(), ticket);
-                                if (reply != null) break;
-                            }
-                            if (reply == null) throw new TimeoutException("EU5 응답을 확인하지 못했습니다. 게임 상태를 확인한 뒤 다시 연결하세요.");
-                            if (reply == "off" || (candidate && (reply == "occupied" || reply == "pause" ||
-                                reply == "select_location" || reply == "location_changed" || reply == "foreign_location")))
-                                touched.Remove(tracked);
-                            if (localCap && reply == "on")
-                            {
-                                widget.ActiveSite = location;
-                                siteOffset = start;
-                            }
-                            if (localCap && reply == "off") widget.ActiveSite = null;
-                            validate();
+                            var site = action == "control_cap" ? location : widget.ActiveSite;
+                            files.PrepareRepeatWindow(widget.Session, widget.RepeatBody(nextMorale, nextFood, ticket, site));
                         }
-                        finally { files.Complete(ticket); }
+                        dispatched = true;
+                        files.Write(ticket, script, request);
+                        var clock = Stopwatch.StartNew();
+                        // Keep an uncertain write eligible for cleanup. A confirmed
+                        // rejection or disable must not affect a later game event.
+                        bool localCap = Eu5LocalCap.Selected(action, target);
+                        string tracked = localCap ? Eu5LocalCap.Tracking : action;
+                        bool candidate = Eu5Effects.IsStat(action) && value != 0 && touched.Add(tracked);
+                        // Never issue a second request when the outcome of the
+                        // first one is unknown, including one-shot actions.
+                        while (clock.ElapsedMilliseconds < 6000)
+                        {
+                            await Task.Delay(65, cancellation);
+                            reply = reader.Read();
+                            if (reply != null) break;
+                        }
+                        if (reply == null) throw reader.Timeout();
+                        if (mount) widget.ClockTicket = ticket;
+                        else if (!repeating) widget.ClockTicket = null;
+                        if (reply == "off" || (candidate && (reply == "occupied" || reply == "pause" ||
+                            reply == "select_location" || reply == "location_changed" || reply == "foreign_location")))
+                            touched.Remove(tracked);
+                        if (localCap && reply == "on")
+                        {
+                            widget.ActiveSite = location;
+                            // A fast ownership change can share a read buffer with "on".
+                            siteOffset = reader.Start;
+                        }
+                        if (localCap && reply == "off") widget.ActiveSite = null;
+                        validate();
                     }
-                    catch
+                    finally { files.Complete(ticket); }
+                }
+                catch
+                {
+                    // A refused first mount cannot have dispatched a game
+                    // action, and must not invalidate unrelated modifiers.
+                    if (!dispatched && !Morale && Food == 0)
                     {
-                        Stale = true;
-                        Morale = false;
-                        Food = 0;
-                        files.Restore(WatchingCountry ? widget : null);
+                        files.Disarm();
                         throw;
                     }
+                    Stale = true;
+                    Morale = false;
+                    Food = 0;
+                    files.Restore(WatchingCountry ? widget : null);
+                    throw;
                 }
             }
             return reply;
@@ -241,7 +273,8 @@ namespace HEXSHIFT.Engine.Eu5
 
         async Task Send(string operation, decimal value, CancellationToken cancellation, int target = 0)
         {
-            if (disposed || (Stale && operation != "release")) throw new InvalidOperationException("EU5에 다시 연결하세요.");
+            if (disposed || (Stale && operation != "release" && operation != "hello"))
+                throw new InvalidOperationException("EU5에 다시 연결하세요.");
             bool stop = operation == "release" || operation == "stopped";
             bool nextMorale = !stop && (operation == "A10" ? value > 0 : Morale);
             decimal nextFood = stop ? 0 : operation == "A11" ? value : Food;
@@ -291,6 +324,35 @@ namespace HEXSHIFT.Engine.Eu5
             finally
             {
                 if (!Morale && Food == 0 && !inert) files.Restore(WatchingCountry ? widget : null);
+            }
+        }
+
+        internal async Task Recover(CancellationToken token)
+        {
+            if (disposed || !Stale) throw new InvalidOperationException("EU5 연결 상태를 확인하세요.");
+            await OpenWindow(token);
+        }
+
+        // Accept the new game clock as the baseline, even when a save load
+        // moved the date backwards. Never replay the initial ON delivery.
+        internal async Task ResumeClock(bool morale, decimal food, CancellationToken token)
+        {
+            if (disposed || Stale || Food != 0 || Morale || (!morale && food == 0))
+                throw new InvalidOperationException("EU5 자동 지급 상태를 확인하세요.");
+            Eu5Effects.Scale("A11", food);
+            try
+            {
+                string reply = await Exchange("configure", 0, morale, food, token, resumeClock: true);
+                CheckReply("configure", 0, reply);
+                Morale = morale;
+                Food = food;
+            }
+            catch
+            {
+                // Cancellation can also arrive during the database reload,
+                // before the request reader or the worker has been created.
+                files.Restore(WatchingCountry ? widget : null);
+                throw;
             }
         }
 
@@ -349,6 +411,10 @@ namespace HEXSHIFT.Engine.Eu5
             else if (Food > 0 || Morale) await Send("stopped", 0, CancellationToken.None);
             Morale = false;
             Food = 0;
+            // A GUI window created at runtime may remain in EU5 after its
+            // definition disappears. Give it an empty layout before unlink.
+            files.Restore();
+            await Task.Delay(1350);
         }
 
         // Normal release already cleared touched. During an unexpected country

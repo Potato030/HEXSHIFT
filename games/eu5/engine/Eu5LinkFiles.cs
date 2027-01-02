@@ -11,10 +11,15 @@ namespace HEXSHIFT.Engine.Eu5
 {
     // Only temporary HEXSHIFT files are created. The playset and the
     // game's own widgets and scripted actions are left intact.
-    internal sealed class Eu5LinkFiles : IDisposable
+    internal sealed partial class Eu5LinkFiles : IDisposable
     {
-        internal const string Name = "hexshift_link_probe";
+        // Keep this window distinct from clients whose only entry point was
+        // a registration file present during the game's initial load.
+        internal const string Name = "hexshift_eu5_runtime";
+        const string PreviousName = "hexshift_link_probe";
         const string Prefix = "\uFEFF# HEXSHIFT EU5 temporary v1 ";
+        const string GrantsMark = "# HEXSHIFT repeat grants ";
+        const string InertMark = "# HEXSHIFT expired grants ";
         const string CountryFile = "a8640f3d59b1d4c1c5514f213640c3ef9a49e6eaac2b35cec0bf17b464e6f8f2";
         const string DefaultsFile = "8d5bd3339e822b90a3095e5a8487a6f5b1a4b7e6d75dce698479958cac3b1a81";
         internal static string Documents
@@ -32,7 +37,7 @@ namespace HEXSHIFT.Engine.Eu5
         internal bool LocationCapAvailable { get; private set; }
         internal readonly int Pid;
         internal readonly string[] Goods;
-        readonly string window, registry, scripts, grants;
+        readonly string window, registry, scripts, grants, repeatWindow;
         string grantSession;
         decimal grantFood, previousFood;
         readonly EventWaitHandle owner;
@@ -97,6 +102,9 @@ namespace HEXSHIFT.Engine.Eu5
             if (owned.TryGetValue(path, out previous)) Require(Read(path).SequenceEqual(previous));
             else if (File.Exists(path))
             {
+                // The constructor already recovered abandoned grants. A file
+                // that appeared since then is not part of this connection.
+                Require(path != grants);
                 previous = Read(path);
                 Require(Ours(previous));
             }
@@ -150,9 +158,52 @@ namespace HEXSHIFT.Engine.Eu5
             return Stamp(Eu5Widget.Window(tail.Substring(0, tail.Length - 2)));
         }
 
+        static string GrantsPath(string content)
+        {
+            return Path.Combine(content, "in_game", "common", "scripted_guis", Eu5Grants.FileName);
+        }
+
+        // Removing a GUI file need not unload an already-created instance.
+        // Keep the same action names but make every definition a no-op. An
+        // interrupted session's inert file is reclaimed on the next attach.
+        static byte[] WithoutGrants(byte[] previous, string session)
+        {
+            if (!Ours(previous)) return null;
+            string body = Encoding.UTF8.GetString(previous).Substring(Prefix.Length + 65);
+            if (!body.StartsWith(GrantsMark + session + "\n", StringComparison.Ordinal)) return null;
+            var keys = Regex.Matches(body, @"(?m)^hs5_" + session + @"_(?:morale|(?:food|both)_[0-9]{1,6})(?= = \{)");
+            Require(keys.Count > 0 && keys.Count <= 5);
+            var inert = new StringBuilder(InertMark + session + "\n");
+            foreach (Match key in keys)
+                inert.Append(key.Value).Append(" = {\n ai_is_valid = { always = no }\n is_valid = { always = no }\n effect = { }\n}\n");
+            return Stamp(inert.ToString());
+        }
+
+        static void ExpireGrants(string path, string session)
+        {
+            if (!File.Exists(path)) return;
+            var previous = Read(path);
+            var inert = WithoutGrants(previous, session);
+            if (inert != null) Replace(path, previous, inert);
+        }
+
         internal static void Expire(string path, string session)
         {
+            Eu5Widget.CheckTicket(session);
             CheckRepeatPath(path);
+            string content = Directory.GetParent(Path.GetDirectoryName(path)).Parent.FullName;
+            // A reader can briefly lock any one of these. Disable whichever
+            // parts are accessible now, and let the guard retry the rest.
+            try { ExpireGrants(GrantsPath(content), session); }
+            finally
+            {
+                try { ExpireRepeatWindow(WindowPath(content), session); }
+                finally { ExpireRequests(path, session); }
+            }
+        }
+
+        static void ExpireRequests(string path, string session)
+        {
             if (!File.Exists(path)) return;
             var previous = Read(path);
             if (!Ours(previous)) return;
@@ -173,7 +224,7 @@ namespace HEXSHIFT.Engine.Eu5
             decimal prior = current == grantFood ? previousFood : grantFood;
             string body = Eu5Grants.Definitions(session, tag, current);
             if (prior > 0) body += Eu5Grants.FoodEntries(session, tag, prior);
-            bool changed = Put(grants, body);
+            bool changed = Put(grants, GrantsMark + session + "\n" + body);
             grantSession = session;
             grantFood = current;
             previousFood = prior;
@@ -182,6 +233,8 @@ namespace HEXSHIFT.Engine.Eu5
 
         internal void ArmRepeats(string session)
         {
+            CheckRepeatPath(window);
+            Eu5Widget.CheckTicket(session);
             if (guard != null)
             {
                 Require(repeatSession == session && guard.Renew());
@@ -200,6 +253,11 @@ namespace HEXSHIFT.Engine.Eu5
         {
             if (guard == null) return;
             byte[] previous;
+            if (owned.TryGetValue(grants, out previous) && File.Exists(grants))
+            {
+                var inert = WithoutGrants(previous, repeatSession);
+                if (inert != null && Read(grants).SequenceEqual(inert)) owned[grants] = inert;
+            }
             if (!owned.TryGetValue(window, out previous) || !File.Exists(window)) return;
             var idle = WithoutRepeats(previous, repeatSession);
             if (idle != null && Read(window).SequenceEqual(idle)) owned[window] = idle;
@@ -211,8 +269,15 @@ namespace HEXSHIFT.Engine.Eu5
             if (!owned.TryGetValue(path, out previous)) return;
             if (File.Exists(path))
             {
-                Require(Read(path).SequenceEqual(previous));
-                File.Delete(path);
+                if (path == repeatWindow)
+                    RemoveWindow(path, repeatSession, Hash(previous), RepeatMark);
+                else if (path == grants)
+                    DeleteChecked(path, bytes => bytes.SequenceEqual(previous));
+                else
+                {
+                    Require(Read(path).SequenceEqual(previous));
+                    File.Delete(path);
+                }
             }
             owned.Remove(path);
         }
@@ -272,10 +337,11 @@ namespace HEXSHIFT.Engine.Eu5
             string gui = Path.Combine(content, "main_menu", "gui");
             window = Path.Combine(gui, Name + ".gui");
             registry = Path.Combine(gui, "scripted_widgets", Name + ".txt");
-            grants = Path.Combine(content, "in_game", "common", "scripted_guis", Eu5Grants.FileName);
+            grants = GrantsPath(content);
+            repeatWindow = WindowPath(content);
             CheckPath(Log);
             CheckPath(scripts);
-            CheckPath(window);
+            CheckRepeatPath(window);
             CheckPath(registry);
             Require(Directory.Exists(Path.GetDirectoryName(registry)) && Directory.Exists(documents));
             bool created;
@@ -289,6 +355,16 @@ namespace HEXSHIFT.Engine.Eu5
             {
                 if (File.Exists(window)) Require(Ours(Read(window)));
                 if (File.Exists(registry)) Require(Ours(Read(registry)));
+                RecoverWindow(content);
+                // An interrupted older client may have left inert files. The
+                // shared process lease must be acquired before retiring them.
+                foreach (string path in new[] { Path.Combine(gui, PreviousName + ".gui"),
+                    Path.Combine(gui, "scripted_widgets", PreviousName + ".txt") })
+                {
+                    if (!File.Exists(path)) continue;
+                    byte[] old = Read(path);
+                    if (Ours(old)) { owned[path] = old; Remove(path); }
+                }
                 if (!Directory.Exists(scripts))
                 {
                     Directory.CreateDirectory(scripts);
@@ -348,10 +424,17 @@ namespace HEXSHIFT.Engine.Eu5
         internal void Complete(string ticket) { Remove(Path.Combine(scripts, RunFile(ticket))); }
         internal void Disarm()
         {
-            if (guard == null) return;
-            Require(WithoutRepeats(owned[window], repeatSession) == null);
-            guard.Dispose();
+            // Definitions are registered before the guard starts. A failed
+            // first mount or cancellation can leave just that file to retire.
+            if (guard == null && grantSession == null) return;
+            if (guard != null) Require(WithoutRepeats(owned[window], repeatSession) == null);
+            try { Remove(repeatWindow); }
+            finally { Remove(grants); }
+            grantSession = null;
+            grantFood = previousFood = 0;
+            if (guard != null) guard.Dispose();
             guard = null;
+            repeatSession = null;
         }
 
         internal void Restore(Eu5Widget watch = null)
@@ -386,7 +469,8 @@ namespace HEXSHIFT.Engine.Eu5
             {
                 try
                 {
-                    if (guard != null) guard.Close(!owned.ContainsKey(window));
+                    if (guard != null) guard.Close(!owned.ContainsKey(window) &&
+                        !owned.ContainsKey(repeatWindow) && !owned.ContainsKey(grants));
                 }
                 finally { owner.Dispose(); }
             }

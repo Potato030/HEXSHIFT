@@ -47,16 +47,17 @@ async function prepareExtra(id, shell) {
   const url = await extraSteamUri(id);
   return () => shell.openExternal(url);
 }
-function registerLibrary({ handle, engineRoot, preferences, shell, locked }) {
+function registerLibrary({ handle, engineRoot, preferences, shell, locked, onLibrary, onPlayed }) {
   let installed = new Set();
   const selected = (id) => {
     if (!installed.has(id)) throw Error('라이브러리의 설치된 게임을 선택하세요.');
     return id;
   };
-  const play = createLibraryPlay({ prepare: (id) => prepareExtra(id, shell), locked });
+  const play = createLibraryPlay({ prepare: (id) => prepareExtra(id, shell), locked, onPlayed });
   handle('game:library', async () => {
     const library = await loadLibrary(engineRoot, preferences);
     installed = new Set(library.extra.filter((game) => game.installed).map((game) => game.id));
+    onLibrary?.(library.extra);
     return library;
   });
   handle('game:store', (game, store) => shell.openExternal(storeUri(game, store)));

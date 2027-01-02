@@ -28,6 +28,7 @@ const { registerPlay } = require('./play-ipc.cjs');
 const { registerUpdater } = require('./update-ipc.cjs');
 const { registerPreferences } = require('./preferences-ipc.cjs');
 const { registerGameTools } = require('./game-tools.cjs');
+const { registerModePresets } = require('./mode-ipc.cjs');
 let mainWindow,
   engine,
   lastState,
@@ -139,13 +140,6 @@ if (!app.requestSingleInstanceLock()) {
         handle,
       });
       registerPreferences({ handle, preferences, mainWindow, showNotice });
-      registerLibrary({
-        handle,
-        engineRoot,
-        preferences,
-        shell,
-        locked: () => closing || playSession?.status(),
-      });
       registerGameTools({
         app, shell, handle, state, dialog, mainWindow, broadcast, profileRoot: identity.root,
         prepareSaves: (game) => engine.request('prepareSaveFolder', { game }),
@@ -163,6 +157,18 @@ if (!app.requestSingleInstanceLock()) {
       });
       const exe = path.join(engineRoot, 'HEXSHIFT.Engine.exe');
       engine = new EngineClient(exe, ['--root', engineRoot, '--data', dataRoot], { cwd: engineRoot });
+      const { onPlayed, onLibrary } = registerModePresets({
+        app, handle, state, engine, dialog, mainWindow, shell, closing: isClosing, log,
+      });
+      registerLibrary({
+        handle,
+        engineRoot,
+        preferences,
+        shell,
+        onPlayed,
+        onLibrary,
+        locked: () => closing || playSession?.status(),
+      });
       engine.on('shutdownComplete', () => {
         if (!closing && !quitting) void safeClose();
       });
@@ -189,6 +195,7 @@ if (!app.requestSingleInstanceLock()) {
           lastState = value;
         },
       });
+      playSession.onPlayed = onPlayed;
       handle('assets:root', () => pathToFileURL(assetsRoot + path.sep).href);
     })
     .catch((error) => {

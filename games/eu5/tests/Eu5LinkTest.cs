@@ -300,6 +300,23 @@ internal static class Eu5LinkTest
         var widget = new Eu5Widget(Tag);
         string ticket = Eu5Widget.Ticket();
         Check(Eu5Effects.Ids.Distinct().Count() == 44, "44 additional actions");
+        string firstHello = widget.Request(ticket, "hello", false, 0, Goods);
+        var second = new Eu5Widget(Tag);
+        string secondHello = second.Request(Eu5Widget.Ticket(), "hello", false, 0, Goods);
+        Check(firstHello.Contains("Set('hs_eu5_sent_" + widget.Session + "'") &&
+            !secondHello.Contains("hs_eu5_sent_" + widget.Session) &&
+            !firstHello.Contains("hs_eu5_sent_" + second.Session) &&
+            !firstHello.Contains("'hs_eu5_sent'"), "a second session cannot re-arm the first window");
+        string boot = widget.StartWindow(ticket);
+        Check(boot.Contains("gui.createwidget gui/" + Eu5LinkFiles.Name + ".gui " + Eu5LinkFiles.Name) &&
+            boot.Contains("hs_eu5_issued_" + ticket) && boot.Contains("hs_eu5_created_" + ticket) &&
+            boot.Contains("InDebugMode") && boot.Contains("GetPlayer.IsPlayer") && boot.Contains("GetPlayer.GetTag,'KOR'") &&
+            boot.Contains("Not(GameIsMultiplayer)") && boot.Contains("Not(GameHasMultiplePlayers)") &&
+            boot.Contains("Not(GameIsIronman)") && boot.Contains("Not(CanGetAchievements)") &&
+            !boot.Contains("run ") && !boot.Contains("effect ") && Regex.Matches(boot, "ExecuteConsoleCommand").Count == 1,
+            "late registration creates only an inert single-player window");
+        Reject(() => widget.StartWindow("bad"), "invalid bootstrap marker");
+        Structure(boot);
         foreach (string id in Eu5Effects.Ids)
         {
             string key = id == "B8" ? "iron" : null;
@@ -314,9 +331,9 @@ internal static class Eu5LinkTest
                 request.Contains("Not(CanGetAchievements)") && request.Contains("GetPlayer.GetID") &&
                 request.Contains("GetPlayer.GetTag,'KOR'"), "session checks " + id);
             Check(request.Contains("run " + Eu5LinkFiles.RunFile(ticket)) &&
-                request.Contains("Not(GetVariableSystem.HasValue('hs_eu5_sent'"), "one dispatch " + id);
+                request.Contains("Not(GetVariableSystem.HasValue('hs_eu5_sent_" + widget.Session + "'"), "one dispatch " + id);
             Check(request.Contains(Eu5Widget.RepeatEnd(widget.Session)) && !request.Contains("hs_eu5_lease") &&
-                request.Contains("Not(IsGamePaused)") && request.Contains("GetDateStringWithHour"), "repeat lease");
+                !request.Contains(".Execute(") && request.Contains("GetDateStringWithHour"), "no clock inside a transient window");
             Check(request.Contains("_pause") == (id != "A10" && id != "A11"), "pause guard " + id);
             if (id == "B6") Check(effect.Contains("has_commander = no") && effect.Contains("every_navy") &&
                 effect.Contains("every_army") && effect.Contains("_partial"), "only vacant slots");
@@ -411,8 +428,10 @@ internal static class Eu5LinkTest
         string request = Widget(widget.Request(ticket, operation, morale, food, Goods), "request_" + ticket);
         string trigger = request.Split('\n').Single(line => line.Contains("trigger_when"));
         string key = Eu5Grants.Key(widget.Session, morale, food);
+        Check(trigger.Contains("hs_eu5_mounted_" + ticket) && request.Contains("Set('hs_eu5_clock_" + widget.Session +
+            "','" + ticket + "')"), "wait for a fresh mounted clock before activation");
         Check(trigger.Contains("GetScriptedGui('" + key + "').IsValid" + PlayerScope) &&
-            trigger.Contains("Not(GetVariableSystem.HasValue('hs_eu5_sent','" + ticket + "'))"),
+            trigger.Contains("Not(GetVariableSystem.HasValue('hs_eu5_sent_" + widget.Session + "','" + ticket + "'))"),
             "wait for the configured grant before first dispatch " + operation);
         Check(request.Split('\n').Single(line => line.Contains("ExecuteConsoleCommand"))
             .Contains("ExecuteConsoleCommand('run " + Eu5LinkFiles.RunFile(ticket) + "')") &&
@@ -434,9 +453,24 @@ internal static class Eu5LinkTest
         CheckActivation(widget, "A11", true, 5);
         CheckActivation(widget, "configure", true, 25);
         CheckActivation(widget, "configure", false, 25);
+        foreach (bool hasFood in new[] { false, true })
+            foreach (bool hasMorale in new[] { false, true })
+            {
+                if (!hasFood && !hasMorale) continue;
+                string resumed = Widget(widget.Request(ticket, "configure", hasMorale, hasFood ? 25 : 0,
+                    Goods, resumeClock: true), "request_" + ticket);
+                Check(resumed.Contains("Set('hs_eu5_morale_hour',GetDateStringWithHour)") == hasMorale &&
+                    resumed.Contains("Set('hs_eu5_food_date',GetDateString)") == hasFood &&
+                    resumed.Contains("Set('hs_eu5_request_hour',GetDateStringWithHour)") &&
+                    !resumed.Contains(".Execute("), "resuming uses the loaded game clock without granting a bonus");
+            }
+        Reject(() => widget.Request(ticket, "A10", true, 0, Goods, resumeClock: true),
+            "only reconfiguration may restore the game clock");
         string today = "GetVariableSystem.HasValue('hs_eu5_food_date',GetDateString)";
         string hour = "GetVariableSystem.HasValue('hs_eu5_morale_hour',GetDateStringWithHour)";
-        string both = widget.Request(ticket, "configure", true, 5, Goods);
+        string both = widget.RepeatBody(true, 5, ticket);
+        Check(!both.Contains("ExecuteConsoleCommand") && both.Contains("hs_eu5_mounted_" + ticket) &&
+            !both.Contains("hs_eu5_sent_"), "clock independent of the last user command");
         Structure(both);
         string daily = Widget(both, "food"), hourly = Widget(both, "morale");
         Check(daily.Contains("Not(" + today + ")") && hourly.Contains(today) &&
@@ -445,10 +479,10 @@ internal static class Eu5LinkTest
             daily.Contains("Set('hs_eu5_food_date',GetDateString)"), "both clocks accounted for");
         CheckTick(daily, widget.Session, true, 5);
         CheckTick(hourly, widget.Session, true, 0);
-        string food = widget.Request(ticket, "configure", false, 25, Goods);
+        string food = widget.RepeatBody(false, 25, ticket);
         Check(!food.Contains("hs_eu5_morale_hour") && !food.Contains("name = \"hs_morale\""), "only food");
         CheckTick(Widget(food, "food"), widget.Session, false, 25);
-        string morale = widget.Request(ticket, "A10", true, 0, Goods);
+        string morale = widget.RepeatBody(true, 0, ticket);
         Check(!morale.Contains("hs_eu5_food_date") && !morale.Contains("name = \"hs_food\""), "only morale");
         CheckTick(Widget(morale, "morale"), widget.Session, true, 0);
         Reject(() => widget.Request(ticket, "pulse", true, 25, Goods), "no legacy heartbeat request");
@@ -574,8 +608,9 @@ internal static class Eu5LinkTest
         string first = widget.Request(ticket, "control_cap", true, 5, Goods, null, true, site);
         string place = "GetLocationByKey('" + site.Tag + "')";
         string watcher = "lost_" + session;
-        Check(Widget(first, "morale").Contains("Or(And(" + place) &&
-            Widget(first, "food").Contains("HasValue('hs_eu5_lost','" + ticket + "')") &&
+        string mounted = widget.RepeatBody(true, 5, ticket, site);
+        Check(Widget(mounted, "morale").Contains("Or(And(" + place) &&
+            Widget(mounted, "food").Contains("HasValue('hs_eu5_lost','" + ticket + "')") &&
             Widget(first, watcher).Contains("Set('hs_eu5_lost','" + ticket + "')"),
             "a lost site gets its own frame before the deferred midnight tick");
         widget.ActiveSite = site;
@@ -726,6 +761,223 @@ internal static class Eu5LinkTest
             Reject(() => Eu5Link.CheckReply("A12", 50, reply), reply);
     }
 
+    static void ReplyLog(string doc)
+    {
+        string path = Path.Combine(doc, "replies.log");
+        string ticket = Eu5Widget.Ticket(), row = ScanEnd(ticket).Replace("_scanned", "_ready");
+        var utf8 = new UTF8Encoding(false);
+        Reject(() => { using (new Eu5ReplyReader(path, ticket, false)) { } }, "require a log for player actions");
+        using (var reader = new Eu5ReplyReader(path, ticket, true))
+        {
+            Check(reader.Read() == null && reader.Timeout().Message.Contains("로그 없음"), "wait for the first log");
+            File.WriteAllText(path, row, Encoding.UTF8);
+            Check(reader.Read() == "ready", "late-created log with UTF-8 BOM");
+        }
+        using (var locked = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        using (var reader = new Eu5ReplyReader(path, ticket, true))
+        {
+            Check(reader.Read() == null && reader.Timeout().Message.Contains("로그 잠김"), "temporary sharing violation");
+            locked.Dispose();
+            File.WriteAllText(path, row, utf8);
+            Check(reader.Read() == "ready", "recover when log is unlocked");
+        }
+        File.WriteAllBytes(path, Encoding.UTF8.GetPreamble());
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            File.AppendAllText(path, row, utf8);
+            Check(reader.Read() == "ready", "BOM before the first message");
+        }
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            using (var writer = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+            {
+                writer.Lock(0, writer.Length);
+                Check(reader.Read() == null && reader.Timeout().Message.Contains("로그 잠김"), "defer a locked byte range");
+                writer.Unlock(0, writer.Length);
+            }
+            File.AppendAllText(path, row, utf8);
+            Check(reader.Read() == "ready", "same request survives a temporary read lock");
+        }
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            string detail = reader.Timeout().Message;
+            Check(reader.Read() == null && detail.Contains("응답 없음") && !detail.Contains(ticket) &&
+                !detail.Contains(path), "ignore existing messages and keep diagnostics private");
+            File.AppendAllText(path, new string('한', 120000) + row + ScanEnd(Eu5Widget.Ticket()) +
+                row.Replace(Eu5LinkFiles.RunFile(ticket), "other.txt"), utf8);
+            Check(reader.Read() == null && reader.Timeout().Message.Contains("대량 로그") && reader.Start > 0,
+                "skip noise, long-line suffix, wrong ticket and wrong source without confusing volume with truncation");
+            byte[] bytes = utf8.GetBytes(row.Replace("12:01:02", "시각"));
+            using (var writer = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read))
+            {
+                writer.Write(bytes, 0, 2);
+                writer.Flush();
+                Check(reader.Read() == null, "partial UTF-8");
+                writer.Write(bytes, 2, bytes.Length - 3);
+                writer.Flush();
+                Check(reader.Read() == null, "partial CRLF");
+                writer.WriteByte((byte)'\n');
+                writer.Flush();
+                Check(reader.Read() == "ready", "resume a fragmented line");
+            }
+        }
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            File.AppendAllText(path, row.TrimEnd(), utf8);
+            Check(reader.Read() == null, "pending before truncation");
+            File.WriteAllText(path, "\n", utf8);
+            Check(reader.Read() == null && reader.Start == 0 && reader.Timeout().Message.Contains("로그 잘림"),
+                "do not join fragments across truncation");
+            File.AppendAllText(path, row, utf8);
+            Check(reader.Read() == "ready", "resume after truncation");
+        }
+        File.WriteAllText(path, new string('a', 512) + "\n", utf8);
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            File.WriteAllText(path, row + new string('b', 1024) + "\n", utf8);
+            Check(reader.Read() == "ready" && reader.Start == 0, "truncate and regrow between samples");
+        }
+        File.WriteAllText(path, new string('z', row.Length), utf8);
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            File.Move(path, path + ".1");
+            Check(reader.Read() == null, "tolerate a rename gap");
+            File.WriteAllText(path, row, utf8);
+            Check(reader.Read() == "ready" && reader.Timeout().Message.Contains("로그 교체") &&
+                reader.Start == 0, "same-size replacement under the original name");
+        }
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            File.AppendAllText(path, row, utf8);
+            File.Move(path, path + ".2");
+            File.WriteAllText(path, "new\n", utf8);
+            Check(reader.Read() == "ready", "drain the old handle after rename");
+        }
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            File.AppendAllText(path, row, utf8);
+            File.Move(path, path + ".3");
+            File.WriteAllText(path, row, utf8);
+            Reject(() => reader.Read(), "duplicates across old and new logs");
+        }
+        using (var reader = new Eu5ReplyReader(path, ticket, false))
+        {
+            File.AppendAllText(path, row + new string('x', 1024 * 1024) + "\n" + row, utf8);
+            Check(reader.Read() == null, "yield while a burst is still pending");
+            Reject(() => reader.Read(), "duplicates across batches of the same burst");
+        }
+    }
+
+    static void ExchangeLog(Eu5LinkFiles files, string run)
+    {
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        int validations = 0;
+        Action validate = () => ++validations;
+        File.WriteAllText(files.Log, "before\n");
+        using (var link = (Eu5Link)typeof(Eu5Link).GetConstructors(flags).Single().Invoke(new object[] { files, Tag, validate }))
+        {
+            // Use the real exchange, replacing only the game's log writer.
+            var request = link.Apply("B6", 1, CancellationToken.None);
+            string script = Directory.GetFiles(run).Single();
+            string ticket = Regex.Match(Path.GetFileName(script), @"[a-f0-9]{32}").Value;
+            File.Move(files.Log, files.Log + ".previous");
+            File.WriteAllText(files.Log, new string('x', 300000) + "\n" + ScanEnd(ticket).Replace("_scanned", "_leaders"));
+            request.GetAwaiter().GetResult();
+            Check(validations == 2 && !link.Stale && !File.Exists(script), "one action despite a roll and heavy output");
+
+            using (var stop = new CancellationTokenSource())
+            {
+                request = link.Apply("B6", 1, stop.Token);
+                stop.Cancel();
+                try { request.GetAwaiter().GetResult(); throw new Exception("Expected a cancelled exchange"); }
+                catch (OperationCanceledException) { }
+                Check(validations == 3 && link.Stale && !Directory.EnumerateFiles(run).Any(),
+                    "discard an uncertain action without replay on cancellation");
+            }
+            var retry = link.Recover(CancellationToken.None);
+            string hello = Directory.GetFiles(run).Single();
+            string challenge = Regex.Match(Path.GetFileName(hello), @"[a-f0-9]{32}").Value;
+            Check(challenge != ticket && File.ReadAllText(hello).Contains("HX5_" + challenge + "_ready") &&
+                !File.ReadAllText(hello).Contains("create_character"), "retry issues a new hello, not an action");
+            File.AppendAllText(files.Log, ScanEnd(ticket).Replace("_scanned", "_leaders") +
+                ScanEnd(challenge).Replace("_scanned", "_ready"));
+            retry.GetAwaiter().GetResult();
+            Check(!link.Stale && !File.Exists(hello) && validations == 5,
+                "a fresh receipt restores a stale link and ignores the late result");
+        }
+    }
+
+    static void ResumeGrants(Eu5LinkFiles files, string run, string window, string overlay, string grants)
+    {
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        Action validate = () => { };
+        using (var link = (Eu5Link)typeof(Eu5Link).GetConstructors(flags).Single().Invoke(new object[] { files, Tag, validate }))
+        {
+            using (var cancel = new CancellationTokenSource())
+            {
+                var cancelled = link.ResumeClock(true, 70, cancel.Token);
+                cancel.Cancel();
+                try { cancelled.GetAwaiter().GetResult(); throw new Exception("Expected cancellation during registration"); }
+                catch (OperationCanceledException) { }
+                Check(!link.Stale && !File.Exists(grants) && !File.Exists(overlay),
+                    "early resume cancellation leaves no grant definitions or armed timer");
+            }
+            File.WriteAllText(overlay, "other mod");
+            Reject(() => link.ResumeClock(true, 70, CancellationToken.None).GetAwaiter().GetResult(),
+                "a foreign overlay must prevent first activation");
+            Check(!link.Stale && !link.Morale && link.Food == 0 && !File.Exists(grants) &&
+                File.ReadAllText(overlay) == "other mod" && !Directory.GetFiles(run, "hexshift_eu5_*.txt").Any(),
+                "refused mount preserves unrelated features and never sends an activation");
+            File.Delete(overlay);
+            var resume = link.ResumeClock(true, 70, CancellationToken.None);
+            Check(SpinWait.SpinUntil(() => Directory.GetFiles(run, "hexshift_eu5_*.txt").Length == 1 ||
+                resume.IsCompleted, 6000), "resume is bounded");
+            if (resume.IsFaulted) resume.GetAwaiter().GetResult();
+            string script = Directory.GetFiles(run, "hexshift_eu5_*.txt").Single();
+            string ticket = Regex.Match(Path.GetFileName(script), @"[a-f0-9]{32}").Value;
+            string body = File.ReadAllText(script);
+            Check(body.Contains("HX5_" + ticket + "_configured") && !body.Contains("add_morale") &&
+                !body.Contains("add_food_percentage") && !body.Contains("change_province_food_percentage") &&
+                !link.Morale && link.Food == 0, "wait for the real configure receipt without immediate delivery");
+            File.AppendAllText(files.Log, ScanEnd(ticket).Replace("_scanned", "_configured"));
+            resume.GetAwaiter().GetResult();
+            Check(link.Morale && link.Food == 70 && link.MaintainRepeats(), "both timers armed after configure");
+            string clock = File.ReadAllText(overlay);
+            Check(clock.Contains("GetScriptedGui(") && !clock.Contains("ExecuteConsoleCommand"),
+                "resume mounts only the game-clock actions");
+            string request = Widget(File.ReadAllText(window), "request_" + ticket);
+            Check(request.Contains("Set('hs_eu5_morale_hour',GetDateStringWithHour)") &&
+                request.Contains("Set('hs_eu5_food_date',GetDateString)"), "do not repay a loaded day or hour");
+            Reject(() => link.ResumeClock(true, 70, CancellationToken.None).GetAwaiter().GetResult(),
+                "no double resume");
+            var mountedAt = File.GetLastWriteTimeUtc(overlay);
+            var userAction = link.Apply("B6", 1, CancellationToken.None);
+            string actionTicket = Regex.Match(Path.GetFileName(Directory.GetFiles(run, "hexshift_eu5_*.txt").Single()),
+                @"[a-f0-9]{32}").Value;
+            File.AppendAllText(files.Log, ScanEnd(actionTicket).Replace("_scanned", "_leaders"));
+            userAction.GetAwaiter().GetResult();
+            Check(File.GetLastWriteTimeUtc(overlay) == mountedAt && File.ReadAllText(overlay) == clock &&
+                !File.ReadAllText(window).Contains("Set('hs_eu5_clock_"), "other commands leave the clock untouched");
+            var disable = link.Apply("A10", 0, CancellationToken.None);
+            string disableTicket = Regex.Match(Path.GetFileName(Directory.GetFiles(run, "hexshift_eu5_*.txt").Single()),
+                @"[a-f0-9]{32}").Value;
+            File.AppendAllText(files.Log, ScanEnd(disableTicket).Replace("_scanned", "_off"));
+            disable.GetAwaiter().GetResult();
+            string partial = File.ReadAllText(overlay);
+            Check(!link.Morale && link.Food == 70 && partial.Contains(disableTicket) &&
+                !partial.Contains(ticket) && partial.Contains("hs_food") && !partial.Contains("hs_morale"),
+                "turning off morale keeps only the active food clock");
+            var release = link.Release();
+            string stop = Directory.GetFiles(run, "hexshift_eu5_*.txt").Single();
+            string stopTicket = Regex.Match(Path.GetFileName(stop), @"[a-f0-9]{32}").Value;
+            File.AppendAllText(files.Log, ScanEnd(stopTicket).Replace("_scanned", "_off"));
+            release.GetAwaiter().GetResult();
+            Check(!link.Morale && link.Food == 0 && !File.Exists(overlay) &&
+                !File.ReadAllText(window).Contains("GetScriptedGui("),
+                "release resumed timers normally");
+        }
+    }
+
     static async Task LocationLog(string doc)
     {
         string logs = Directory.CreateDirectory(Path.Combine(doc, "logs")).FullName;
@@ -834,28 +1086,112 @@ internal static class Eu5LinkTest
         Check(!disarmed.Contains("ExecuteConsoleCommand") && !disarmed.Contains("GetScriptedGui("), "normal disarm");
     }
 
+    // The source and all VFS paths are synthetic. Pin only the test instance
+    // to this fixture, so an arbitrary replacement still fails validation.
+    static readonly byte[] AudioFixture = Encoding.UTF8.GetBytes("window = {\n name = \"audio_ui_window\"\n}\n");
+
+    static void CheckInertGrants(string path, string session)
+    {
+        string text = File.ReadAllText(path);
+        Check(text.Contains(Eu5Grants.Key(session, true, 0)) && text.Contains(Eu5Grants.Key(session, false, 100)) &&
+            text.Contains(Eu5Grants.Key(session, true, 100)) && text.Contains("\n is_valid = { always = no }") &&
+            text.Contains("effect = { }") && !text.Contains("add_morale") &&
+            !text.Contains("add_food_percentage") && !text.Contains("change_province_food_percentage"),
+            "expired names remain resolvable without a payable effect");
+    }
+
     // Exercise a real child process and the shipping timeout, not the
     // current EU5 process. Simulate a reader preventing replacement at expiry.
-    static void LockedExpiry(Eu5LinkFiles files, string window)
+    static void LockedExpiry(Eu5LinkFiles files, string window, string overlay, string grants)
     {
         var widget = new Eu5Widget(Tag);
         string ticket = Eu5Widget.Ticket();
         string recurring = Eu5Grants.Invoke(widget.Session, true, 100);
+        files.PrepareGrants(widget.Session, Tag, 100);
         files.ArmRepeats(widget.Session);
+        files.PrepareRepeatWindow(widget.Session, widget.RepeatBody(true, 100, ticket));
         files.Write(ticket, null, widget.Request(ticket, "A11", true, 100, Goods));
         using (var readLock = new FileStream(window, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var overlayLock = new FileStream(overlay, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             Thread.Sleep(12500);
             Check(!files.RenewRepeats(), "a late host must not revive expired payments");
-            Check(File.ReadAllText(window).Contains(recurring), "the test lock prevented replacement");
+            Check(File.ReadAllText(overlay).Contains(recurring) && File.ReadAllText(window).Contains(ticket),
+                "the test locks prevented removal and replacement");
+            Check(SpinWait.SpinUntil(() => !File.ReadAllText(grants).Contains("add_morale"), 3500),
+                "locked windows cannot prevent grant expiry");
+            CheckInertGrants(grants, widget.Session);
         }
-        Check(SpinWait.SpinUntil(() => !File.ReadAllText(window).Contains(recurring), 6500),
-            "the guard retries when an active widget cannot be replaced");
+        Check(SpinWait.SpinUntil(() => !File.Exists(overlay) && !File.ReadAllText(window).Contains(ticket), 6500),
+            "the guard retries both windows after transient locks");
         string inactive = File.ReadAllText(window);
         Check(!inactive.Contains("GetScriptedGui(") && !inactive.Contains("hs_request_"),
             "the expired widget cannot grant or replay");
         files.Restore();
-        Check(!File.ReadAllText(window).Contains("ExecuteConsoleCommand"), "cleanup recognizes guard-owned changes");
+        Check(!File.ReadAllText(window).Contains("ExecuteConsoleCommand") && !File.Exists(grants),
+            "cleanup recognizes guard-owned changes");
+    }
+
+    static void WindowGuard(string game, Func<Eu5LinkFiles> prepare)
+    {
+        var target = Directory.CreateDirectory(Path.Combine(game, "in_game", "gui")).FullName;
+        string path = Path.Combine(target, "audio_ui.gui");
+        string source = Path.Combine(game, "main_menu", "gui", "audio_ui.gui");
+        string ticket = Eu5Widget.Ticket();
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var stamp = (Func<string, byte[]>)Delegate.CreateDelegate(typeof(Func<string, byte[]>),
+            typeof(Eu5LinkFiles).GetMethod("Stamp", flags));
+        var hash = (Func<byte[], string>)Delegate.CreateDelegate(typeof(Func<byte[], string>),
+            typeof(Eu5LinkFiles).GetMethod("Hash", flags));
+        byte[] original = Encoding.UTF8.GetBytes("foreign component");
+        byte[] ours = stamp("# HEXSHIFT temporary window " + ticket + "\nsynthetic test\n");
+        string digest = hash(ours);
+        File.WriteAllBytes(source, original);
+        using (var files = prepare())
+        {
+            Check(files.StartWindow(new Eu5Widget(Tag), ticket) == null && !File.Exists(path),
+                "a different source build cannot open a window");
+        }
+        File.WriteAllBytes(path, original);
+        using (var files = prepare())
+        {
+            Check(files.StartWindow(new Eu5Widget(Tag), ticket) == null &&
+                File.ReadAllBytes(path).SequenceEqual(original), "unrelated overlay is never overwritten");
+        }
+        Reject(() => Eu5LinkFiles.RemoveWindow(source, ticket, digest), "reject a base game path");
+        Reject(() => Eu5LinkFiles.RemoveWindow(path, ticket, hash(original)), "reject a file without a stamp");
+        File.WriteAllBytes(path, ours);
+        Reject(() => Eu5LinkFiles.RemoveWindow(path, Eu5Widget.Ticket(), digest), "ignore the wrong window owner");
+        Check(File.Exists(path), "wrong owner did not delete a file");
+        using (var files = prepare()) Check(!File.Exists(path), "recover an abandoned window on next attach");
+        using (new Eu5WindowGuard(path, ticket, digest)) File.WriteAllBytes(path, ours);
+        Check(!File.Exists(path), "close temporary window before returning to the UI");
+        // EOF without parent cleanup is the same pipe state as an engine crash.
+        using (var guard = new Eu5WindowGuard(path, ticket, digest))
+        {
+            File.WriteAllBytes(path, ours);
+            var worker = (System.Diagnostics.Process)typeof(Eu5WindowGuard)
+                .GetField("worker", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(guard);
+            using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                worker.StandardInput.Close();
+                Check(!worker.WaitForExit(220), "guard waits for a locked window");
+            }
+            Check(worker.WaitForExit(2500) && worker.ExitCode == 0 && !File.Exists(path),
+                "worker cleans the exact window after parent EOF and a transient lock");
+        }
+        Reject(() => {
+            using (new Eu5WindowGuard(path, ticket, digest))
+            {
+                File.WriteAllBytes(path, ours);
+                File.AppendAllText(path, "user edit");
+            }
+        }, "never delete a replacement on shutdown");
+        Eu5LinkFiles.RecoverWindow(game);
+        Check(File.ReadAllText(path).EndsWith("user edit") && File.ReadAllBytes(source).SequenceEqual(original),
+            "modified and original files preserved after recovery");
+        File.Delete(path);
+        File.Delete(source);
     }
 
     static void GrantFiles(string game, Func<Eu5LinkFiles> prepare)
@@ -904,6 +1240,130 @@ internal static class Eu5LinkTest
         File.Delete(path);
     }
 
+    static void RepeatWindows(string game, string run, string window, Func<Eu5LinkFiles> prepare)
+    {
+        string source = Path.Combine(game, "main_menu", "gui", "audio_ui.gui");
+        string overlay = Path.Combine(game, "in_game", "gui", "audio_ui.gui");
+        string grants = Path.Combine(game, "in_game", "common", "scripted_guis", Eu5Grants.FileName);
+        var first = new Eu5Widget(Tag);
+        var second = new Eu5Widget(Tag);
+        string session = first.Session, other = second.Session;
+        string body = first.RepeatBody(true, 100), food = first.RepeatBody(false, 100);
+        string morale = second.RepeatBody(true, 0);
+        File.WriteAllBytes(source, AudioFixture);
+        using (var files = prepare())
+        {
+            files.PrepareGrants(session, Tag, 100);
+            files.ArmRepeats(session);
+            Reject(() => files.PrepareRepeatWindow(session, body), "unknown audio UI build");
+            Check(!File.Exists(overlay), "an unsupported build creates no overlay");
+        }
+        var hash = (Func<byte[], string>)Delegate.CreateDelegate(typeof(Func<byte[], string>),
+            typeof(Eu5LinkFiles).GetMethod("Hash", BindingFlags.NonPublic | BindingFlags.Static));
+        var field = typeof(Eu5LinkFiles).GetField("repeatSourceHash", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<Eu5LinkFiles> fixture = () => {
+            var files = prepare();
+            field.SetValue(files, hash(AudioFixture));
+            return files;
+        };
+        File.WriteAllText(overlay, "foreign overlay");
+        using (var files = fixture())
+        {
+            files.PrepareGrants(session, Tag, 100);
+            files.ArmRepeats(session);
+            Reject(() => files.PrepareRepeatWindow(session, body), "occupied overlay");
+        }
+        Check(File.ReadAllText(overlay) == "foreign overlay", "occupied overlay survives detach");
+        File.Delete(overlay);
+        byte[] saved, actions;
+        using (var files = fixture())
+        {
+            Check(!File.Exists(overlay), "no repeat overlay on attach");
+            files.PrepareGrants(session, Tag, 100);
+            Reject(() => files.PrepareRepeatWindow(session, body), "an unguarded clock is not allowed");
+            files.Disarm();
+            Check(!File.Exists(grants), "cancel before guard startup retires the pending definitions");
+            files.PrepareGrants(session, Tag, 100);
+            files.ArmRepeats(session);
+            Reject(() => files.PrepareRepeatWindow(other, morale), "different owner");
+            Reject(() => files.PrepareRepeatWindow(session, body + morale), "mixed sessions");
+            Reject(() => files.PrepareRepeatWindow(session, body + " widget = { ExecuteConsoleCommand }"),
+                "the overlay may not dispatch commands");
+            Check(!File.Exists(overlay), "invalid clocks have no side effects");
+            files.PrepareRepeatWindow(session, body);
+            saved = File.ReadAllBytes(overlay);
+            actions = File.ReadAllBytes(grants);
+            string mounted = File.ReadAllText(overlay);
+            Check(mounted.Contains("audio_ui_window") && mounted.Contains(body) &&
+                mounted.IndexOf(body, StringComparison.Ordinal) == mounted.LastIndexOf(body, StringComparison.Ordinal),
+                "exactly one clock in the mounted copy");
+            using (File.Open(overlay, FileMode.Open, FileAccess.Read, FileShare.None))
+            using (File.Open(grants, FileMode.Open, FileAccess.Read, FileShare.None))
+                Check(files.RenewRepeats(), "ordinary renewal does not read or rewrite the clock or actions");
+            using (var hold = new FileStream(overlay, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                files.ArmRepeats(session);
+                files.PrepareRepeatWindow(session, body);
+                Reject(() => files.PrepareRepeatWindow(session, food), "a locked edit does not replace the clock");
+            }
+            Eu5LinkFiles.Expire(window, other);
+            Check(File.ReadAllBytes(overlay).SequenceEqual(saved) && File.ReadAllBytes(grants).SequenceEqual(actions),
+                "a delayed expiry cannot affect another owner");
+            files.PrepareRepeatWindow(session, food);
+            Check(File.ReadAllText(overlay).Contains(food) && !File.ReadAllText(overlay).Contains(body),
+                "switching to food alone replaces the combined clock");
+            files.Disarm();
+            files.Disarm();
+            Check(!File.Exists(overlay) && !File.Exists(grants), "turning off the last feature removes both files");
+        }
+        // Simulate power loss after publication, before either worker could clean up.
+        File.WriteAllBytes(overlay, saved);
+        File.WriteAllBytes(grants, actions);
+        using (var files = fixture())
+        {
+            Check(!File.Exists(overlay) && !File.Exists(grants), "recover a stale pair when reconnecting");
+            files.PrepareGrants(other, Tag, 25);
+            files.PrepareGrants(other, Tag, 100);
+            files.ArmRepeats(other);
+            files.PrepareRepeatWindow(other, morale);
+            Eu5LinkFiles.Expire(window, session);
+            Check(File.ReadAllText(overlay).Contains(other) && File.ReadAllText(grants).Contains("add_morale"),
+                "the previous session cannot disable the new one");
+            Eu5LinkFiles.Expire(window, other);
+            Eu5LinkFiles.Expire(window, other);
+            Check(!File.Exists(overlay), "same-session expiry is idempotent");
+            CheckInertGrants(grants, other);
+            Check(File.ReadAllText(grants).Contains(Eu5Grants.Key(other, false, 25)) &&
+                File.ReadAllText(grants).Contains(Eu5Grants.Key(other, true, 25)),
+                "a cached older percentage is inert too");
+            files.Restore();
+            Check(!File.Exists(grants), "restore removes the worker's inert definitions");
+            files.PrepareGrants(other, Tag, 0);
+            files.ArmRepeats(other);
+            files.PrepareRepeatWindow(other, morale);
+        }
+        Check(!File.Exists(overlay) && !File.Exists(grants), "normal exit while armed cleans both files");
+        var edited = fixture();
+        edited.PrepareGrants(session, Tag, 100);
+        edited.ArmRepeats(session);
+        edited.PrepareRepeatWindow(session, body);
+        File.AppendAllText(overlay, "manual edit");
+        Reject(() => edited.PrepareRepeatWindow(session, food), "do not replace a changed overlay");
+        Eu5LinkFiles.Expire(window, session);
+        Check(File.ReadAllText(overlay).EndsWith("manual edit"), "expiry preserves a user edit");
+        CheckInertGrants(grants, session);
+        Reject(() => edited.Dispose(), "do not remove a changed overlay");
+        using (var files = fixture())
+            Check(File.ReadAllText(overlay).EndsWith("manual edit") && !File.Exists(grants),
+                "an external edit survives recovery without blocking independent cleanup");
+        File.Delete(overlay);
+        using (var files = fixture()) ResumeGrants(files, run, window, overlay, grants);
+        using (var files = fixture()) LockedExpiry(files, window, overlay, grants);
+        Check(File.ReadAllBytes(source).SequenceEqual(AudioFixture) && !File.Exists(overlay) && !File.Exists(grants),
+            "original UI unchanged and no repeat files left behind");
+        File.Delete(source);
+    }
+
     static void Files()
     {
         int pid = System.Diagnostics.Process.GetCurrentProcess().Id;
@@ -927,11 +1387,16 @@ internal static class Eu5LinkTest
         {
             Directory.CreateDirectory(folder);
             Directory.CreateDirectory(doc);
+            Reject(() => Eu5LinkFiles.CheckRepeatPath(Path.Combine(root, "other", "main_menu", "gui",
+                Eu5LinkFiles.Name + ".gui")), "the expected file name is insufficient outside a game root");
+            ReplyLog(doc);
             LocationLog(doc).GetAwaiter().GetResult();
+            using (var files = prepare()) ExchangeLog(files, run);
+            WindowGuard(game, prepare);
             GrantFiles(game, prepare);
+            RepeatWindows(game, run, window, prepare);
             using (var files = prepare()) SiteLossPoll(files);
             using (var files = prepare()) RepeatFiles(files, window);
-            using (var files = prepare()) LockedExpiry(files, window);
             File.WriteAllText(playset, "playset");
             File.WriteAllText(source, "user");
             byte[] savedGui, savedReg, savedCommand;
@@ -993,6 +1458,11 @@ internal static class Eu5LinkTest
 
     public static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == Eu5WindowGuard.Mode)
+        {
+            Environment.ExitCode = Eu5WindowGuard.WaitForCleanup();
+            return;
+        }
         if (args.Length == 1 && args[0] == Eu5RepeatGuard.Mode)
         {
             Environment.ExitCode = Eu5RepeatGuard.WaitForExpiry();

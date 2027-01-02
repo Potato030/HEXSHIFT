@@ -68,7 +68,9 @@ export function useWorkspace() {
     busy,
     !options || settingsOpen || !!keyFeature || leadersOpen || helpOpen,
     run,
-    showNotice
+    showNotice,
+    options,
+    change
   );
   const { sessionId, working, restoring, review, setReview } = modes;
   const { sessions, clearSessions } = useSessions(game, sessionId);
@@ -140,7 +142,7 @@ export function useWorkspace() {
       await selectGame(item.game);
       return;
     }
-    if (snapshot?.connected && !(await run('disconnect'))) return;
+    if ((snapshot?.connected || snapshot?.resuming || snapshot?.scanning) && !(await run('disconnect'))) return;
     setPlainId(item.id);
     navigate('custom');
     setReview(null);

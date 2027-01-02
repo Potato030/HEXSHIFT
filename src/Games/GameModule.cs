@@ -13,6 +13,21 @@ namespace HEXSHIFT.Engine
         internal GameLoadingException(string message) : base(message) { }
     }
 
+    // A failed session is always disposed. The probe must use a fresh,
+    // read-only view, retaining neither its process handle nor any address.
+    internal sealed class SessionResume
+    {
+        internal readonly Func<int, string, string> Probe;
+        internal readonly Dictionary<string, decimal> Values;
+
+        internal SessionResume(Func<int, string, string> probe, IDictionary<string, decimal> values)
+        {
+            if (probe == null) throw new ArgumentNullException("probe");
+            Probe = probe;
+            Values = new Dictionary<string, decimal>(values, StringComparer.Ordinal);
+        }
+    }
+
     // Public data shared with the desktop. The build assigns ownership from the module's directory.
     public sealed class Feature
     {
@@ -110,6 +125,23 @@ namespace HEXSHIFT.Engine
         }
 
         public abstract Task Connect(Process process, string path, CancellationToken cancellation);
+
+        // Only compiled modules can opt into recovery. No desktop request
+        // supplies the expected country, a probe or values to reapply.
+        internal string ResumeCountry { get; set; }
+        internal bool Resuming { get { return !String.IsNullOrEmpty(ResumeCountry); } }
+        internal virtual SessionResume CaptureResume() { return null; }
+        internal virtual Task RestoreResume(IDictionary<string, decimal> values, CancellationToken token)
+        {
+            return Task.FromResult(false);
+        }
+
+        internal virtual bool CanRetryLink { get { return false; } }
+        internal virtual Task RetryLink(CancellationToken token)
+        {
+            throw new InvalidOperationException("현재 연결은 추가 기능 재시도를 지원하지 않습니다.");
+        }
+
         public abstract bool Ready(Feature feature);
         public abstract Task Apply(Feature feature, bool? enabled);
         // Modules that re-read balances asynchronously can preserve direction

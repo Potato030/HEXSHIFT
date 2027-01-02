@@ -2,43 +2,48 @@ import { Star } from '../library/Library';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../Icon';
 import { definition, isTrainer, titleFor } from '../catalog';
-import { MenuAction, SwitchRow } from '../ui/Preferences';
+import { MenuAction } from '../ui/Preferences';
 import { QuickSettings } from '../settings/QuickSettings';
 import type { Context, Menu } from '../controlModel';
-import { savedEffects } from '../modes/saved';
+import { exportValues, persistent } from '../modes/saved';
+import type { ModePage } from '../modes/useSavedModes';
 import type { Recording } from '../recording/useRecording';
+import './ModeSave.css';
+
 export function GameToolbar({
   ctx,
-  review,
+  openModes,
+  modeAuto,
+  setModeAuto,
   video,
 }: {
   ctx: Context;
-  review: () => void;
+  openModes: (page: ModePage) => void;
+  modeAuto: boolean;
+  setModeAuto: (value: boolean) => void;
   video: Recording | null;
 }) {
   const { game, state, working, run } = ctx;
   const [menu, set] = useState<Menu | null>(null);
   const ref = useRef<HTMLDivElement>(null);
-  const [remove, setRemove] = useState(false);
-  const modes = state?.settings.savedModes;
-  const count = savedEffects(state).length;
-  const supported = !!state?.features.some(
-    (f) =>
-      f.game === game &&
-      f.mode === 'external' &&
-      f.status !== 'experimental-validation-hold' &&
-      ['modifier', 'toggle'].includes(f.kind)
+  const selected = state !== null && state.game === game;
+  const supported = selected && isTrainer(game) && state.features.some((f) => f.game === game && persistent(f));
+  const canExport = menu === 'save' && !!state && (
+    Object.keys(exportValues(state, 'saved')).length > 0 ||
+    Object.keys(exportValues(state, 'active')).length > 0
   );
   function close() {
     set(null);
-    setRemove(false);
   }
   function toggle(which: Menu) {
     set(which === menu ? null : which);
-    setRemove(false);
   }
   useEffect(() => {
     if (!menu) return;
+    const saveActions = () => Array.from(
+      ref.current?.querySelectorAll<HTMLButtonElement>('.pop-save .menu-action:enabled') ?? []
+    );
+    if (menu === 'save') saveActions()[0]?.focus({ preventScroll: true });
     const dismiss = (e: Event) => {
       if (!ref.current?.contains(e.target as Node)) close();
     };
@@ -46,6 +51,13 @@ export function GameToolbar({
       if (e.key === 'Escape') {
         ref.current?.querySelector<HTMLButtonElement>('[data-trigger][aria-expanded=true]')?.focus();
         close();
+      } else if (menu === 'save' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        const actions = saveActions();
+        const index = actions.findIndex((button) => button === document.activeElement);
+        if (index < 0) return;
+        e.preventDefault();
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        actions[(index + step + actions.length) % actions.length].focus();
       }
     };
     document.addEventListener('pointerdown', dismiss);
@@ -181,79 +193,60 @@ export function GameToolbar({
           )}
         </div>
       )}
-      <div className="action-anchor">
-        <button
-          className="save-pill"
-          {...trigger('save', '모드 저장')}
-          data-enabled={supported && modes != null}
-        >
-          <span className="mode-thumb">
-            <i>
-              <Icon name="bolt" size={12} />
-            </i>
-          </span>
-          모드 저장
-          <small>
-            {!supported && state?.buildProfile?.resourceIds ? '대기' : supported && modes != null ? 'ON' : '로컬'}
-          </small>
-        </button>
+      <div className="action-anchor mode-save-anchor">
+        <div className="mode-save-control" role="group" aria-label="모드 관리">
+          <button
+            type="button"
+            className="save-pill"
+            role="switch"
+            aria-label="모드 저장"
+            aria-checked={supported && modeAuto}
+            data-enabled={supported && modeAuto}
+            data-tooltip={supported ? (modeAuto ? '모드 저장 끄기' : '모드 저장 켜기') : undefined}
+            disabled={!supported || working}
+            onClick={go(() => setModeAuto(!modeAuto))}
+          >
+            <span className="mode-thumb" aria-hidden="true">
+              <i><Icon name="bolt" size={11} /></i>
+            </span>
+            모드 저장
+          </button>
+          <button
+            type="button"
+            className="save-dropdown"
+            disabled={!selected}
+            {...trigger('save', '모드 저장 메뉴')}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                set('save');
+              }
+            }}
+          >
+            <Icon name="chevron" size={16} />
+          </button>
+        </div>
         {pop(
           'save',
           '모드 저장',
           <>
-            {!supported ? (
-              <p className="fly-note">
-                {!isTrainer(game)
-                  ? '치트 미구현'
-                  : state?.buildProfile?.resourceIds
-                    ? definition(game).assistedLaunch
-                      ? '연결 대기 · 이전에 저장한 값 유지'
-                      : '재검증 대기 · 이전에 저장한 값 유지'
-                    : '일회성 기능만 지원'}
-              </p>
-            ) : remove ? (
-              <div className="reset-confirm">
-                <strong>모드 저장을 끌까요?</strong>
-                <p>저장 목록만 삭제되며 현재 효과는 유지됩니다.</p>
-                <div>
-                  <button className="fine-button" onClick={() => setRemove(false)}>
-                    취소
-                  </button>
-                  <button
-                    className="fine-button danger"
-                    disabled={working}
-                    onClick={async () => {
-                      if (await run('setModeSave', { game, enabled: false })) setRemove(false);
-                    }}
-                  >
-                    끄기
-                  </button>
-                </div>
-              </div>
-            ) : (
+            {supported && (
               <>
-                <SwitchRow
-                  title="지속 기능 기억"
-                  value={modes != null}
-                  disabled={working}
-                  on={(enabled) => {
-                    if (!enabled && count > 0) {
-                      setRemove(true);
-                      return;
-                    }
-                    void run('setModeSave', { game, enabled });
-                  }}
+                <MenuAction
+                  icon="upload"
+                  title="내보내기"
+                  disabled={!canExport || working}
+                  on={go(() => openModes('export'))}
                 />
-                {modes != null && (
-                  <MenuAction
-                    icon="reset"
-                    title={'저장한 기능 ' + count + '개'}
-                    disabled={!count || working}
-                    on={go(review)}
-                  />
-                )}
+                <MenuAction icon="download" title="불러오기" disabled={working} on={go(() => openModes('load'))} />
               </>
             )}
+            <MenuAction
+              icon="folder"
+              title="저장 폴더 열기"
+              disabled={!selected}
+              on={go(() => void window.hexshift.modePresets.folder(game).catch(ctx.report))}
+            />
           </>
         )}
       </div>

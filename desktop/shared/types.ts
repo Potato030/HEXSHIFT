@@ -24,6 +24,7 @@ export type Feature = {
   unavailableReason?: string | null;
   canStopBusy?: boolean;
   enabled: boolean;
+  appliedValue?: number | null;
   ready: boolean;
   current?: number | string | null;
   hotkey?: Hotkey | null;
@@ -41,6 +42,8 @@ export type Snapshot = {
   connected: boolean;
   busy: boolean;
   scanning: boolean;
+  resuming?: boolean;
+  canRetryLink?: boolean;
   processRunning: boolean;
   processId: number;
   country: string;
@@ -82,6 +85,7 @@ export type DesktopOptions = {
   mutedToasts: GameId[];
   favorites: string[];
   localGames: GameId[];
+  modeProfiles?: Partial<Record<GameId, { enabled?: boolean; last?: string }>>;
   customFiles: Partial<Record<GameId, string>>;
   libraryLayout: 'list' | 'grid';
   librarySort: 'recent' | 'title';
@@ -132,7 +136,17 @@ export type SteamEntry = GameInfo & {
   source?: string;
 };
 export type LibraryInfo = { games: Partial<Record<GameId, GameInfo>>; extra: SteamEntry[] };
+export type ModePreset = { game: GameId; name: string; values: Record<string, number> };
+export type ModeLibrary = { presets: ModePreset[]; invalid: number };
+export type ModeSource = 'active' | 'saved';
 export interface HEXSHIFTBridge {
+  modePresets: {
+    list(game: GameId): Promise<ModeLibrary>;
+    open(game: GameId, name: string): Promise<ModePreset>;
+    importFile(game: GameId): Promise<ModePreset | null>;
+    save(preset: ModePreset, source: ModeSource): Promise<ModePreset>;
+    folder(game: GameId): Promise<void>;
+  };
   libraryInfo(): Promise<LibraryInfo>;
   playExtra(id: string): Promise<LibraryPlayStatus>;
   extraStatus(id: string): Promise<LibraryPlayStatus>;

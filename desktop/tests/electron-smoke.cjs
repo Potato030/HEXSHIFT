@@ -98,6 +98,8 @@ app.whenReady().then(async()=>{
   ipcMain.handle('preferences:get',()=>preferences.get());
   ipcMain.handle('preferences:patch',(_e,delta)=>preferences.patch(delta));
   ipcMain.handle('preferences:preview',()=>{});
+  // Encrypted import and export use real fixture keys in mode-smoke.cjs.
+  ipcMain.handle('modes:list',()=>({presets:[],invalid:0}));
   const {library:catalog}=fromApp('electron/game-catalog.cjs');
   const cache=process.env.HEXSHIFT_PREVIEW_LOCAL_ART==='1'?await fromApp('electron/game-info.cjs').libraryInfo():null;
   const extra=Object.entries(catalog).map(([id,[title,initials,genres]],i)=>{
@@ -625,11 +627,13 @@ app.whenReady().then(async()=>{
   await click('.sub-fly [aria-label="이 게임의 단축키"]');
   await verify("!document.querySelector('.subtle-check input').checked","Per-game hotkey switch ignored");
   await click('.sub-fly [aria-label="이 게임의 단축키"]');
+  await click('.save-pill');
+  await verify("document.querySelector('.save-pill').dataset.enabled==='true' && !document.querySelector('.pop-save')","Save mode was not enabled");
   await click('[data-trigger=save]');
-  await click('.pop-save [role=switch]');
-  await verify("document.querySelector('.save-pill').dataset.enabled==='true' && document.querySelector('.pop-save').innerText.includes('0개')","Save mode was not enabled");
+  await verify("Array.from(document.querySelectorAll('.pop-save .menu-action'), b=>b.innerText.trim()).join('|')==='내보내기|불러오기|저장 폴더 열기'","Mode menu");
   await saveScreen('mode-save');
-  await click('.pop-save [role=switch]');
+  await click('[data-trigger=save]');
+  await click('.save-pill');
   await verify("document.querySelector('.save-pill').dataset.enabled==='false'","Save mode was not disabled");
   await checkCleanView();
   await click('[data-trigger=gameHelp]');
@@ -646,6 +650,9 @@ app.whenReady().then(async()=>{
   // Projected fixtures are new observations, even when cloned from an old baseline.
   async function emit(data){window.webContents.send('engine:event',{event:'state',data:engine.stamp(data)});await pause(110);}
   await emit(projected);
+  await verify("!document.querySelector('.saved-review')","Disabled switch should not prompt, even with old memory");
+  await click('[data-trigger=save]');
+  await click('.pop-save .menu-action:nth-of-type(2)');
   await verify("document.querySelectorAll('.saved-review input:checked').length===3","One-time effects included or saved modes missing");
   if(restored.length)throw Error('No automatic restoration');
   await saveScreen('restore');
@@ -653,7 +660,7 @@ app.whenReady().then(async()=>{
   await emit(projected);
   await verify("!document.querySelector('.saved-review')","Dismissed prompt repeated");
   await click('[data-trigger=save]');
-  await click('.pop-save .menu-action');
+  await click('.pop-save .menu-action:nth-of-type(2)');
   await click('.saved-review input');
   await click('.review-actions .primary');
   if(restored.join(',')!=='A12,A10')throw Error('Only selected persistent rows should be restored: '+restored);
@@ -913,12 +920,19 @@ app.whenReady().then(async()=>{
   await click('.titlebar-status [aria-label="일반 설정"]');
   await checkCleanView();
   await click('.settings-close button');
-  await click('[data-trigger=save]');
-  await verify("document.querySelector('.pop-save').innerText.includes('일회성') && !document.querySelector('.pop-save [role=switch]')","EU4 must not replay one-time effects");
-  await click('[data-trigger=save]');
+  async function checkFolderOnly(game) {
+    await click('[data-trigger=save]');
+    await verify("!!document.querySelector('.save-pill[aria-checked=false]:disabled') && " +
+      "[...document.querySelectorAll('.pop-save .menu-action')].map(b=>b.innerText.trim()).join('|')==='저장 폴더 열기' && " +
+      "!!document.querySelector('.pop-save .menu-action:enabled')",
+      game + ' must expose only its folder and never replay one-time or unsupported effects');
+    await click('[data-trigger=save]');
+  }
+  await checkFolderOnly('EU4');
   if(!await window.webContents.executeJavaScript(`document.querySelectorAll('[data-feature]').length===15 && document.body.innerText.includes('제독 무료 모집')`))throw new Error('EU4 feature list missing');
   await engine.request('selectGame',{game:'elden'});await pause(150);
   await checkArtwork('elden');
+  await checkFolderOnly('ELDEN RING');
   await verify("document.querySelectorAll('[data-feature] .pending-tag').length===32","Missing unimplemented labels");
   const stepped=(await engine.request('snapshot')).features.filter(row=>row.stepKeys);
   for(const id of new Set(stepped.map(row=>row.game))){
@@ -1177,7 +1191,7 @@ app.whenReady().then(async()=>{
   await verify("!document.querySelector('[data-section=pinned]') && document.querySelectorAll('.subtle-check input').length===1","Empty group or duplicate shortcut control");
   await evaluate("document.querySelector('.feature-scroll').scrollTop=0");
   await click('[data-trigger=save]');
-  await verify("document.querySelector('.pop-save')?.innerText.includes('이전에 저장한 값')&&!document.querySelector('.pop-save [role=switch]')","Build hold must retain saved values");
+  await verify("document.querySelector('.pop-save')?.innerText.includes('불러오기')&&!document.querySelector('.pop-save [role=switch]')","Build hold must retain file access");
   await click('[data-trigger=save]');
   await click('.play-control .connect-button');
   if(!play.status()?.auto||launched.at(-1).join(':')!=='eu5:steam')throw Error('Current EU5 build did not arm automatic connection');
@@ -1205,7 +1219,7 @@ app.whenReady().then(async()=>{
   await click('[data-feature=control_cap] .toggle-segment button:last-child');
   await click('[data-feature=raise_control] .apply-button');
   if(gameWrites.length!==beforeDraft)throw Error('Changing an unready EU5 target or value attempted a game write');
-  await verify("document.querySelector('.save-pill small').textContent==='대기'","Saved values must not appear active");
+  await verify("document.querySelector('.save-pill').getAttribute('aria-checked')==='false'","Remembered values must not force the switch on");
   await evaluate("document.querySelector('[data-feature=A11]').scrollIntoView({block:'center'})");await pause(140);
   await saveScreen('eu5-held');
   projected=structuredClone(original);
@@ -1217,7 +1231,7 @@ app.whenReady().then(async()=>{
   await eu5Controls(eu5Rows.map(f=>f.id),limitedLayout);
   await captureResearch('eu5-research-playing');
   await checkModifier('research_rate');
-  await verify("!!document.querySelector('[data-feature=A11] .toggle-segment') && document.querySelector('.save-pill small').innerText==='ON'","Missing EU5 session controls");
+  await verify("!!document.querySelector('[data-feature=A11] .toggle-segment') && !!document.querySelector('.save-pill[role=switch]:enabled')","Missing EU5 session controls");
   await verify("document.querySelectorAll('.feature-target:enabled').length===7 && document.querySelectorAll('[data-feature=institution_progress] option').length===19 && document.querySelectorAll('[data-feature=estate_satisfaction] option').length===4", "EU5 target lists missing");
   await verify("document.querySelector('[data-feature=control_cap] .step-input input:enabled')?.value==='125' && !!document.querySelector('[data-feature=control_cap] .toggle-segment button:last-child:enabled')", "Control cap must start off with the default adjustment");
   await verify("document.querySelector('[data-feature=control_cap] select:enabled')?.value==='0' && Array.from(document.querySelectorAll('[data-feature=control_cap] option'),o=>o.textContent).join('|')==='지도에서 선택|국가 전체'", "Control cap must default to the selected location");

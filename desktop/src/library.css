@@ -75,7 +75,7 @@
 
 /* Actions stay independent of the game-launch dropdown. */
 .game-actions.toolbar{align-self:center;margin:0;gap:8px}
-.game-actions .action-circle,.game-actions .save-pill,.favorite-alert{height:40px;background-color:#464a51ad}
+.game-actions .action-circle,.mode-save-control,.favorite-alert{height:40px;background-color:#464a51ad}
 .game-actions .action-circle{width:40px}
 .game-actions .help-action{width:auto;padding:0 13px;gap:7px;font-size:13px;font-weight:600}
 .help-action .help-mark{width:16px;height:16px;color:#f2f4f5;border:1.8px solid #eee;background:none;font-size:11px}
@@ -92,9 +92,7 @@
 .game-actions .action-anchor:has([data-trigger=options]){order:4}
 .game-actions .pop-options{right:0}
 .game-actions .pop-gameHelp{right:43px}
-.game-actions .pop-save{right:108px}
 .game-actions .pop-camera{right:155px}
-.game-actions .save-pill{min-width:146px}
 .game-header .game-facts{margin-left:6px}
 .game-header .game-facts dd{font-size:13px}
 @media(min-width:1650px){
